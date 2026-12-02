@@ -1,0 +1,60 @@
+# Wrath of Earth RE — Technical Knowledge Base
+
+## Purpose
+
+This documentation preserves technical knowledge of the original
+1995 MS-DOS game Wrath of Earth.
+
+It serves two purposes:
+
+- Support the faithful native reconstruction of the original game.
+- Preserve an understandable historical record of its internal design,
+  algorithms, binary formats and behaviour.
+
+The original game is the primary reference. Reconstruction-specific
+decisions must be distinguished from original behaviour.
+
+## Research index
+
+| Document | Subject |
+|---|---|
+| [Research status](research-status.md) | Current findings, priorities and unresolved questions |
+| [Original files](original/file-inventory.md) | Reference files, sizes and SHA-256 hashes |
+| [DOS executable](original/executable.md) | Executable structure and entry point |
+| [WOE.RSC](original/woe-rsc.md) | Resource container format and inventory |
+| [WOE.LIB](original/woe-lib.md) | Library structure and preliminary observations |
+
+## Knowledge organization
+
+- original/: original executable and resource containers.
+- formats/: internal binary formats.
+- systems/: original game algorithms and behaviour.
+- reference/: executable addresses and technical reference tables.
+- integration/: reconstruction and Vortex Engine integration.
+
+New documents are created only when sufficient knowledge exists.
+
+## Evidence classification
+
+- CONFIRMED: supported by reproducible evidence.
+- HYPOTHESIS: plausible interpretation requiring validation.
+- REJECTED: contradicted by available evidence.
+- UNRESOLVED: insufficient evidence.
+
+## Finding identifiers
+
+Stable identifiers provide references across documents and tests.
+
+Examples: EXE-001, RSC-001, LIB-001.
+
+Each subject has one authoritative document. References should point
+to that document instead of duplicating its contents.
+
+Significant corrections and rejected hypotheses are preserved.
+
+Git history provides chronological versioning of this knowledge base.
+
+## Original assets
+
+Original executables, resources, extracted assets and raw reverse
+engineering databases are not distributed with this project.
