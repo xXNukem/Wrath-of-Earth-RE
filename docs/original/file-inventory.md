@@ -54,10 +54,4 @@ records and conventional PC keyboard scan codes.
 This interpretation must be validated against the complete file
 and the original configuration loader.
 
-In the [RE-003 startup capture](woe-rsc.md#re-003--dos-startup-trace), lines
-5203–5204 show a mode-2 open request for WOE.CFG. Lines 5206–8566
-contain 1,681 one-byte read requests, followed by close at 8568. The size
-of 1,680 bytes makes a final EOF probe plausible. Returned lengths and the
-identity of the calling routine remain unresolved.
-
 Original files must remain unchanged.

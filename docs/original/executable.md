@@ -55,8 +55,7 @@ Status: UNRESOLVED
 The MZ header alone does not establish whether the executable
 contains compressed, dynamically generated or self-modifying code.
 
-The purpose of embedded and external executable modules remains
-unknown.
+RE-004 identifies the external DRV interface and its setup module. See the [host loader](driver-loader.md) and [driver payloads](driver-payloads.md).
 
 ## Initial investigation targets
 
@@ -69,34 +68,4 @@ unknown.
 - Rendering initialization.
 - Game update and scripting routines.
 
-
-
-## EXE-003 — Persistent analysis baseline (confirmed)
-
-Ghidra 12.2 with Homebrew OpenJDK 25.0.5.1 opened /WOE.EXE in the existing
-WrathOfEarth project using run-headless.sh with -readOnly -noanalysis.
-Imported SHA-256 matches the inventory. Loader: Old-style DOS Executable (MZ).
-Language/compiler: x86:LE:16:Real Mode:default. Reported image base: 0000:0000.
-The loader places module byte zero at 1000:0000. Entry: 1042:0047 (EXE-001).
-For initialized module bytes, subtract linear 0x10000 and add the 0x200-byte
-header to map a Ghidra linear address to a file offset. In-memory segment
-words may include MZ relocations.
-
-| Block | First | Last (inclusive) |
-|---|---|---|
-| CODE_0 | 1000:0000 | 1000:041f |
-| CODE_1 | 1042:0000 | 1042:f39f |
-| CODE_2 | 1f7c:0000 | 1f7c:589f |
-| DATA | 1f7c:58a0 | 8000:716f |
-| HEADER | HEADER::00000000 | HEADER::000001ff |
-
-126 functions were recognized at audit time. The import log records decompiler
-warnings including at the entry point. Query the program's memory blocks,
-external entry points and function manager in read-only mode to reproduce.
-
-## RE-001 — Startup archive access
-
-The entry routine opens WOE.RSC at 1042:00E0, then loads and sorts its
-directory inline. See [RE-001 in the RSC reference](woe-rsc.md#re-001--original-directory-loader)
-for the function and address table, path selection, DOS services, memory
-layouts, validation procedure and open questions.
+The host loader document records the identified driver functions and their callers.

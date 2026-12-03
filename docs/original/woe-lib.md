@@ -44,9 +44,6 @@ or compression format.
         print(hex(offset), sum(b != 0 for b in block))
     PY
 
-The [RE-003 startup capture](woe-rsc.md#re-003--dos-startup-trace) contains
-no named WOE.LIB operation. Its first use in later gameplay remains unresolved.
-
 ## Unresolved questions
 
 - Does the file use fixed-size banks?

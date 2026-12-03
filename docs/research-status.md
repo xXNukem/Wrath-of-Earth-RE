@@ -2,7 +2,7 @@
 
 ## Current milestone
 
-Initial reverse engineering and technical environment preparation.
+RE-004 has identified the executable driver interface and measured the setup call in DOSBox-X.
 
 No playable reconstruction has been implemented.
 
@@ -12,10 +12,9 @@ No playable reconstruction has been implemented.
 |---|---|---|
 | Original file inventory | Confirmed | original/file-inventory.md |
 | DOS executable header | Confirmed | EXE-001 |
-| RSC open, directory loading, sorting and lookup | Confirmed statically in WOE.EXE | [RE-001](original/woe-rsc.md#re-001--original-directory-loader) |
-| RSC search, selected stream and first consumers | Confirmed statically, first five resource requests matched at runtime | [RE-002](original/woe-rsc.md#re-002--name-lookup-selected-stream-and-first-consumers) |
-| DOS startup I/O | 309 directory entries and five payload ranges observed | [RE-003](original/woe-rsc.md#re-003--dos-startup-trace) |
-| Other executable behaviour | Largely unresolved | original/executable.md |
+| Driver selection and invocation | Confirmed paths | [Host loader](original/driver-loader.md) |
+| N_SETUP dispatch and configuration | Confirmed | [Driver payloads](original/driver-payloads.md) |
+| Setup call and return | Observed in DOSBox-X | [Debugger record](original/driver-debugger.md) |
 | RSC container directory | Confirmed | RSC-001 |
 | RSC resource boundaries | Confirmed | RSC-002 |
 | RSC metadata field | Hypothesis | RSC-003 |
@@ -41,12 +40,14 @@ No playable reconstruction has been implemented.
 - Validated all 309 resource ranges.
 - Extracted all resources locally with a SHA-256 manifest.
 - Identified preliminary resource groups.
+- RE-001 through RE-003 established the archive helpers, startup loader and DOS request order. The consolidated historical record is available with `git show 186fcf5:docs/original/woe-rsc.md`.
+- RE-004 identified three manifest drivers, both N_SETUP dispatch entries, host callbacks and the configuration mapping for music_device. A DOSBox-X capture verified the complete setup buffer and measured the effective dispatch value.
 
 ## Next research objectives
 
-1. Validate relocated breakpoints at the setup driver handoff and return. Capture the CFG caller, setup destination bytes, DOS transfer results and GS:[B27C] at dispatch.
-2. Inspect the sorted directory in DOS memory and compare it with the RE-001 model.
-3. Identify the purpose of the executable resource drivers.
+1. Identify which gameplay events reach the known selector writers, and capture the switch between N_NORM and I_NORM.
+2. Determine how the two NORM inner routines at 0C7E and 093E differ.
+3. Exercise the shutdown selector in an isolated copy and compare the resulting CFG.
 4. Investigate resources 000 through 00B as possible level data.
 5. Establish the actual organization of WOE.LIB.
 6. Determine original world geometry and rendering requirements.
@@ -55,7 +56,7 @@ No playable reconstruction has been implemented.
 ## Current limitations
 
 - Exact DOS game revision has not been established.
-- The initial Ghidra project had 126 recognized functions. RE-001 identifies the archive reader inside startup and its open, comparison, lookup/seek and bounded-read helpers. RE-003 correlates the file operations. Runtime register and memory captures remain pending.
+- Startup and the setup wrapper have been disassembled. The semantics of the NORM inner routines remain open.
 - Resource payload formats remain largely unknown.
 - The relationship between RSC and LIB is unresolved.
 - No engine extensions are justified at this stage.
@@ -67,14 +68,3 @@ Read existing findings before beginning new investigations.
 Do not repeat validated work without a concrete reason.
 
 Update this document when a research milestone changes.
-
-
-## Initial environment audit
-
-All seven reference sizes and SHA-256 values matched the inventory. Codex CLI
-0.173.0 and the session exposed all five project roles and skills. The
-validation reviewer was exercised. The private files were excluded locally
-through .git/info/exclude (341 checked, none indexed). The six technical
-Markdown documents were untracked at audit time. Vortex Engine was available
-at 9492fc83032d3ea43a4abebd19d123c9b9e9dcc9 with VORTEX-ARCH-001.
-See EXE-003 for the persistent Ghidra baseline.
