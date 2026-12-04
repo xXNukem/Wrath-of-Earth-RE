@@ -36,7 +36,7 @@ The [host call paths](driver-loader.md#drv-002--host-call-paths-and-communicatio
 
 ## Persistent Ghidra references
 
-The private WrathOfEarth project contains /WOE.EXE and /N_SETUP.DRV. The latter was imported using the Raw Binary loader, x86:LE:16:Real Mode, origin 0000:0000 after establishing the EXE load contract. Its saved function labels are dispatchSetupOperation (0000), runStartupSetup (EFD1), runExitSetup (F66A), writeSetupTextFields (F850), readSetupTextLine (F88C) and parseSetupDecimal (F91E). The normalized segment is an analysis coordinate. The dynamic record gives the measured DOS segment.
+The private WrathOfEarth project contains /WOE.EXE, /N_NORM.DRV and /N_SETUP.DRV. The setup driver was imported using the Raw Binary loader, x86:LE:16:Real Mode, origin 0000:0000 after establishing the EXE load contract. Its saved function labels are dispatchSetupOperation (0000), runStartupSetup (EFD1), runExitSetup (F66A), writeSetupTextFields (F850), readSetupTextLine (F88C) and parseSetupDecimal (F91E). The normalized segment is an analysis coordinate. The dynamic record gives the measured DOS segment.
 
 ## Reproduction and limits
 
@@ -49,3 +49,5 @@ objdump -d --triple=i386-unknown-unknown-code16 --x86-asm-syntax=intel --start-a
 ```
 
 Private logs and payloads stay under research/. Decode from known entry points. A linear sweep across embedded tables yields spurious instructions. The static analysis establishes the reachable operations and pointer layouts. Their effect for a particular DOS run depends on the branches taken and interrupt results.
+
+The annotated N_NORM.DRV uses the same zero-origin load model. Its cell traversal and hit records are documented in [RSC-006](woe-rsc.md#basic-visible-geometry-in-the-normal-view).

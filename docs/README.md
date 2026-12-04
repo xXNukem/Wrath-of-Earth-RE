@@ -18,14 +18,16 @@ decisions must be distinguished from original behaviour.
 
 | Document | Subject |
 |---|---|
+| [Vortex rendering integration](integration/vortex-rendering.md) | RE-009 compatibility and incremental level-000 plan |
 | [Research status](research-status.md) | Current findings, priorities and unresolved questions |
 | [Original files](original/file-inventory.md) | Reference files, sizes and SHA-256 hashes |
 | [DOS executable](original/executable.md) | Executable structure and entry point |
 | [WOE.RSC](original/woe-rsc.md) | Resource container format and inventory |
 | [Driver loader](original/driver-loader.md) | Host overlay selection, memory and invocation |
 | [Driver payloads](original/driver-payloads.md) | DRV inventory, setup dispatch, shared state and CFG |
+| [Normal-view renderer](systems/normal-renderer.md) | Camera, grid traversal, sky and secondary faces |
 | [Driver debugger](original/driver-debugger.md) | DOSBox-X validation at the far-call boundary |
-| [WOE.LIB](original/woe-lib.md) | Library structure and preliminary observations |
+| [WOE.LIB](original/woe-lib.md) | Level-selected texture blocks, pixel layout and sample sheet |
 
 ## Knowledge organization
 

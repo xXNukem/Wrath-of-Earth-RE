@@ -2,7 +2,13 @@
 
 ## Current milestone
 
-RE-004 has identified the executable driver interface and measured the setup call in DOSBox-X.
+RE-009 assessed Vortex rendering compatibility and established the [incremental level-000 roadmap](integration/vortex-rendering.md). Implementation and runtime comparisons are pending.
+
+RE-008 established the normal-view world pipeline and its camera, panoramic sky and secondary upper faces. See the [normal-view renderer](systems/normal-renderer.md).
+
+RE-006 identified the twelve level streams, their host loader and the layout of their 128 × 128 stored map with ten interleaved byte attributes. Plane 9 selects movement collision through its high nibble. Plane 4 selects the basic normal-view traversal response, including a within-cell hit variant. The base normal view projects floor and ceiling symmetrically and scales wall spans by horizontal hit distance.
+
+RE-007 traced the initial normal-view DAC palette to H4.PCX and the executable ramp for entries 1–15, and identified index translation on walls, floors and ceilings. See [LIB-005](original/woe-lib.md#lib-005--normal-view-vga-palette-and-index-translation-re-007).
 
 No playable reconstruction has been implemented.
 
@@ -20,16 +26,16 @@ No playable reconstruction has been implemented.
 | RSC metadata field | Hypothesis | RSC-003 |
 | Resource extraction | Completed locally | RSC-004 |
 | PCX image identification | Confirmed | RSC-005 |
-| Level resource identification | Hypothesis | RSC-006 |
+| Level resource identification | Confirmed | RSC-006 |
 | SMP audio format | Unresolved | RSC-007 |
 | SPC resource format | Unresolved | RSC-008 |
-| LIB file organization | Hypothesis | LIB-001 |
+| LIB surface blocks | 64 × 64 indexed textures and level-slot mapping confirmed | [LIB-004](original/woe-lib.md#lib-004--indexed-surface-textures-re-005-library-investigation) |
 | LIB initial padding | Confirmed | LIB-002 |
-| World geometry | Unresolved | Not investigated |
-| Rendering algorithms | Unresolved | Not investigated |
+| World geometry | Dimensions, row stride and byte-plane layout confirmed | [RSC-006](original/woe-rsc.md#rsc-006--level-resources-and-spatial-data) |
+| World rendering | Base pipeline and upper-face extension confirmed | [RE-008](systems/normal-renderer.md) |
 | Game scripting | Unresolved | Not investigated |
 | Gameplay systems | Unresolved | Not investigated |
-| Vortex integration | Pending | Not implemented |
+| Vortex integration | Design assessed | [RE-009](integration/vortex-rendering.md) |
 
 ## Completed work
 
@@ -43,23 +49,22 @@ No playable reconstruction has been implemented.
 - RE-001 through RE-003 established the archive helpers, startup loader and DOS request order. The consolidated historical record is available with `git show 186fcf5:docs/original/woe-rsc.md`.
 - RE-004 identified three manifest drivers, both N_SETUP dispatch entries, host callbacks and the configuration mapping for music_device. A DOSBox-X capture verified the complete setup buffer and measured the effective dispatch value.
 
+- RE-005 identified the infrared control and automatic conditions selecting the NORM overlays. See [DRV-003](original/driver-loader.md#drv-003--infrared-selection-re-005) for the five host writers and the static verification procedure.
+
 ## Next research objectives
 
-1. Identify which gameplay events reach the known selector writers, and capture the switch between N_NORM and I_NORM.
-2. Determine how the two NORM inner routines at 0C7E and 093E differ.
-3. Exercise the shutdown selector in an isolated copy and compare the resulting CFG.
-4. Investigate resources 000 through 00B as possible level data.
-5. Establish the actual organization of WOE.LIB.
-6. Determine original world geometry and rendering requirements.
-7. Evaluate verified requirements against Vortex Engine.
+1. Compare a plane-4 class-2 edge with the same location and viewing direction in the original game.
+2. Match a visible upper or floor structure to its contributing cells and records before evaluating further geometry requirements.
+
+Driver internals, controls and configuration research are deferred.
 
 ## Current limitations
 
 - Exact DOS game revision has not been established.
 - Startup and the setup wrapper have been disassembled. The semantics of the NORM inner routines remain open.
 - Resource payload formats remain largely unknown.
-- The relationship between RSC and LIB is unresolved.
-- No engine extensions are justified at this stage.
+- Level-local LIB slots supply indexed floor, ceiling and wall textures. The colour sheet uses the verified initial palette; per-frame lighting remains open.
+- RE-009 identifies gaps in ordered cell traversal, indexed plane sampling and clipped multi-face rendering. Exact DOS agreement and Extremis performance require runtime validation.
 
 ## Research rules
 

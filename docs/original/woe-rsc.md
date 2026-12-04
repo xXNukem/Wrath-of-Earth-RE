@@ -162,9 +162,9 @@ Full image decoding has not yet been validated.
 
 The remaining PCX resources require inspection.
 
-## RSC-006 — Candidate level resources
+## RSC-006 — Level resources and spatial data
 
-Status: HYPOTHESIS
+Status: CONFIRMED (RE-006, reference hashes in [file inventory](file-inventory.md)).
 
 Twelve consecutive resources use hexadecimal numeric names.
 
@@ -183,11 +183,187 @@ Twelve consecutive resources use hexadecimal numeric names.
 | 00A | 277037 | 0xA14D6A |
 | 00B | 129979 | 0xA58797 |
 
-These are candidates for the original level data.
+### Host loader and spatial block
 
-Neither their purpose nor internal geometry has been confirmed.
+Host IPs below use Ghidra segment 1042 (EXE offset = IP + 0620h).
+At 5533–554C the host formats the low three hexadecimal digits of
+GS:[98C6] into the name at FS:4AD6. At 5555 it selects that RSC entry
+through 5846. At 5560–5563 it passes FS:4AFE to routine 53FA.
+The first two little-endian (GS destination, decoded length) dword
+pairs at EXE 144BEh are (24FD22h, 28000h) and (16A5Eh, 1C00h).
+At 5479 the decoder at 1000:0321 receives input callback 1042:50F4
+(RSC refill via 5120 → 58A4) and output callback 1042:516A.
+The latter writes successive bytes and advances the descriptor when its
+length is exhausted.
 
-Verify through payload analysis and executable loading routines.
+**Location.** The first 28000h bytes of decoded output, offsets
+00000h–27FFFh, contain spatially indexed level data. The RSC offsets
+in the table locate the compressed streams. Examples of host consumers:
+
+| Host IP | Decoded base offset | Evidence |
+|---|---:|---|
+| 1BC5–1BDB | 00000h | Packs bytes GS:98B4 and GS:98B8 into BL and BH, reads GS:[24FD22h+EBX] and uses the byte to index a word table. |
+| 1A4C–1A60 | 10080h | Packs the same coordinates into DL and DH and reads GS:[25FDA2h+EDX]. |
+| CE96–CEC6 | 20080h | Tests each coordinate modulo 128 against the two boundaries 0 and 127. The interior path packs the original coordinate bytes into AL and AH and tests the low nibble at GS:[26FDA2h+EAX] against 9. |
+
+### Spatial layout of the first 160 KiB
+
+**Confirmed for the stored map.** Host 1042:299E–29D4 (EXE 2FBEh
+onward) clears EDI and loads CH=CL=128. The inner loop visits 128
+successive bytes. The outer loop restores the row start, advances it by
+256 and repeats for 128 rows. At 8C8E–8CDD another traversal starts
+at zero, advances 128 positions, then skips 128 bytes before the next
+row. Together with the coordinate packing above, this establishes a
+128 × 128 domain, x and y from 0 to 127. At CE96 the boundary test
+masks each coordinate with 7Fh; the lookup at CEB7 uses the original
+bytes. Applying that mask to every host lookup would change its semantics.
+
+Five consecutive 8000h-byte regions each hold two byte attributes per
+position. In each 256-byte row the first 128 bytes belong to one
+attribute and the next 128 to its partner. For logical plane k (0–9),
+the offset from the start of the decoded level is:
+
+    (k // 2) * 0x8000 + (k % 2) * 0x80 + y * 0x100 + x
+
+Each logical plane accounts for 4000h bytes. The ten planes cover the
+entire 28000h-byte block. Plane numbers describe physical order.
+
+| Planes | First-byte offsets | Host evidence or remaining uncertainty |
+|---|---|---|
+| 0, 1 | 00000h, 00080h | 1BD2 reads a byte used as a table index. A byte store to the partner base is visible at 6CF1. |
+| 2, 3 | 08000h, 08080h | Separate byte reads at 8309 and 80CF. Their geometric meanings remain open. |
+| 4, 5 | 10000h, 10080h | 299E–29D4 uses plane 4 to update plane 6 at the same coordinate. At 1A58–1A65 the low nibble of plane 5 selects a table entry. |
+| 6, 7 | 18000h, 18080h | 29AE–29BF preserves bit 0 of plane 6 and replaces the other bits with twice (plane 4 + 1), truncated to a byte. At 8C95 a zero byte in plane 7 skips a conditional update. |
+| 8, 9 | 20000h, 20080h | Plane 8 occupies the first half of each row and has 23 distinct values in level 000. The [normal-view secondary face path](../systems/normal-renderer.md#extensions-and-open-identifications) uses it to select appearance by side. On the interior path at CEB7–CEC6, low nibble 9 in plane 9 yields the same carry-set result as the boundary test. |
+
+Level 000 has respectively 34, 32, 40, 180, 4, 8, 6, 3, 23 and 18
+distinct byte values in these planes. The other eleven levels admit
+the same partition with the shared host loader. Geometric meanings
+such as wall type, height or material remain unresolved. The dimensions
+above refer to stored positions; world units and compass orientation
+remain unresolved.
+
+**Local top-down view.** Run `python3 research/levels/spatial_atlas.py 000`
+with Pillow to generate `research/levels/level-000-spatial.png`.
+Each panel uses the same discrete byte palette, with x increasing right
+and y increasing down. All panels show the decoded state before host updates.
+
+**Verification.** Run `python3 tools/verify_re006.py` from the repository.
+It verifies the archive hash and independently expands only the first
+29C00h bytes of each entry. All twelve first blocks have distinct SHA-256
+digests. The end of the second block contains the offsets consumed by
+the [library reader](woe-lib.md#lib-003--level-supplied-block-references).
+The verification is static and uses the reference files.
+
+### Basic movement collision (RE-006)
+
+**Confirmed by static control flow.** At 1042:39D5 the host adds the Y
+delta to the candidate coordinate. At 39E8 it calls C988. Carry set
+skips the write to GS:98B6 at 39F6. The X path at 3A26 calls CA58 and
+conditionally commits EDI to GS:98B2 at 3A30. Both paths apply a
+separate veto after the spatial test. The wrappers sample the footprint
+at offsets up to ±6400h in 16.16 coordinates. One blocking sample
+suffices to veto that axis.
+
+When GS:9945 is zero, CB28 (Y) and CC08 (X) dispatch on the high nibble
+of plane 9. Inspect the eleven little-endian word entries at CS:CB50 and
+CS:CC30 (EXE D170h and D250h), indexed by twice the nibble. The normal
+wrappers install CB91 and CC71 for entry 1. The outcomes below apply
+to the sampled cell in this path.
+
+| High nibble | Terrain test | Level 000 cells at load |
+|---|---|---:|
+| 0, 5, 6, 7 | Always clears carry for the sample (CB7C / CC5C). | 11262 |
+| 2, 8 | Always sets carry for the sample (CB7E / CC5E). | 4429 |
+| 1 | Compares fractional coordinates and the signed probe parameter with axis-dependent thresholds. | 660 |
+| 3, 9 | Compares one fractional coordinate against the other and a signed probe extent. | 16 |
+| 4, A | Corresponding diagonal test with one fractional coordinate reflected about 63 after scaling to 0–63. | 17 |
+
+The low nibble is unused in this dispatch. The low-nibble test at CEB7
+belongs to a different caller. With GS:9945 nonzero, CB28/CC08 bypass
+the table and test coordinate borders instead. Alternate wrappers C9F0
+and CAC0 install CB80 / CC60 for class 1: a plane 4 byte unequal to 2
+clears carry immediately, otherwise the fractional test runs. Thus the
+normal terrain probe needs only one stored attribute. Final movement
+also depends on where the footprint falls and the caller's separate veto.
+
+Run `python3 research/levels/passage_000.py` for the private
+`research/levels/level-000-passage.png`. It classifies the original bytes
+at load time and preserves conditional cells as a third category.
+
+### Basic visible geometry in the normal view
+
+**Confirmed by static analysis.** Plane 4 selects how the normal-view
+traversal handles an encountered cell. Plane 9 high nibble independently
+selects the movement test. The two selectors suffice for the following
+comparison of the initial level 000. Counts come from the decoded bytes.
+
+| Movement test | Plane 4 = 0 | 1 | 2 | 3 |
+|---|---:|---:|---:|---:|
+| Pass | 11262 | 0 | 0 | 0 |
+| Block | 172 | 21 | 8 | 4228 |
+| Conditional | 548 | 0 | 145 | 0 |
+
+Offsets below are relative to the beginning of N_NORM.DRV (RSC offset
+705F17h, SHA-256 cbb38b0a4de31f31f57456c964d10f9201f13dca3d3a542bf0a51bded3490998).
+The host invokes the normal driver at 1042:1555. In that driver,
+0846–086B selects a view quadrant. For quadrant zero, the packed cell
+advances along X, Y or both after the comparison at 5520. The three
+plane-4 tables at 558A, 5592 and 559A correspond to the crossing
+direction. For the Y crossing at 5A1C–5A24 the four targets are:
+
+| Plane 4 | Target | Demonstrated operation |
+|---|---|---|
+| 0 | 55B0 | Advance the traversal and sample another cell. |
+| 1 | 57A0 | Record a hit at the crossing. Use plane 3 and the byte at GS:14632 to select the appearance-table entry. |
+| 2 | 563C | Compare a quarter-step distance with the next crossing. A subsequent within-cell test uses 4000h. A hit can use an adjusted distance at 5664–5679; another branch continues traversal. |
+| 3 | 5848 | Record a hit at the same crossing distance as class 1. Select the appearance entry through a different table using plane 3. |
+
+The hit paths write the packed cell at record +0, distance at +2, an
+inverse-distance scale at +6 and an appearance source pointer at +Ah
+(586B–58C1). The differing lookup for 1 and 3 establishes an appearance
+variant; these two paths alone do not demonstrate different wall shapes.
+Plane 6 bit 0 selects preprocessing before plane 4: for the Y crossing,
+table 55A2 selects 5A08 or 599C. The latter can append an additional
+16-byte record depending on a neighbouring plane-2 sample. Thus the
+two selectors in the matrix describe base classes; extra visual records
+can depend on other data. The quarter-step test concerns horizontal
+placement. A per-cell vertical height has not been identified.
+
+Reproduce with `python3 research/levels/visible_000.py`; the private
+output `research/levels/level-000-visible.png` aligns movement and visual
+classes at the same scale. The table counts and map describe initial cell
+data. Exact perceived appearance has not been compared with a DOS frame.
+
+### Vertical projection of the base world
+
+**Confirmed by static data flow in the normal view.** The base floor
+and ceiling share a fixed, symmetric projection about the boundary
+between two screen rows. Base-wall hits span that interval at the hit
+distance. These paths get their vertical dimensions from program
+constants and projection tables. The level supplies horizontal hit
+locations and surface selectors. Addresses below are payload offsets
+unless explicitly prefixed with the host segment.
+
+| Component | Source of vertical coordinates | Evidence |
+|---|---|---|
+| Floor and ceiling | For row index r, the lower destination is 5A08h + 100h × r and the upper is 5A08h − 100h × (r + 1), plus the same horizontal offset. The plane pass ends before r = 82. | N_NORM 46F0–472C patches the destination operands, used at 48C6 and 48E6. The row loop ends at 4A2A–4A32. |
+| Distance along the plane | Both rows use the same horizontal sampling position. The row-distance table contains 82 dwords equal to 5B0000h / (r + 1), rounded to nearest. | N_SETUP F510–F51E copies embedded bytes to GS:BB82, placing source 82DB at GS:DB82. F51F–F547 derives a second table at GS:DECA by signed division by 176. N_NORM 4781 onward indexes by row before 4850 and 4883 read planes 1 and 2 at the resulting cell. These feed lower and upper source selection respectively. |
+| Base walls | All eight hit endings store unsigned floor(5B0000h / max(distance, 54B6h)) at hit +6. A4 can change the horizontal intersection, and hence the distance used here. | N_NORM 58A6–58C1 and seven counterparts. At 0A1B–0A26 this scale selects a generated drawing routine via GS:9274. Host 1042:6480–653D builds the size table; 1042:653E emits matching upper and lower writes, pitch 100h, capped at 82 rows per half. |
+
+This establishes constant base-plane separation in projection and a
+centered viewpoint for these surfaces. An absolute world Z, a physical
+height in world units, and the silhouettes of separately composited
+elements remain undetermined. In particular, different apparent wall
+heights at different distances do not establish stored per-cell heights.
+Level 000 has 32 distinct A1 and 40 distinct A2 values; their traced
+uses select surface appearance after row placement.
+
+Run `python3 research/levels/verify_vertical.py` to check all eight
+wall formulas, all 82 row-distance constants and the two level-000
+inventories against the reference archive. The private Ghidra project
+retains annotations on the plane pass, scale calculation, draw dispatch
+and host column generator.
 
 ## RSC-007 — SMP resources
 

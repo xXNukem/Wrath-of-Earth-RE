@@ -1,4 +1,4 @@
-# RE-004 — WOE.EXE driver loader
+# RE-004 / RE-005 — WOE.EXE driver loader
 
 ## DRV-001 — Execution window and name table
 
@@ -83,6 +83,40 @@ services. No general symbol resolver or import table is involved in this
 load path. The mouse-handler exchange saves the previous mask and address
 in GS:[9922], [9924], [9926]. Setup's exit operation at F66A checks
 GS:[9929] and conditionally re-registers the saved handler via INT 33h.
+
+## DRV-003 — Infrared selection (RE-005)
+
+**Confirmed by static analysis.** Normal operation uses displacement 4.
+The infrared control toggles bit 1 of the requested byte, exchanging 4
+and 6. The eligibility tests read the *active* selector at GS:98E4.
+The five direct writers of GS:98E6 in CODE_1 are:
+
+| IP (EXE offset) | Event and effect |
+|---|---|
+| 47ED (4E0D) | State initialization sets the request to 4. |
+| 281E (2E3E) | Configured infrared key held (GS:9940 nonzero) and FS:0094 zero. Toggles the request if eligible, then sets the repeat counter to 10. The common path at 282A decrements a nonzero counter. |
+| 360D (3C2D) | Screen-region callback 35F4 toggles the request if eligible. Table at FS:1D2B, record at EXE 11757h, covers inclusive x=308–319, y=40–112. Dispatcher 22EA–2344 checks coordinates and event bit 7 and calls word [DI+8]. |
+| 1A42 (2062) | With active selector 6, subtracts 64 + 32 × (15 − (word GS:A61C >> 12)) from word GS:A61E. Unsigned borrow forces 4 and clamps the result to zero. Exact equality stores zero without taking this branch. |
+| 1C89 (22A9) | Unsigned word GS:[EDI+0C] at or below 8000h forces 4. The path from 1BFF sets EDI=A610h, so the tested word is GS:A61C. |
+
+Both input paths require word GS:A61E nonzero and unsigned word
+GS:A61C above 8000h when the active selector is 4. With active 6,
+both skip those checks. At the next execution of 14EF, a changed request
+selects the corresponding archive name through 571D–5738. The far call
+at 1555 uses the resulting execution window even on passes without a reload.
+
+**Reproduction.** Search the CODE_1 bytes (EXE 0620h–F9BFh inclusive)
+for little-endian E6 98 and decode the containing instructions. The sixth
+match is the read at 14EF. In the reference N_SETUP.DRV, entry 22
+(zero-based) of EDEE points to the length-prefixed key_infra_red at EEEB.
+The matching dword at ED62 + 4 × 22 is 9989h. F60B maps the configured
+scan code to action 0Dh (9989h − 997Ch). Host 5DB3–5DC6 subtracts one
+and writes the press/release state at 9934h + 0Ch. WOE.CFG assigns scan
+code 66 and HELP.EXE lists “F8 - Infra red” and describes battery drain.
+Inspect 27F5, 35F4, 1A17, 1BFF, 1C80 and 47E1 in the reference host
+to reproduce the guards and writes. The manual supports interpreting
+A61E as charge. The gameplay name of A61C remains unresolved.
+The switch has been traced statically; no DOS transition was captured.
 
 ## Verification and limits
 
