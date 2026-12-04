@@ -7,7 +7,7 @@
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://isocpp.org/)
 [![SDL3](https://img.shields.io/badge/SDL-3-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://www.libsdl.org/)
 [![Vortex Engine](https://img.shields.io/badge/POWERED%20BY-VORTEX%20ENGINE-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://github.com/xXNukem/Vortex-Engine)
-![Status](https://img.shields.io/badge/STATUS-ANNOUNCED-151515?style=for-the-badge&labelColor=501119&color=fe4457)
+![Status](https://img.shields.io/badge/STATUS-IM--001-151515?style=for-the-badge&labelColor=501119&color=fe4457)
 
 </div>
 
@@ -29,13 +29,13 @@ If you'd like to support development:
 
 ## About Wrath of Earth RE
 
-**Wrath of Earth RE** is a planned, independent and unofficial reconstruction and modern-system port of *Wrath of Earth*, the 1995 MS-DOS science-fiction first-person shooter.
+**Wrath of Earth RE** is an independent and unofficial reconstruction and modern-system port of *Wrath of Earth*, the 1995 MS-DOS science-fiction first-person shooter.
 
 The original game combines combat, exploration and puzzle-solving on a remote colony threatened by hostile forces. Its distinctive futuristic setting, suit-based interface and unusual level design make it another overlooked piece of FPS history worth preserving.
 
 Our goal is to recreate the experience faithfully, using the original DOS game as the reference for its graphics, level geometry, controls, sound, interface and gameplay. The intention is preservation rather than a remake or redesign.
 
-**This repository is an announcement and project home, not a playable port.** Development has not started and no release date has been set.
+The first native build opens a resizable SDL3 window and presents a 256 × 164 scene buffer initialized by Vortex. See the [build instructions and implementation roadmap](docs/integration/implementation.md).
 
 ## About Vortex Engine
 
@@ -55,17 +55,17 @@ The engine does **not** yet implement every capability this game may require. Th
 
 ## Project status
 
-**Announced · Pre-development**
+**IM-001 · Native application infrastructure**
 
 | Area | Status |
 |:--|:--|
 | Project announcement and repository | Published |
-| Original DOS executable and resource research | Planned |
-| Vortex Engine integration | Planned |
+| Original DOS executable and resource research | [Findings and open questions](docs/research-status.md) |
+| Vortex Engine integration | [Rendering compatibility assessed and implementation sequence defined](docs/integration/vortex-rendering.md) |
 | Level geometry, textures and renderer adaptation | Planned |
 | Player movement, combat and enemy behaviour | Planned |
 | Original HUD, equipment, interface and audio | Planned |
-| Automated tests and original-game comparisons | Planned |
+| Automated tests and original-game comparisons | Frame and startup tests available, DOS comparisons pending |
 | Modern platform releases | Not available |
 
 No percentage of completion is claimed. The technical scope will be refined as the original game is studied.
@@ -83,7 +83,7 @@ The project will follow the same preservation-oriented principles as *Extremis R
 
 ## Downloads
 
-**There are no builds or downloads yet.** This repository currently contains only the announcement README and its banner. Future development updates and releases will be published here.
+Build IM-001 from source using the instructions above.
 
 For a playable reconstruction already in public beta, visit [Extremis RE](https://github.com/xXNukem/Extremis-RE/releases).
 

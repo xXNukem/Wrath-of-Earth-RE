@@ -2,7 +2,7 @@
 
 ## Current milestone
 
-RE-009 assessed Vortex rendering compatibility and established the [incremental level-000 roadmap](integration/vortex-rendering.md). Implementation and runtime comparisons are pending.
+RE-009 assessed Vortex rendering compatibility and established the [incremental level-000 roadmap](integration/vortex-rendering.md). IM-001 established the native application and build. IM-002 validated the native WOE.RSC reader against all 309 entries and their manifest digests. IM-003 verified the complete first compressed stream, ten map attributes and 256 library slots for each of the twelve levels against the RE-006 Python reference. IM-004 verified the 254 level-000 textures and initial normal palette against the RE-005/007 Python tool and checked active LIB references across all twelve levels. Level rendering and DOS comparisons remain pending. See the [implementation roadmap](integration/implementation.md).
 
 RE-008 established the normal-view world pipeline and its camera, panoramic sky and secondary upper faces. See the [normal-view renderer](systems/normal-renderer.md).
 
