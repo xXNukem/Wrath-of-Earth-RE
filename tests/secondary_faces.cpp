@@ -23,7 +23,7 @@ int main(int, char** argv) {
         SecondaryColumn col;
         int boundary = 0;
         while (cursor.next(cell)) {
-            secondary_crossing(level,ray,cell,int(65536*cell.enter),boundary,col);
+            secondary_crossing(level,cell,0x8000,int(65536*cell.enter),boundary,col);
             if (level.attribute(cell.x,cell.y,4)) break;
         }
         if (col.count != 2 || col.hits[0].cell != (y+2)*128+x ||

@@ -87,9 +87,20 @@ The VGA masks duplicate each sample into a pair of screen columns. The
 panorama uses the active DAC directly. Host 1042:4802 initializes GS:16A5A
 to −48 and the idle update converges to −48 (EXE 3F1Bh onward). At rest
 display row y addresses panorama row y − 3 at stride 640. The first three
-rows therefore read the preceding level block, including LIB reference
-bytes. Current reconstruction uses its load-time contents. A matched DOS
-capture of those bytes at draw time remains pending.
+rows read GS:7EDE–865D. At N_NORM:5130–515D the signed row offset leaves
+FFFFh in the high word of EAX. Writing the heading offset to AX preserves
+that word. The DOS trace at 515Dh shows EAX=FFFF0022h and EDX=8400h;
+the operand at 52C8h confirms the fetch. All 1920 bytes match N_SETUP.DRV
+at 3097h–3816h. At the initial pose, all 768 RGB pixels in logical rows
+0–2 match exactly across the shaded DOS capture, the DOS capture with
+identity shading tables and the RE framebuffer.
+
+**HUD placement reference (SKY-001).** In the original 640 × 480 presentation,
+logical pixel (x, y) of the 256 × 164 viewport starts at screen pixel
+(64 + 2x, 14 + 2y) and occupies a 2 × 2 block (zero-based coordinates).
+The helmet's upper frame covers logical rows 0–2 across their full width,
+screen x = 64–575 and y = 14–19 inclusive. Private full-screen reference:
+`research/validation/im011/presentation/captures/woe_007.raw1.png`.
 
 **Upper faces and A8.** On the +Y crossing with A6 bit 0 set, 599C
 checks the previous cell's A2 byte. Zero allows a secondary record,
@@ -139,7 +150,7 @@ Compare 5880/592C, 5FB0/6054, 66E4/6794 and 6E20/6EC8.
 The signed 16-bit test at 565A–5662 accepts the local interval
 [4000h,C000h) and doubles the offset from 4000h. The fallback at
 567C–56DC tests the perpendicular inset face. The dedicated corner
-handler at 5784 sets DI to zero and adds a quarter Y step.
+handler at 5784 sets DI to zero and adds a quarter Y step. At (57.5,109.5), heading 512, the captured centre ray reaches both boundaries at depth 46306. Its Y increment is 92611, giving inset depth 46306 + (92611 >> 2) = 69458 (GS:E012, record 128 in the private IM-011 corner dump).
 
 Host 1042:6480 initializes the base-wall dispatch pointer to GS:9274.
 The loops at 64C9 and 6501 emit sizes starting at one. Thus dispatch
@@ -201,4 +212,4 @@ For level 000, centre rays from (79.5,3.5) and (25.5,19.5) at heading
 712, and source column 32. Entry scale 60 writes visible rows 0–22.
 Both rays then emit a second record at the primary boundary. These vectors
 test dispatch and clipping independently of the IM-007 off-axis depth
-differences. Complete pixel agreement with a matched DOS frame is open.
+differences. IM-011 verified both poses against pre-sprite DOS frames with identity shading tables.

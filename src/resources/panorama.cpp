@@ -1,20 +1,25 @@
 #include "resources/panorama.h"
 #include "resources/level.h"
+#include "resources/rsc_archive.h"
 #include <algorithm>
 #include <stdexcept>
 
 namespace woe {
-Panorama Panorama::load(const Level& level) {
+Panorama Panorama::load(const Level& level, RscArchive& archive) {
     const auto pcx = level.panorama_stream();
     if (pcx.size() < 128 || pcx[0] != 10 || pcx[2] != 1 || pcx[3] != 8 ||
         pcx[4] || pcx[5] || pcx[6] || pcx[7] || pcx[8] != 255 || pcx[9] != 1 ||
         pcx[10] != 81 || pcx[11] || pcx[65] != 1 || pcx[66] || pcx[67] != 2)
         throw std::runtime_error("Invalid level panorama header");
     Panorama result;
-    // At rest GS:16A5A = -48. The first three rows address the end of the
-    // adjacent level descriptor block (GS:16A5E through GS:1865D).
-    std::copy_n(level.decoded().begin() + 0x29c00 - lead_rows * stride,
-                lead_rows * stride, result.pixels_.begin());
+    // A negative row leaves EAX's high word FFFFh when the driver loads
+    // the horizontal origin into AX. The effective address is 64 KiB lower.
+    // N_SETUP F1CE copies the block at 0555h to GS:539Ch.
+    constexpr auto prefix_size = lead_rows * stride;
+    constexpr auto source = 0x0555 + (0x1865e - 0x10000 - prefix_size - 0x539c);
+    const auto prefix = archive.read("N_SETUP.DRV", source, prefix_size);
+    if (prefix.size() != prefix_size) throw std::runtime_error("Incomplete panorama prefix");
+    std::copy(prefix.begin(), prefix.end(), result.pixels_.begin());
     std::size_t pos = 128;
     for (int row = 0; row < 82; ++row) {
         auto dst = result.pixels_.begin() + (row + lead_rows) * stride;

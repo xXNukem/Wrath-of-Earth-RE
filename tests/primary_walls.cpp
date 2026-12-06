@@ -57,6 +57,36 @@ int main(int argc, char** argv) {
             std::cout << i << ' ' << h.x << ' ' << h.y << ' ' << h.kind << ' ' << h.face
                       << ' ' << h.slot << ' ' << h.column << ' ' << h.depth << ' ' << h.scale << '\n';
     }
+    // FNV-1a fingerprints of DOS GS:E012 records and the pre-sprite VGA page.
+    // The RGB references use the captured DAC with identity shading tables.
+    struct SceneReference {
+        std::optional<woe::CameraPose> pose;
+        std::uint64_t records, rgb;
+    };
+    const SceneReference references[] = {
+        {std::nullopt, 0x927d4320e472d1aaULL, 0x8ec5f8b056d082f9ULL},
+        {woe::CameraPose{0x4f8000,0x038000,1024}, 0x88da0e483802ad18ULL, 0x3ee9505b87b20c27ULL},
+        {woe::CameraPose{0x198000,0x138000,1024}, 0xf7cefc1dff703805ULL, 0xd6bf92a3805b82f7ULL},
+        {woe::CameraPose{0x398000,0x6d8000,512}, 0xafe9f87b26aaa945ULL, 0}
+    };
+    for (const auto& reference : references) {
+        const auto frame = woe::render_level_zero(argv[1],1,reference.pose);
+        const auto pooled = woe::render_level_zero(argv[1],4,reference.pose);
+        if (frame.pixels != pooled.pixels || frame.ceiling_zero != pooled.ceiling_zero) return 17;
+        std::uint64_t records = 14695981039346656037ULL, rgb = records;
+        auto feed = [](std::uint64_t& hash, unsigned byte) {
+            hash = (hash ^ (byte & 255)) * 1099511628211ULL;
+        };
+        for (const auto& hit : frame.hits)
+            for (int field : {hit.x + 256*hit.y,hit.depth,hit.scale,hit.slot,hit.column})
+                for (int shift : {0,8,16,24}) feed(records,unsigned(field) >> shift);
+        for (auto pixel : frame.pixels)
+            for (int shift : {24,16,8}) feed(rgb,pixel >> shift);
+        if (records != reference.records || (reference.rgb && rgb != reference.rgb)) {
+            std::cerr << "DOS record/RGB fingerprints " << std::hex << records << ' ' << rgb << '\n';
+            return 18;
+        }
+    }
     // Check a selector that changes with both route and face, from the level bytes.
     woe::RscArchive archive(std::filesystem::path(argv[1]) / "WOE.RSC");
     woe::TextureLibrary library(std::filesystem::path(argv[1]) / "WOE.LIB");
@@ -71,16 +101,15 @@ int main(int argc, char** argv) {
             if (woe::primary_wall_slot(level,kind,3,faces[side]) != expected) return 9;
         }
     }
-    // Static DOS crossing checks. Depth differences are intentional and measured
-    // for the original table versus IM-005 directions, in raw 16.16 units.
-    struct Reference { int column, x, y, face, dosDepth, difference; };
-    for (auto r : {Reference{0,50,127,gridMinY,942751,-319},
-                   Reference{128,54,114,gridMinX,1476299,-863},
-                   Reference{137,58,110,gridMinX,1826023,-1046},
-                   Reference{255,38,114,gridMaxY,518576,259}}) {
+    // Primary hit records captured from GS:E012 at the DOS plane-pass return.
+    struct Reference { int column, x, y, face, dosDepth; };
+    for (auto r : {Reference{0,50,127,gridMinY,942751},
+                   Reference{128,54,114,gridMinX,1476299},
+                   Reference{137,58,110,gridMinX,1826023},
+                   Reference{255,38,114,gridMaxY,518576}}) {
         const auto& h = serial.hits[r.column];
         if (h.x != r.x || h.y != r.y || h.face != unsigned(r.face) ||
-            h.depth - r.dosDepth != r.difference || h.scale != 0x5b0000 / h.depth) return 10;
+            h.depth != r.dosDepth || h.scale != 0x5b0000 / h.depth) return 10;
         // Run the small-size row generator at WOE.EXE 1042:64C9 independently.
         const auto texture = library.read(level,h.slot);
         if (!texture) return 11;
@@ -116,8 +145,8 @@ int main(int argc, char** argv) {
         for (int x = sample.x; x < sample.x + 2; ++x) {
             const int top = (81-sample.row)*256+x;
             // Both transparent vectors address the first (zero-filled) pre-roll row.
-            // IM-010 overlays the r=9 pair with secondary material index 38.
-            const int composite = sample.row == 9 ? 38 : ceiling;
+            // Captured DOS wall pass at r=9 overlays x=234/235 with indices 41/38.
+            const int composite = sample.row == 9 ? (x == 234 ? 41 : 38) : ceiling;
             if (serial.pixels[top] != color(composite) ||
                 serial.ceiling_zero[top] != (ceiling == 0) ||
                 serial.pixels[(82+sample.row)*256+x] != color(floor)) return 16;

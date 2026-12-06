@@ -1,4 +1,5 @@
 #include "game/primary_walls.h"
+#include "game/grid_projection.h"
 #include "game/secondary_faces.h"
 #include "integration/scene_frame.h"
 #include "resources/level.h"
@@ -31,6 +32,7 @@ int face_offset(unsigned face) {
 
 struct Batch {
     const Level& level;
+    const std::array<GridProjection,scene_width>& projections;
     std::array<GridRay, scene_width> rays;
     std::vector<WallHit>& hits;
     VisitedCells& visited;
@@ -41,24 +43,48 @@ void trace(void* context, std::size_t column, GridRayTraversal& cursor) {
     auto& batch = *static_cast<Batch*>(context);
     const auto& ray = batch.rays[column];
     RayCellInterval cell;
-    const auto forward = batch.rays[128].direction;
-    const auto depth_at = [&](double distance) {
-        return int(65536 * distance * (ray.direction.x*forward.x + ray.direction.y*forward.y));
-    };
+    const auto& projection = batch.projections[column];
     int boundary = 0;
     while (cursor.next(cell)) {
-        secondary_crossing(batch.level,ray,cell,depth_at(cell.enter),boundary,batch.secondary[column]);
+        const bool crossed_y = cell.entryFaces & (gridMinY|gridMaxY);
+        const auto& axis = crossed_y ? projection.y : projection.x;
+        const int entered = crossed_y ? cell.y : cell.x;
+        if (cell.entryFaces)
+            secondary_crossing(batch.level,cell,axis.coordinate(entered),axis.depth(entered),
+                               boundary,batch.secondary[column]);
         const int kind = batch.level.attribute(cell.x, cell.y, 4);
         // Direct wall entries finish with A7=80h. Inset cells retain A7=1.
         if (kind != 1 && kind != 3)
             batch.visited[cell.y * 128 + cell.x].store(true, std::memory_order_relaxed);
+        // A DOS depth tie takes the diagonal inset handler (5784h). The
+        // floating-point cursor can report the two entry faces separately.
+        if (kind == 2 && cell.x != projection.x.cell && cell.y != projection.y.cell &&
+            projection.x.depth(cell.x) == projection.y.depth(cell.y)) {
+            cell.entryFaces = (projection.x.sign > 0 ? gridMinX : gridMaxX) |
+                              (projection.y.sign > 0 ? gridMinY : gridMaxY);
+        }
         const auto contact = primary_contact(kind, ray, cell);
         if (!contact) continue;
         const int appearance = batch.level.attribute(cell.x, cell.y, 3);
         const int slot = primary_wall_slot(batch.level, kind, appearance, contact->face);
-        int u = std::clamp(int(contact->u * 64), 0, 63);
-        if (contact->face == gridMinX || contact->face == gridMaxY) u = 63 - u;
-        const int depth = depth_at(contact->distance);
+        const bool on_x = vertical(contact->face);
+        const auto& hit_axis = on_x ? projection.x : projection.y;
+        const int entered_cell = on_x ? cell.x : cell.y;
+        auto fraction = hit_axis.coordinate(entered_cell);
+        int depth = hit_axis.depth(entered_cell);
+        if (kind == 2) {
+            // A perpendicular inset hit steps back three truncated quarters
+            // from the next grid line (N_NORM 56C1 and 6D04).
+            const int quarter_depth = hit_axis.depth_step/4;
+            depth += (cell.entryFaces & contact->face) ? quarter_depth
+                       : hit_axis.depth_step - 3*quarter_depth;
+            const int step = hit_axis.coordinate_step;
+            const int quarter = (step<0 ? -1 : 1)*(std::abs(step)/4);
+            fraction = ((cell.entryFaces & (gridMinX|gridMaxX)) && (cell.entryFaces & (gridMinY|gridMaxY)))
+                       ? 0 : std::uint16_t(2*(int(fraction)+quarter-0x4000));
+        }
+        int u = fraction>>10;
+        if (contact->face == gridMinX || contact->face == gridMaxY) u = 63-u;
         batch.hits[column] = {cell.x, cell.y, kind, slot, u, depth,
                               0x5b0000 / std::max(depth, 0x54b6), contact->face};
         return;
@@ -121,16 +147,15 @@ WallFrame render_level_zero(const std::filesystem::path& directory, unsigned thr
     VisitedCells visited;
     for (auto& cell : visited) cell.store(false, std::memory_order_relaxed);
     std::vector<SecondaryColumn> secondary(scene_width);
-    Batch batch{level, {}, frame.hits, visited, secondary};
-    for (int i = 0; i < scene_width; ++i)
-        batch.rays[i] = {{pose.x / 65536., pose.y / 65536.},
-                         {columns[i].dx / 65536., columns[i].dy / 65536.}};
+    const auto projections = grid_projections(archive,pose,columns);
+    Batch batch{level, projections, {}, frame.hits, visited, secondary};
+    for (int i=0;i<scene_width;++i) batch.rays[i]=projections[i].traversal_ray();
     first_person::RenderWorkers workers(threads);
     workers.visitGridRays({{0,0},128,128,1}, batch.rays.data(), columns.size(), trace, &batch);
 
     TextureSlots textures(256);
     for (unsigned slot = 0; slot < textures.size(); ++slot) textures[slot] = library.read(level, slot);
-    const auto sky = Panorama::load(level);
+    const auto sky = Panorama::load(level, archive);
     render_horizontal_planes(archive, level, palette, textures, sky, pose, columns[128], visited, workers, frame);
     compose_secondary(level,textures,palette,secondary,workers,frame);
     for (int i = 0; i < scene_width; ++i) {

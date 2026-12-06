@@ -13,7 +13,7 @@ int main(int, char** argv) {
     RscArchive archive(dir / "WOE.RSC");
     TextureLibrary library(dir / "WOE.LIB");
     const auto level = Level::load(archive, 0, library.size());
-    const auto sky = Panorama::load(level);
+    const auto sky = Panorama::load(level, archive);
 
     // Independent Pillow decode of the level-000 PCX, rows 0 through 78.
     std::uint64_t digest = 14695981039346656037ull;
@@ -28,11 +28,16 @@ int main(int, char** argv) {
             if (index != sky.sample(shifted, 254, y) || index != sky.sample(shifted, 255, y)) return 2;
         }
     }
-    if (digest != 0x1c90a575fa191222ull || sky.sample(0xee8,0,2) != 6 ||
-        sky.sample(0xee8,255,2) != 112) return 3;
+    if (digest != 0x1c90a575fa191222ull) return 3;
+    // Untranslated VGA indices from the original plane pass at 202A:0919.
+    std::uint64_t prefix_digest = 14695981039346656037ull;
+    for (unsigned y = 0; y < 3; ++y)
+        for (unsigned x = 0; x < 256; ++x)
+            prefix_digest = (prefix_digest ^ sky.sample(0xee8,x,y)) * 1099511628211ull;
+    if (prefix_digest != 0xaf9b3fea10a62089ull) return 3;
 
     for (unsigned number = 1; number < 12; ++number)
-        Panorama::load(Level::load(archive, number, library.size()));
+        Panorama::load(Level::load(archive, number, library.size()), archive);
 
     const auto pose = initial_camera_pose(level);
     const auto forward = CameraProjection::load(archive).rays(pose)[128];

@@ -21,7 +21,7 @@ target_include_directories(woe_resources PUBLIC src)
 add_library(woe_camera STATIC src/game/camera.cpp)
 target_link_libraries(woe_camera PUBLIC woe_resources)
 
-add_library(woe_scene STATIC src/integration/scene_frame.cpp src/game/primary_walls.cpp src/game/horizontal_planes.cpp src/game/secondary_faces.cpp)
+add_library(woe_scene STATIC src/integration/scene_frame.cpp src/game/primary_walls.cpp src/game/grid_projection.cpp src/game/horizontal_planes.cpp src/game/secondary_faces.cpp)
 target_include_directories(woe_scene PUBLIC src)
 target_link_libraries(woe_scene PUBLIC Vortex::CPU woe_camera)
 

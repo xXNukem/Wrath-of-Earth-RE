@@ -9,7 +9,7 @@
 
 namespace woe {
 using namespace vortex;
-void secondary_crossing(const Level& level, const GridRay& ray, const RayCellInterval& cell,
+void secondary_crossing(const Level& level, const RayCellInterval& cell, std::uint16_t fraction,
                         int depth, int& boundary, SecondaryColumn& column) {
     if (!cell.entryFaces) return;
     const int x_step = (cell.entryFaces & gridMinX) ? 1 : (cell.entryFaces & gridMaxX) ? -1 : 0;
@@ -24,9 +24,7 @@ void secondary_crossing(const Level& level, const GridRay& ray, const RayCellInt
     if (previous_ceiling) return;
     // At a two-axis crossing the DOS record uses the Y side and the diagonal neighbour.
     const int side = y_step ? (y_step > 0 ? 6 : 2) : (x_step > 0 ? 0 : 4);
-    const double along = y_step ? ray.origin.x + cell.enter*ray.direction.x
-                                : ray.origin.y + cell.enter*ray.direction.y;
-    int u = x_step && y_step ? 0 : int((along-std::floor(along))*64);
+    int u = fraction >> 10;
     // Quadrant 2's corner handler complements AX but stores the original DI.
     if ((side == 0 || side == 2) && !(x_step < 0 && y_step < 0)) u = 63-u;
     column.hits.at(column.count++) = {cell.y*128+cell.x,side,u,depth,boundary};

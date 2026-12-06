@@ -15,8 +15,7 @@ struct SecondaryColumn {
     unsigned count = 0;
 };
 
-void secondary_crossing(const Level& level, const vortex::GridRay& ray,
-                        const vortex::RayCellInterval& cell, int depth,
+void secondary_crossing(const Level& level, const vortex::RayCellInterval& cell, std::uint16_t fraction, int depth,
                         int& boundary, SecondaryColumn& column);
 
 std::optional<vortex::first_person::VerticalSpan> secondary_span(

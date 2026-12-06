@@ -14,13 +14,13 @@ The historical RE-001 through RE-009 investigations remain indexed in the [resea
 | IM-008 | Complete. Textured horizontal planes of level 000, visible zero-ceiling mask and pooled row traversal. |
 | IM-009 | Complete. Indexed level panorama through the IM-008 ceiling mask, with resting height, heading and original horizontal wrap. |
 | IM-010 | Complete. Secondary upper faces, multi-depth CPU composition and two selectable validation poses. |
-| IM-011 | SKY-001 upper panorama rows pending. |
+| IM-011 | Closed. Three unshaded DOS viewports match. The exact inset depth tie and the original HUD coverage of SKY-001 are verified. |
 | IM-012 | Integrated level-000 view. Compare matched frames and localize residual differences. |
 | IM-013 | Parallel rendering and performance validation. Check serial parity and Extremis compatibility. |
 
 ## Building the reconstruction
 
-Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-010 uses the extended sibling Vortex checkout when present. Its upstream base revision is `5ec4fe7d06e78a05b05fd9a14f340ce9d1ec51da`. For offline development add `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/absolute/path/to/VortexEngine` to configure and check that checkout's revision with `git rev-parse HEAD`.
+Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 uses Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. For offline development add `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/absolute/path/to/VortexEngine` to configure and check that checkout's revision with `git rev-parse HEAD`.
 
 From the repository root on macOS or Linux with a single-configuration generator:
 
@@ -124,14 +124,14 @@ WoE applies the original generated column sampler after the synchronous batch.
 Vortex's general wall raster applies distance shading. The fixed-pose adapter
 uses the DOS paired writes and indexed base colours in the Vortex framebuffer.
 
-The initial view contains 252 direct A4=3 hits and four A4=2 hits on cell
-(58,110), columns 136–139. Class 1 uses phase zero for this load-time view.
+The IM-011 capture confirms 253 direct A4=3 hits and three A4=2 hits on cell
+(58,110), columns 136–138. Class 1 uses phase zero for this load-time view.
 The tests exercise its selector separately. Run `ctest --test-dir build/Debug
 -R primary --output-on-failure` for contacts, appearance, projected pixels
 and byte-for-byte serial/four-thread comparison. To repeat the private
 capture, pass `--smoke-test --capture research/validation/im007.bmp`.
 
-| Column | Hit cell | Entry face of wall | DOS depth | Vortex depth |
+| Column | Hit cell | Entry face of wall | DOS depth | Historical IM-007 depth |
 |---:|---|---|---:|---:|
 | 0 | 50,127 | min Y | 942751 | 942432 |
 | 128 | 54,114 | min X | 1476299 | 1475436 |
@@ -147,8 +147,7 @@ whole axis steps to the named plane and add a quarter step for the inset.
 The along-face coordinate uses the corresponding tangent from the same
 table. Vortex instead intersects the IM-005 direction and projects the
 displacement onto the camera basis. The four measured differences preserve
-the same reciprocal scale. Other rays, fixed-point ties and first-frame
-runtime equivalence remain unverified.
+the same reciprocal scale. IM-011 supersedes this historical comparison for the captured poses.
 
 ## IM-008 horizontal planes
 
@@ -208,3 +207,17 @@ The two named cell-centre poses face +Y at heading 1024. The three Release
 captures match byte for byte with the default pool and `--serial`.
 The frame's ceiling-zero mask records the plane/sky stage before upper-face
 and primary-wall composition. [Extremis compatibility measurements](vortex-rendering.md#im-010-cpu-column-composition).
+
+## IM-011 DOS frame validation
+
+The DOS capture at N_NORM:0A48h includes planes, sky, secondary faces and primary walls, before sprites and HUD. The initial pose was X=218200h, Y=7B8200h, heading EE8h and camera height −48. Both IM-010 poses used heading 1024 and the same height.
+
+| Level 000 pose | Matching source indices with identity shading tables | RGB pixels differing with original shading |
+|---|---:|---:|
+| Initial | 41,984 / 41,984 | 541 |
+| (79.5, 3.5) | 41,984 / 41,984 | 22,329 |
+| (25.5, 19.5) | 41,984 / 41,984 | 18,822 |
+
+All 768 primary records matched on cell, depth, scale, slot and texel column. All 1,045 secondary records matched in encounter order on cell, side, texel column, depth and saved boundary. A separate exact-corner regression checks DOS depth 69458. The original shading tables remain to be implemented.
+
+Debug and Release each passed all 14 CTest cases, including serial/pool equality. From the repository root, run `python3 research/validation/im011/indices.py` after building Debug to compare native indices with the saved private VGA pages. The [renderer notes](../systems/normal-renderer.md) document SKY-001 and the corner handler.
