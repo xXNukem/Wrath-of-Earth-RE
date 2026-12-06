@@ -22,3 +22,50 @@
 5. **Compatibility gate at each engine increment.** Keep current public entry points and dispatch the optional path outside existing hot loops. Extremis RE remains the unchanged compatibility consumer. Run Vortex cpu_scene plus fixed-camera Extremis framebuffer comparisons, single-worker and multiworker. Compare release render/plane benchmark distributions and Extremis frame times against the same revision, hardware, scenes and worker counts, investigating any repeatable regression before adoption. Enable parallel WoE passes only after output matches the serial reference byte for byte.
 
 These are proposed changes within existing module ownership. Exact arithmetic, per-frame lighting and DOS pixel agreement remain validation work. RE-009 performed a source comparison and did not measure execution or performance.
+
+## IM-010 CPU column composition
+
+Audit of Vortex `5ec4fe7d06e78a05b05fd9a14f340ce9d1ec51da` under
+VORTEX-ARCH-001. RenderWorkers::visitGridRays already exposes each ordered
+crossing. A WoE visitor can retain earlier encounters when it reaches the
+primary hit. No traversal change is required.
+
+The public rasterizeWallColumn in walls/wall_raster.cpp computes its write
+interval from unclippedTop and unclippedBottom even when top and bottom
+differ. Shortening that interval by changing the unclipped bounds also
+changes the texture phase. Its sampling uses linear RGB texture coordinates
+and distanceShade. Its optional depth output overwrites the entire column.
+Thus it cannot express the independent saved-boundary clip at N_NORM
+092F–0A0D with the DOS-generated row sampler and the existing plane pixels
+as destination. That revision predates the standalone column composition pass.
+
+**Implemented extension.** RenderWorkers::composeVerticalSpans accepts flat
+arrays of ColumnSpans, VerticalSpan and packed RGBA samples. A span gives
+half-open write bounds, source origin, integer phase, signed step, positive
+divisor and atlas offset. The pool validates the batch before writing and
+composes each column in supplied order. This data-only interface supports
+a future GPU implementation. CPU scene and GPU rendering entry points used
+by Extremis retain their previous paths. WoE owns the DOS record order,
+depth conversion, source phase, clip threshold and A8 material.
+
+**Extremis compatibility.** Release build of Extremis
+`297c9488dd43c7d36b74b2a05ac0d976cb4a8556`, using separate installed
+Vortex packages for the base and candidate. Level 23 arrival, audit mode,
+fisheye on, 384 × 150 world in a 1920 × 1200 window, 12 warmup and 90 timed
+frames per run. Three interleaved before/after runs per backend gave
+byte-identical framebuffer readbacks within each backend. Median of run
+medians for total frame time in ms: CPU 8.3013 → 8.2542, Metal 7.9328 →
+7.9179. Median of run p95: CPU 9.0872 → 8.9900, Metal 9.0591 → 9.0505.
+These results cover the measured scene and machine. The CPU and Metal
+RGB SHA-256 digests are respectively
+`ba271c3561c1d942a06cc73b4f9c7f9831be291de86286a36f77f3623874fc8f`
+and `395f2ef6749712e7720706f30f7254db960da258f27b8ee367b71faac2ef51e2`.
+
+**Level-000 validation poses.** Use cell-centre coordinates, heading 1024
+(+Y), and full detail. From (79.5, 3.5) the centre ray reaches the candidate
+face (79,5), A8=1, before the solid cell (79,17). From (25.5,19.5) it
+reaches (25,21), A8=6, before (25,38). Reproduce with the RE-006 map:
+walk increasing Y at the listed X, check A6 bit 0 and previous A2=0 at the
+face, then continue to the first nonzero A4. The secondary_faces test also checks both centre-ray records, all visible
+rows of the near face, primary overlap and serial/four-worker frame equality.
+Matched DOS captures and fixed-point corner tie comparisons remain open.

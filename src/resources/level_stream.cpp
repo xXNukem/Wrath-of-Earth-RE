@@ -7,12 +7,13 @@ namespace woe {
 namespace {
 class CodeReader {
 public:
-    explicit CodeReader(const std::vector<std::uint8_t>& input) : input_(input) {}
+    CodeReader(const std::vector<std::uint8_t>& input, std::size_t start) : input_(input), index_(start) {}
+    std::size_t end() const { return index_ + (remaining_ != 8); }
 
     std::uint32_t next(unsigned width) {
         std::uint32_t code = 0;
         while (width) {
-            if (index_ == input_.size()) throw std::runtime_error("Truncated level code");
+            if (index_ >= input_.size()) throw std::runtime_error("Truncated level code");
             const auto take = std::min(width, remaining_);
             remaining_ -= take;
             const auto bits = (input_[index_] >> remaining_) & ((1u << take) - 1);
@@ -40,17 +41,26 @@ struct Phrase {
 
 std::vector<std::uint8_t> decode_level_stream(const std::vector<std::uint8_t>& input,
                                               std::size_t output_limit) {
+    std::size_t position = 0;
+    return decode_level_stream(input, output_limit, position);
+}
+
+std::vector<std::uint8_t> decode_level_stream(const std::vector<std::uint8_t>& input,
+                                              std::size_t output_limit, std::size_t& position) {
     constexpr unsigned end = 256, grow = 257, reset = 258, first_phrase = 259;
     std::vector<Phrase> table;
     std::vector<std::uint8_t> output;
     std::vector<std::uint8_t> reversed;
-    CodeReader bits(input);
+    CodeReader bits(input, position);
     unsigned width = 9;
     std::uint32_t previous = end;
     std::uint8_t first = 0;
     for (;;) {
         const auto code = bits.next(width);
-        if (code == end) return output;
+        if (code == end) {
+            position = bits.end();
+            return output;
+        }
         if (code == grow) {
             if (width == 32) throw std::runtime_error("Level code exceeds native index width");
             ++width;
@@ -85,6 +95,31 @@ std::vector<std::uint8_t> decode_level_stream(const std::vector<std::uint8_t>& i
         output.insert(output.end(), reversed.rbegin(), reversed.rend());
         if (previous != end) table.push_back({previous, first});
         previous = code;
+    }
+}
+
+std::vector<std::uint8_t> read_panorama_stream(const std::vector<std::uint8_t>& input,
+                                               std::size_t position) {
+    for (int stream = 1; ; ++stream) {
+        unsigned padding = 0;
+        while (position < input.size() && input[position] == 0 && padding < 9) {
+            ++position;
+            ++padding;
+        }
+        if (position >= input.size() || input[position++] != 0xff)
+            throw std::runtime_error("Missing level stream separator");
+        if (stream == 3)
+            return decode_level_stream(input, 128 + 2 * 512 * 82 + 769, position);
+        // Locate the end code without allocating or expanding the intervening streams.
+        CodeReader bits(input, position);
+        unsigned width = 9;
+        for (;;) {
+            const auto code = bits.next(width);
+            if (code == 256) break;
+            if (code == 258) width = 9;
+            if (code == 257 && ++width > 32) throw std::runtime_error("Invalid level code width");
+        }
+        position = bits.end();
     }
 }
 }

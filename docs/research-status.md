@@ -2,7 +2,7 @@
 
 ## Current milestone
 
-RE-009 assessed Vortex rendering compatibility and established the [incremental level-000 roadmap](integration/vortex-rendering.md). IM-001 established the native application and build. IM-002 validated the native WOE.RSC reader against all 309 entries and their manifest digests. IM-003 verified the complete first compressed stream, ten map attributes and 256 library slots for each of the twelve levels against the RE-006 Python reference. IM-004 verified the 254 level-000 textures and initial normal palette against the RE-005/007 Python tool and checked active LIB references across all twelve levels. Level rendering and DOS comparisons remain pending. See the [implementation roadmap](integration/implementation.md).
+RE-009 assessed Vortex rendering compatibility and established the [incremental level-000 roadmap](integration/vortex-rendering.md). IM-001 established the native application and build. IM-002 validated the native WOE.RSC reader against all 309 entries and their manifest digests. IM-003 verified the complete first compressed stream, ten map attributes and 256 library slots for each of the twelve levels against the RE-006 Python reference. IM-004 verified the 254 level-000 textures and initial normal palette against the RE-005/007 Python tool and checked active LIB references across all twelve levels. IM-005 reproduces the level-000 loader pose and all 256 normal-view column headings from original tables. IM-006 validated generic ordered grid queries in the local Vortex checkout. IM-007 renders the 256 primary walls of level 000, including four inset hits, with identical serial and pooled output. Four selected crossings have documented fixed-point depth differences. IM-008 renders the indexed A1/A2 planes at the initial pose using the Vortex CPU pool at revision 5ec4fe7d06e78a05b05fd9a14f340ce9d1ec51da. IM-009 loads the embedded level panorama and samples it through visible ceiling zeros. The resting-height projection includes three rows from the memory preceding the panorama. A matched DOS frame remains pending. See the [implementation roadmap](integration/implementation.md).
 
 RE-008 established the normal-view world pipeline and its camera, panoramic sky and secondary upper faces. See the [normal-view renderer](systems/normal-renderer.md).
 
@@ -51,6 +51,10 @@ No playable reconstruction has been implemented.
 
 - RE-005 identified the infrared control and automatic conditions selecting the NORM overlays. See [DRV-003](original/driver-loader.md#drv-003--infrared-selection-re-005) for the five host writers and the static verification procedure.
 
+IM-010 implements A6/A8 upper faces and ordered multi-depth CPU composition.
+Two fixed poses have centre-ray source-index and primary occlusion checks.
+See [integration and compatibility results](integration/vortex-rendering.md#im-010-cpu-column-composition).
+
 ## Next research objectives
 
 1. Compare a plane-4 class-2 edge with the same location and viewing direction in the original game.
@@ -59,6 +63,8 @@ No playable reconstruction has been implemented.
 Driver internals, controls and configuration research are deferred.
 
 ## Current limitations
+
+- **SKY-001 — pending for IM-011.** Manual IM-009 verification showed colour artifacts in the upper panorama rows of the initial level-000 view. The rendering notes document the three reads before the panorama at resting height. Their DOS draw-time contents and the cause of the visible discrepancy remain unverified.
 
 - Exact DOS game revision has not been established.
 - Startup and the setup wrapper have been disassembled. The semantics of the NORM inner routines remain open.

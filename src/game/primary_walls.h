@@ -1,0 +1,37 @@
+#pragma once
+
+#include "game/camera.h"
+#include <filesystem>
+#include <optional>
+#include <vector>
+#include <cstdint>
+#include <vortex/render/first_person/raycast/grid_traversal.h>
+
+namespace woe {
+class Level;
+
+// Source displacement from the texture midpoint, for a visible outward row.
+int wall_row_offset(int half_height, int row);
+int primary_wall_slot(const Level& level, int kind, unsigned appearance, unsigned face);
+
+struct WallHit {
+    int x, y, kind, slot, column, depth, scale;
+    unsigned face;
+};
+
+struct WallFrame {
+    std::vector<std::uint32_t> pixels;
+    std::vector<WallHit> hits;
+    std::vector<std::uint8_t> ceiling_zero; // Visible upper-half samples for IM-009.
+};
+
+struct WallContact {
+    double distance, u;
+    unsigned face;
+};
+
+std::optional<WallContact> primary_contact(int kind, const vortex::GridRay& ray,
+                                          const vortex::RayCellInterval& cell);
+WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
+                            std::optional<CameraPose> view = std::nullopt);
+}

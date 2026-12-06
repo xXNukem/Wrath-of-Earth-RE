@@ -18,7 +18,7 @@ Level Level::load(RscArchive& archive, unsigned number, std::uint64_t library_si
     Level level;
     level.resource_ = archive.read(name);
     // Native allocation guard, independent of the two identified DOS blocks.
-    level.decoded_ = decode_level_stream(level.resource_, 16 * 1024 * 1024);
+    level.decoded_ = decode_level_stream(level.resource_, 16 * 1024 * 1024, level.first_end_);
     if (level.decoded_.size() < refs_start + 4 * slot_count)
         throw std::runtime_error("Incomplete decoded level blocks");
     for (unsigned slot = 0; slot < slot_count; ++slot) {

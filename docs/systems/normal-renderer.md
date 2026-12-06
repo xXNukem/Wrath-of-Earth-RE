@@ -18,6 +18,31 @@ here runs inside the first near call, 02B0, from the driver entry.
 | World viewport | **256 columns × 164 rows**. DI runs from 5A08h to 5A48h exclusive; four VGA planes supply four horizontal pixels per address. The horizon is between the upper and lower halves of 82 rows each. The 100h memory pitch is a planar address stride. This measures the world viewport inside the video frame. |
 | Reduced detail | 02B0–0319 patches the column step to 1 or 2 based on GS:14638. With step 2, 0873 copies the primary hit to its neighbour; the VGA output uses paired plane masks. This gives 128 distinct rays across the same viewport. |
 
+### Level 000 load-time pose
+
+**Confirmed from the reference files.** The host loader descriptor at WOE.EXE
+file offset 144BEh assigns the first three decoded blocks lengths 28000h,
+1C00h and 7818h. The next destinations at file offsets 144D6h, 144DEh
+and 144E6h are GS:98B2, GS:98B6 and GS:98AE. The first two receive four
+bytes each. The heading descriptor runs through end of stream, two bytes
+later. Decoding level 000 through offset 31421h gives little-endian X
+00218200h, Y 007B8200h and heading 0EE8h. The camera occupies cell
+(33, 123), with fractional word 8200h on both axes. This identifies the
+pose supplied by the level loader. A first-frame DOS register capture
+remains pending.
+
+To reproduce, inspect the eleven eight-byte descriptors beginning at
+144BEh and run `tools.verify_re006.decode_prefix` on entry 000 with
+length 0x31422. Read its final ten bytes as two little-endian dwords
+and one word. Reference hashes are in the [file inventory](../original/file-inventory.md).
+
+For direction components, driver 0A4B–0B08 indexes the quarter-turn
+dwords at GS:BB82 with the low ten bits and their complement (1023 minus
+the index). With samples s and c respectively, quadrants 0–3 give
+(X,Y) = (c,s), (−s,c), (−c,−s), (s,−c). The native interface evaluates
+this camera basis at each sampled column heading. Original grid-crossing
+increments are a separate lookup in the traversal routine.
+
 ## Frame and traversal order
 
 1. **Collect intersections.** At 0360 onward the driver resets the primary,
@@ -56,7 +81,15 @@ when only part of a ceiling tile is transparent. Host 1042:5566–55B9
 builds 82 rows of 512 source indices and appends the first 128 indices
 of each row for horizontal wrapping. Driver 4735–4775 selects a row from
 screen height and GS:16A5A, and a horizontal origin from
-(4095 − heading) >> 3. This establishes a heading-dependent panoramic sky.
+(4095 − heading) >> 3. At the level-000 heading EE8h the origin is 34. In the 50E0h
+quadrant, 52C8h reads origin + 2 × BP and 53D0h reads the following index.
+The VGA masks duplicate each sample into a pair of screen columns. The
+panorama uses the active DAC directly. Host 1042:4802 initializes GS:16A5A
+to −48 and the idle update converges to −48 (EXE 3F1Bh onward). At rest
+display row y addresses panorama row y − 3 at stride 640. The first three
+rows therefore read the preceding level block, including LIB reference
+bytes. Current reconstruction uses its load-time contents. A matched DOS
+capture of those bytes at draw time remains pending.
 
 **Upper faces and A8.** On the +Y crossing with A6 bit 0 set, 599C
 checks the previous cell's A2 byte. Zero allows a secondary record,
@@ -95,3 +128,77 @@ table, viewport, quadrant dispatch and level-000 predicate checks from the
 reference RSC. Inspect the annotated quadrant table, plane call and
 secondary-record producer and consumer in the private Ghidra project.
 No DOS screenshot or per-pixel comparison was made in RE-008.
+
+### Primary face and generated row details (IM-007)
+
+Confirmed by Ghidra on the RE-008 reference driver. For a face at the
+cell's minimum X, maximum Y, maximum X or minimum Y respectively, the
+appearance word lies at byte offset 0, 2, 4 or 6 within the eight-byte
+entry. Minimum X and maximum Y reverse the 64-column coordinate.
+Compare 5880/592C, 5FB0/6054, 66E4/6794 and 6E20/6EC8.
+The signed 16-bit test at 565A–5662 accepts the local interval
+[4000h,C000h) and doubles the offset from 4000h. The fallback at
+567C–56DC tests the perpendicular inset face. The dedicated corner
+handler at 5784 sets DI to zero and adds a quarter Y step.
+
+Host 1042:6480 initializes the base-wall dispatch pointer to GS:9274.
+The loops at 64C9 and 6501 emit sizes starting at one. Thus dispatch
+index k selects half-height H=k+1, clipped to 82 visible rows.
+For outward row r starting at zero, the source displacement is
+floor(32(r+1)/(H+1)) for H<32 and floor((32(r+1)−1)/H) otherwise.
+The generated writes sample 31 minus and 32 plus that displacement.
+Reproduce by stepping the two host row-generator loops and the
+dispatch at N_NORM 0A1B–0A26.
+
+### Horizontal plane row coordinates at the initial pose
+
+**Confirmed by static analysis.** N_SETUP.DRV F510–F547 copies the projection
+tables and divides each of the 82 GS:DB82 row distances by 176 to populate
+GS:DECA. Read 82 little-endian dwords at file offset 82DBh for the distances,
+starting at 005B0000h. N_NORM.DRV 0AE8–0B08 selects 50E0h for heading EE8h.
+At 516B–5218 the signed 16.16 products retain bits 16–47. For row r out
+from the horizon, D is the table entry and S is its integer quotient by 176.
+The centre is the camera origin plus the separately rounded products of D
+with forward X and Y. The horizontal step is (floor(S × forwardY / 65536),
+−floor(S × forwardX / 65536)), with forward components in raw 16.16.
+The left endpoint subtracts 128 steps. Masks 33h and CCh rasterize adjacent
+pairs, first advancing four steps per VGA address and then returning across
+the row. Pixel x samples at the left endpoint plus (x rounded down to even)
+steps. Upper and lower rows use the same fractional coordinates. To verify,
+follow the patched adds at 52DCh and the return adjustment at 5328h, then
+compare the sampled LIB offset with LIB-004. The initial-pose outer left
+sample has A1=7, A2=0 and offset 3190 in both slots.
+
+### Secondary upper-face sampling (IM-010)
+
+**Confirmed by static analysis.** The normal driver clears the saved depth
+at 0831h for each ray. At a crossing, A6 bit 0 selects the append path when
+the previous cell's A2 is zero. Its complementary handler saves the crossing
+depth when the previous A2 is nonzero. On a diagonal the neighbour is the
+previous diagonal cell and the recorded side is the Y side. Compare
+599Ch/5A08h, 5A30h/5AA0h and 5AC8h/5B34h in the first quadrant.
+Quadrant 2's corner path at 694Fh onward complements AX but stores DI.
+
+At 0961h–09FBh the secondary scale k is the primary scale for equal depths
+or the integer quotient 5B0000h/depth. Scales outside 2–82 are skipped.
+The A8 group word at GS:17A5E + 8×A8 + side addresses **1024 bytes**,
+with 64 columns of 16 indices each. The four side offsets use the same
+orientation as primary faces. Use the high six fractional bits for the
+column, with the recorded side's reversal.
+
+Host 1042:64A9h initializes the generated dispatch at 96D8h, two entries
+past the driver's call base 96D0h. Thus H = k−1. For outward row r, the
+generated routine at 660Eh samples 15 minus the primary row displacement
+for H, stops when that displacement reaches 16, and writes display row
+81−H−r. The clip byte starts at zero. When the saved depth reaches the
+row-distance threshold indexed by CS:0020[k], the byte at CS:0138 indexed
+by 5B0000h/savedDepth supplies the clip (82 minus the quotient, floored
+at zero). The generated CMP/JA at 6666h–667Ah stops when clip exceeds
+82−H−r. Encounter order precedes the final primary draw at 0A26h.
+
+For level 000, centre rays from (79.5,3.5) and (25.5,19.5) at heading
+1024 give near depth 98304, A8 values 1 and 6, material words 913 and
+712, and source column 32. Entry scale 60 writes visible rows 0–22.
+Both rays then emit a second record at the primary boundary. These vectors
+test dispatch and clipping independently of the IM-007 off-axis depth
+differences. Complete pixel agreement with a matched DOS frame is open.

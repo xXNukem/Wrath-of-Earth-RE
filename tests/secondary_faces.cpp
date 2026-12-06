@@ -1,0 +1,96 @@
+#include "game/secondary_faces.h"
+#include "resources/level.h"
+#include "resources/rsc_archive.h"
+#include "resources/normal_palette.h"
+#include <vortex/core/graphics/color.h>
+
+// Independent reference for the two fixed +Y centre rays and host 660Eh.
+int main(int, char** argv) {
+    using namespace woe;
+    using namespace vortex;
+    const std::filesystem::path dir(argv[1]);
+    RscArchive archive(dir/"WOE.RSC");
+    TextureLibrary lib(dir/"WOE.LIB");
+    const auto level = Level::load(archive,0,lib.size());
+    const auto palette = NormalPalette::load(archive,dir/"WOE.EXE");
+    for (int x : {79,25}) {
+        const int y = x==79 ? 3 : 19;
+        const int far_y = x==79 ? 17 : 38;
+        const CameraPose pose{unsigned(x*65536+32768),unsigned(y*65536+32768),1024};
+        const GridRay ray{{x+.5,y+.5},{0,1}};
+        GridRayTraversal cursor({{0,0},128,128,1},ray.origin,ray.direction);
+        RayCellInterval cell;
+        SecondaryColumn col;
+        int boundary = 0;
+        while (cursor.next(cell)) {
+            secondary_crossing(level,ray,cell,int(65536*cell.enter),boundary,col);
+            if (level.attribute(cell.x,cell.y,4)) break;
+        }
+        if (col.count != 2 || col.hits[0].cell != (y+2)*128+x ||
+            col.hits[1].cell != far_y*128+x || col.hits[0].depth != 98304 ||
+            col.hits[1].depth != (far_y-y)*65536-32768 ||
+            col.hits[0].boundary != (x==79 ? 32768 : 0) || col.hits[1].boundary != 229376 ||
+            col.hits[0].column != 32 || col.hits[0].side != 6) return 1;
+        const auto one = render_level_zero(dir,1,pose);
+        const auto four = render_level_zero(dir,4,pose);
+        if (one.pixels!=four.pixels || one.ceiling_zero!=four.ceiling_zero) return 2;
+        const unsigned selector = x==79 ? 913 : 712;
+        const auto tex = lib.read(level,selector/4).value();
+        auto pixel = [&](unsigned index) {
+            const auto rgb = palette.rgb8(index);
+            return packOpaqueRgb(rgb[0],rgb[1],rgb[2]);
+        };
+        // H=59, first destination y=22. Step the DOS accumulator independently.
+        int source=0, accumulator=0;
+        for (int dest=22;dest>=0;--dest) {
+            accumulator += 32;
+            if (accumulator>59) { ++source; accumulator-=59; }
+            const auto index = tex.indices[(selector%4)*1024+32*16+15-source];
+            if (one.pixels[dest*256+128]!=pixel(index)) return 3;
+        }
+        const auto& wall=one.hits[128];
+        if (wall.y!=far_y || wall.depth!=col.hits[1].depth) return 4;
+        const auto wall_tex=lib.read(level,wall.slot).value();
+        for (int r=0;r<=wall.scale;++r) {
+            const auto v=31-wall_row_offset(wall.scale+1,r);
+            if (one.pixels[(81-r)*256+128]!=pixel(wall_tex.wall(wall.column,v))) return 5;
+        }
+    }
+    // Execute the two host row-generator loops for every secondary dispatch.
+    // Compare the destination interval and source phase to the supplied span.
+    for (int h=1;h<=81;++h) {
+        std::vector<int> offsets;
+        if (h<32) {
+            int accumulator=h+1-32;
+            for (int source=1;int(offsets.size())<h;++source) {
+                accumulator+=h+1;
+                if (accumulator>0) {
+                    offsets.push_back(source);
+                    accumulator-=32;
+                }
+            }
+        } else {
+            int accumulator=0,source=0;
+            for (int r=0;r<h;++r) {
+                accumulator+=32;
+                if (accumulator>h) { accumulator-=h; ++source; }
+                offsets.push_back(source);
+            }
+        }
+        const auto span=secondary_span(h+1,0,0);
+        for (int y=0;y<82;++y) {
+            const int r=81-h-y;
+            const bool emitted=r>=0 && r<h && offsets[r]<16;
+            if (emitted != (span && y>=span->begin && y<span->end)) return 8;
+            if (emitted && (span->phase+(y-span->origin)*span->step)/span->divisor
+                           != 15-offsets[r]) return 9;
+        }
+    }
+    const auto full=secondary_span(10,0,0);
+    const auto clipped=secondary_span(10,0x5b0000/10,0);
+    if (!full || !clipped || full->begin!=69 || clipped->begin!=71 ||
+        full->end!=73 || clipped->end!=73 || full->origin!=clipped->origin ||
+        full->phase!=clipped->phase || full->divisor!=clipped->divisor ||
+        full->step!=clipped->step) return 6;
+    if (secondary_span(2,0,0) || secondary_span(83,0,0)) return 7;
+}

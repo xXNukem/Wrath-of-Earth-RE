@@ -8,19 +8,19 @@ The historical RE-001 through RE-009 investigations remain indexed in the [resea
 | IM-002 | Complete. Native C++17 RSC reader. All 309 reference entries and payload digests match the local manifest. |
 | IM-003 | Complete. Native level reader and decompressor verified byte for byte against the RE-006 Python decoder for levels 000–00B. |
 | IM-004 | Complete. Indexed LIB textures and the initial normal palette. IM-003 covers map layout and attributes. |
-| IM-005 | Planned texture deliverable completed in IM-004. |
-| IM-006 | Initial palette implemented in IM-004. Translation, panorama inputs and DOS frame comparisons remain pending. |
-| IM-007 | Fixed-pose camera. Compare all column directions and projection endpoints. |
-| IM-008 | Grid traversal. Compare cell visits, ties and inset hits. |
-| IM-009 | Primary walls. Compare covered spans, texture coordinates and depths. |
-| IM-010 | Paired planes and sky. Compare per-cell samples and transparent ceiling texels. |
-| IM-011 | Secondary faces. Compare clipping depths, texture phase and draw order. |
+| IM-005 | Complete. Original fixed-pose camera and full-detail column rays, checked against level 000 and the normal driver tables. |
+| IM-006 | Complete in the local Vortex checkout. Ordered grid intervals and batched ray queries verified with Extremis RE. |
+| IM-007 | Complete. Fixed-pose primary walls and inset hits in level 000, original projection, base palette and SDL3 presentation. |
+| IM-008 | Complete. Textured horizontal planes of level 000, visible zero-ceiling mask and pooled row traversal. |
+| IM-009 | Complete. Indexed level panorama through the IM-008 ceiling mask, with resting height, heading and original horizontal wrap. |
+| IM-010 | Complete. Secondary upper faces, multi-depth CPU composition and two selectable validation poses. |
+| IM-011 | SKY-001 upper panorama rows pending. |
 | IM-012 | Integrated level-000 view. Compare matched frames and localize residual differences. |
 | IM-013 | Parallel rendering and performance validation. Check serial parity and Extremis compatibility. |
 
 ## Building the reconstruction
 
-Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. The default configuration uses Git to fetch the Vortex repository at revision `9492fc83032d3ea43a4abebd19d123c9b9e9dcc9`. For offline development add `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/absolute/path/to/VortexEngine` to configure and check that checkout's revision with `git rev-parse HEAD`.
+Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-010 uses the extended sibling Vortex checkout when present. Its upstream base revision is `5ec4fe7d06e78a05b05fd9a14f340ce9d1ec51da`. For offline development add `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/absolute/path/to/VortexEngine` to configure and check that checkout's revision with `git rev-parse HEAD`.
 
 From the repository root on macOS or Linux with a single-configuration generator:
 
@@ -66,3 +66,145 @@ Run CTest as above. With the reference WOE.RSC and WOE.LIB under `original/` at 
 `TextureLibrary::read(level, slot)` returns an optional 4096-byte indexed texture. Wall access takes a column and row. Plane access takes the original 16-bit SI and DI coordinates. `NormalPalette::load` uses IM-002 for H4.PCX and reads the default 45-component ramp at offset 0x117C3 of the reference WOE.EXE. It exposes the initial 6-bit DAC triples and rounded RGB8 values. Source evidence and file revisions are recorded in [LIB-004 and LIB-005](../original/woe-lib.md#lib-004--indexed-surface-textures-re-005-library-investigation).
 
 CTest requires Python 3 for the synthetic graphics fixtures. With the three original files and the private RE-005/007 Python tool under `research/levels/`, `graphics_reference` also requires Pillow. It compares all 254 level-000 blocks in stored, wall and plane order, checks all 256 palette entries, and reads every active slot across all twelve levels. All eight CTest cases passed locally in Debug and Release.
+
+## IM-005 validation
+
+`initial_camera_pose(level)` reads the decoded loader fields.
+`CameraProjection::load(archive).rays(pose)` returns 256 left-to-right
+headings and signed 16.16 direction pairs sharing the supplied origin.
+The game owns both lookups. A future Vortex caller can consume each
+direction with that origin. The SDL smoke frame still exercises presentation.
+
+CTest runs `camera_synthetic` with independent table values and
+`camera_reference` with the reference archive and LIB. Both compare
+every column at quadrant boundaries and across wraparound. The reference
+case also checks the loader pose and its full ray set against N_SETUP.DRV.
+See the [original camera evidence](../systems/normal-renderer.md#level-000-load-time-pose).
+
+## IM-006 validation
+
+Vortex adds `GridRayTraversal::next` and `RenderWorkers::visitGridRays`.
+Each cursor returns cell coordinates, entry and exit face masks and both
+ray parameters. Consumers can call `intersectPreparedRay` within the
+interval and stop independently. Both DDA paths share slab clipping.
+The existing raycast object file was byte-identical across Release builds.
+
+Vortex CTest passed 5/5 in Debug and Release, including axial rays, corner
+ties, map edges, interior hits and exact interval parity with 1 and 4 workers.
+Extremis tests used isolated Release builds of commit `b8ada5d` against
+Vortex `9492fc8` before and after the patch. A second pair included the
+local Extremis edits and its additional engine modules. The campaign
+`raycast_benchmark GAME.LAB check` matched 2,469,600 hits on 30 levels
+with the patched reference engine.
+
+| Release CPU/software check | Reference | Patched |
+|---|---:|---:|
+| Fixed-camera frame, 1 thread | 0.604 ms | 0.608 ms |
+| Fixed-camera frame, 8 threads | 0.296 ms | 0.297 ms |
+| Extremis render_benchmark, median of 16 scenario p50s | 1.012 ms | 1.016 ms |
+| Plane benchmark, median of 21 scenario medians | 95.73 µs | 96.14 µs |
+
+Fixed-camera values are medians over four 960 × 600 views (initial and
++0.57 rad on levels 1 and 23), using three runs of 80 timed frames per
+view after ten warmups. All four builds and both worker settings produced
+byte-identical RGBA output (combined SHA-256
+`9b717be53979d01d2ae30cc8dc9fe74644c75e543937f48b1bc43145a18b4bd0`).
+The 21 plane outputs also matched byte for byte. Local-worktree fixed-frame
+medians were 0.605/0.601 ms serial and 0.296/0.297 ms with eight workers
+(before/after). Private probe source and timings are in
+`research/validation/im006/`. Measurements cover software presentation on
+this Mac. DOS traversal parity and the game adapter remain open.
+
+## IM-007 fixed-pose primary walls
+
+From the repository root run `./build/Release/WrathOfEarthRE`. The app reads
+WOE.RSC, WOE.LIB and WOE.EXE from `original/`. The default Vortex pool and
+`--serial` process the same 256 IM-005 rays. Each cursor writes one hit.
+WoE applies the original generated column sampler after the synchronous batch.
+Vortex's general wall raster applies distance shading. The fixed-pose adapter
+uses the DOS paired writes and indexed base colours in the Vortex framebuffer.
+
+The initial view contains 252 direct A4=3 hits and four A4=2 hits on cell
+(58,110), columns 136–139. Class 1 uses phase zero for this load-time view.
+The tests exercise its selector separately. Run `ctest --test-dir build/Debug
+-R primary --output-on-failure` for contacts, appearance, projected pixels
+and byte-for-byte serial/four-thread comparison. To repeat the private
+capture, pass `--smoke-test --capture research/validation/im007.bmp`.
+
+| Column | Hit cell | Entry face of wall | DOS depth | Vortex depth |
+|---:|---|---|---:|---:|
+| 0 | 50,127 | min Y | 942751 | 942432 |
+| 128 | 54,114 | min X | 1476299 | 1475436 |
+| 137 | 58,110 | inset min X | 1826023 | 1824977 |
+| 255 | 38,114 | max Y | 518576 | 518835 |
+
+Depths are raw 16.16. The DOS values are static calculations at the named
+faces. To reproduce, read the 1024 signed dwords starting at N_SETUP.DRV
+72DBh. With camera basis (59583, −27200), reproduce the signed products
+and arithmetic shifts in N_NORM 54B1–550D (column 0) or 6A4C–6AAC
+(other rows). Scale the first step by the remaining cell fraction, add
+whole axis steps to the named plane and add a quarter step for the inset.
+The along-face coordinate uses the corresponding tangent from the same
+table. Vortex instead intersects the IM-005 direction and projects the
+displacement onto the camera basis. The four measured differences preserve
+the same reciprocal scale. Other rays, fixed-point ties and first-frame
+runtime equivalence remain unverified.
+
+## IM-008 horizontal planes
+
+The same CPU RenderWorkers instance traces primary rays, synchronizes, then
+walks horizontal scanlines as ordered grid intervals. Each row task owns two
+destination rows. Vortex groups consecutive samples by cell. WoE supplies
+the original fixed-point coordinates, phase-zero A1/A2 slots, paired pixels,
+A7 visibility and IM-007 column coverage. All row tasks share immutable
+textures and a packed IM-004 palette. The app builds its static view once.
+The CPU PlaneBank API at the pinned revision supplies one RGB texture per
+surface. Its projectRow uses pixel-centre perspective. Neither API exposes
+the DOS distance table or the source ceiling index. The WoE adapter retains
+visible ceiling zeros in WallFrame::ceiling_zero for IM-009.
+
+Run the application from the repository root with
+`./build/Release/WrathOfEarthRE`. The primary_reference test checks four
+plane sample pairs across three floor and three ceiling slots, wall coverage,
+and full framebuffer and mask equality with one and four workers.
+
+## IM-009 panoramic sky
+
+The existing level reader retains the end of the spatial stream. Panorama
+loading skips two intervening streams by their codes and expands the fourth
+with the same decoder. The immutable indexed rows feed the existing Vortex
+CPU plane workers at revision `5ec4fe7d06e78a05b05fd9a14f340ce9d1ec51da`.
+Each visible ceiling-zero pixel selects a panorama index before the IM-004
+DAC lookup. Wall coverage and mixed ceiling tiles use the IM-008 mask.
+The fixed view uses the host's resting vertical offset.
+
+Run `ctest --test-dir build/Release -R 'panorama|primary_reference'` for
+orientation, wrap, mixed texels, occlusion and pooled framebuffer parity.
+The private frame can be reproduced with
+`./build/Release/WrathOfEarthRE --smoke-test --capture research/validation/im009.bmp`.
+
+## IM-010 secondary faces
+
+Build from the WoE repository root with the local Vortex extension. The
+upstream base revision alone predates composeVerticalSpans. Run the
+following commands for both suites, including the native graphical GPU
+regressions on a Metal desktop. WoE continues to render using Vortex CPU.
+
+```sh
+for cfg in Debug Release; do
+  cmake -S ../VortexEngine -B "build/im010/v-$cfg" -DCMAKE_BUILD_TYPE="$cfg" -DVORTEX_ENABLE_GPU=ON -DVORTEX_TEST_GPU_EFFECTS=ON &&
+  cmake --build "build/im010/v-$cfg" --parallel &&
+  ctest --test-dir "build/im010/v-$cfg" --output-on-failure &&
+  cmake -S . -B "build/$cfg" -DCMAKE_BUILD_TYPE="$cfg" -DFETCHCONTENT_SOURCE_DIR_VORTEX="$PWD/../VortexEngine" -DVORTEX_ENABLE_GPU=OFF &&
+  cmake --build "build/$cfg" --parallel &&
+  ctest --test-dir "build/$cfg" --output-on-failure || exit 1
+done
+for pose in initial 79.5,3.5 25.5,19.5; do
+  ./build/Release/WrathOfEarthRE --pose "$pose" --smoke-test --capture "research/validation/im010-$pose.bmp"
+done
+```
+
+The two named cell-centre poses face +Y at heading 1024. The three Release
+captures match byte for byte with the default pool and `--serial`.
+The frame's ceiling-zero mask records the plane/sky stage before upper-face
+and primary-wall composition. [Extremis compatibility measurements](vortex-rendering.md#im-010-cpu-column-composition).

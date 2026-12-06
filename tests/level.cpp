@@ -50,6 +50,8 @@ void decoder_test() {
     rejects<std::runtime_error>([&] { woe::decode_level_stream(codes.bytes, 5); });
     codes.bytes.pop_back();
     rejects<std::runtime_error>([&] { woe::decode_level_stream(codes.bytes, 6); });
+    rejects<std::runtime_error>([] { woe::read_panorama_stream({0,0x42}, 0); });
+    rejects<std::runtime_error>([] { woe::read_panorama_stream({0xff,0}, 0); });
     Codes invalid;
     invalid.put(259);
     rejects<std::runtime_error>([&] { woe::decode_level_stream(invalid.bytes, 10); });

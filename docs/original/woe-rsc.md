@@ -206,6 +206,23 @@ in the table locate the compressed streams. Examples of host consumers:
 | 1A4C–1A60 | 10080h | Packs the same coordinates into DL and DH and reads GS:[25FDA2h+EDX]. |
 | CE96–CEC6 | 20080h | Tests each coordinate modulo 128 against the two boundaries 0 and 127. The interior path packs the original coordinate bytes into AL and AH and tests the low nibble at GS:[26FDA2h+EAX] against 9. |
 
+### Embedded level panorama
+
+**Confirmed.** Each entry 000–00B contains a 512 × 82 single-plane indexed
+PCX in its fourth MSB-first dictionary stream. After end code 256 round to
+the next byte. Host 1042:5232–524A consumes up to nine zero bytes and an FFh
+separator before the next stream. The destination descriptor at EXE 144FEh
+supplies GS:135D1E. Host 1042:5566 skips the 128-byte header. Its row decoder
+treats C0h as literal and C1h–FFh as a run followed by an index, then copies
+128 wrap bytes after each 512-index row. It stops after 82 rows.
+
+For the reference 000 entry, the four stream starts are 0h, 837Eh, 427B6h
+and 42D63h relative to the entry. Expanding the fourth gives 28298 bytes.
+Decode that PCX independently and hash the 41984 row-major index bytes.
+The SHA-256 is `fef4916a2ac58003e0e281c578fe67f358686c0b72e04d9203a59526a9f2f041`.
+See [sky sampling](../systems/normal-renderer.md#extensions-and-open-identifications)
+for heading, vertical offset and use of the normal DAC.
+
 ### Spatial layout of the first 160 KiB
 
 **Confirmed for the stored map.** Host 1042:299E–29D4 (EXE 2FBEh
