@@ -98,16 +98,20 @@ std::vector<std::uint8_t> decode_level_stream(const std::vector<std::uint8_t>& i
     }
 }
 
+void skip_level_separator(const std::vector<std::uint8_t>& input, std::size_t& position) {
+    unsigned padding = 0;
+    while (position < input.size() && input[position] == 0 && padding < 9) {
+        ++position;
+        ++padding;
+    }
+    if (position >= input.size() || input[position++] != 0xff)
+        throw std::runtime_error("Missing level stream separator");
+}
+
 std::vector<std::uint8_t> read_panorama_stream(const std::vector<std::uint8_t>& input,
                                                std::size_t position) {
     for (int stream = 1; ; ++stream) {
-        unsigned padding = 0;
-        while (position < input.size() && input[position] == 0 && padding < 9) {
-            ++position;
-            ++padding;
-        }
-        if (position >= input.size() || input[position++] != 0xff)
-            throw std::runtime_error("Missing level stream separator");
+        skip_level_separator(input, position);
         if (stream == 3)
             return decode_level_stream(input, 128 + 2 * 512 * 82 + 769, position);
         // Locate the end code without allocating or expanding the intervening streams.

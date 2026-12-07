@@ -105,3 +105,13 @@ Read existing findings before beginning new investigations.
 Do not repeat validated work without a concrete reason.
 
 Update this document when a research milestone changes.
+
+IM-015A identified the indexed world-sprite bank in the numbered level
+resources through the loader and two normal-view drawing paths. Matching
+level-000 decorations to individual indices remains open. See
+[WOE.RSC](original/woe-rsc.md#im-015a--world-sprites-in-numbered-level-resources).
+
+IM-015B verified the [level-000 sprite encoding](original/woe-rsc.md#im-015b--level-000-sprite-encoding)
+against all 395 record boundaries and three private indexed PNGs.
+IM-015C implemented the C++ level-000 sprite decoder with checked record and column bounds.
+Release test `sprites_000` decoded 395 sprites, matched three IM-015B hashes and rejected a truncated column.

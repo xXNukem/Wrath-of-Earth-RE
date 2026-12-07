@@ -7,7 +7,7 @@
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://isocpp.org/)
 [![SDL3](https://img.shields.io/badge/SDL-3-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://www.libsdl.org/)
 [![Vortex Engine](https://img.shields.io/badge/POWERED%20BY-VORTEX%20ENGINE-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://github.com/xXNukem/Vortex-Engine)
-![Status](https://img.shields.io/badge/STATUS-IM--001-151515?style=for-the-badge&labelColor=501119&color=fe4457)
+![Status](https://img.shields.io/badge/STATUS-IN%20DEVELOPMENT-151515?style=for-the-badge&labelColor=501119&color=fe4457)
 
 </div>
 
@@ -35,7 +35,7 @@ The original game combines combat, exploration and puzzle-solving on a remote co
 
 Our goal is to recreate the experience faithfully, using the original DOS game as the reference for its graphics, level geometry, controls, sound, interface and gameplay. The intention is preservation rather than a remake or redesign.
 
-The first native build opens a resizable SDL3 window and presents a 256 × 164 scene buffer initialized by Vortex. See the [build instructions and implementation roadmap](docs/integration/implementation.md).
+The current build allows players to explore the first level using the original game data, with support for both CPU and GPU rendering. See the [build instructions and implementation roadmap](docs/integration/implementation.md).
 
 ## About Vortex Engine
 
@@ -47,28 +47,25 @@ The first native build opens a resizable SDL3 window and presents a 256 × 164 s
 
 [**Vortex Engine**](https://github.com/xXNukem/Vortex-Engine) is the independent C++17 engine developed alongside [Extremis RE](https://github.com/xXNukem/Extremis-RE), our reconstruction of *In Extremis* (1993).
 
-*Wrath of Earth RE* is intended to become the **second game built using Vortex Engine**. It will test the engine's ability to support a different DOS FPS without embedding game-specific behaviour in the reusable engine libraries.
+*Wrath of Earth RE* is the second game built using Vortex Engine. Its development has brought several new features to the engine, including support for more complex level geometry, multiple surfaces at different depths and hybrid CPU/GPU rendering.
 
-This project is also planned to guide the next stage of Vortex's development. In particular, we will investigate the rendering and world-geometry capabilities required by *Wrath of Earth*, including its more varied structural details. Any necessary engine extensions will be designed as reusable components while preserving compatibility with *Extremis RE*.
-
-The engine does **not** yet implement every capability this game may require. Those requirements must first be verified against the original game and its resources.
+Both projects are being developed together, with shared engine improvements kept compatible with *Extremis RE*.
 
 ## Project status
 
-**IM-001 · Native application infrastructure**
+The project is currently in development. The first level can already be explored using keyboard and mouse controls, with movement and static collision detection based on the original DOS game.
 
-| Area | Status |
-|:--|:--|
-| Project announcement and repository | Published |
-| Original DOS executable and resource research | [Findings and open questions](docs/research-status.md) |
-| Vortex Engine integration | [Rendering compatibility assessed and implementation sequence defined](docs/integration/vortex-rendering.md) |
-| Level geometry, textures and renderer adaptation | Planned |
-| Player movement, combat and enemy behaviour | Planned |
-| Original HUD, equipment, interface and audio | Planned |
-| Automated tests and original-game comparisons | Frame and startup tests available, DOS comparisons pending |
-| Modern platform releases | Not available |
+The renderer supports textured walls, floors and ceilings, panoramic skies, secondary geometry and the original static lighting. Both software and GPU rendering are available, with internal resolutions ranging from the original 256 × 164 to 1280 × 820.
 
-No percentage of completion is claimed. The technical scope will be refined as the original game is studied.
+All twelve levels can be decoded from the original game files. Rendering has been compared against the DOS version, with pixel-perfect results in the reference views tested so far.
+
+Work on the sprite system is underway. The original sprite format has been decoded, and the next step is to render sprites within the game world.
+
+Doors, interactive objects, enemies, weapons, the original HUD and audio are still to be implemented.
+
+There are no public builds available yet.
+
+Further technical details can be found in the [research documentation](docs/research-status.md) and the [implementation roadmap](docs/integration/implementation.md).
 
 ## Development approach
 
@@ -83,7 +80,7 @@ The project will follow the same preservation-oriented principles as *Extremis R
 
 ## Downloads
 
-Build IM-001 from source using the instructions above.
+No downloadable builds are available at the moment. The current development version can be built from source.
 
 For a playable reconstruction already in public beta, visit [Extremis RE](https://github.com/xXNukem/Extremis-RE/releases).
 

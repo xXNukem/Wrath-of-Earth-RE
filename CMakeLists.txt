@@ -13,6 +13,7 @@ add_library(woe_resources STATIC
     src/resources/rsc_archive.cpp
     src/resources/shade_tables.cpp
     src/resources/panorama.cpp
+    src/resources/sprites.cpp
     src/resources/level_stream.cpp
     src/resources/level.cpp
     src/resources/texture_library.cpp
@@ -73,6 +74,10 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/camera_reference.py" $<TARGET_FILE:camera_probe>)
     set(woe_library "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
     if(EXISTS "${rsc_original}" AND EXISTS "${woe_library}")
+        add_executable(sprite_probe tests/sprite_probe.cpp)
+        target_link_libraries(sprite_probe PRIVATE woe_resources)
+        add_test(NAME sprites_000 COMMAND Python3::Interpreter -B
+            "${PROJECT_SOURCE_DIR}/tests/sprites_000.py" $<TARGET_FILE:sprite_probe> "${rsc_original}" "${woe_library}")
         add_executable(play_input_test tests/play_input.cpp src/app/play_input.cpp)
         target_link_libraries(play_input_test PRIVATE woe_camera Vortex::InputSDL)
         add_test(NAME play_input COMMAND play_input_test "${PROJECT_SOURCE_DIR}/original")
