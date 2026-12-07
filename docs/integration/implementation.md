@@ -285,3 +285,58 @@ Debug and Release each passed all 21 WoE CTest cases. The existing camera, graph
 IM-013 closes for digital movement and normal static terrain collision. Four PIT ticks per simulation update and relative mouse sensitivity are reconstruction choices. Original DOS trajectory equivalence and alternate input paths remain unverified. The runtime border override (GS:9945), alternate class 1 probe, occupancy veto (C8F0) and changes driven by doors or sprites remain outside the implementation.
 
 To repeat, build each configuration and run the complete CTest suite with access to a Metal display, for example `cmake --build build/Debug && ctest --test-dir build/Debug --output-on-failure`, then repeat with `Release`.
+
+## IM-015F.2 — CPU sprite preparation
+
+WoE's `prepare_sprites` in `src/game/sprite_preparation.cpp` accepts decoded
+64×64 Vortex Bank images, caller-supplied sprite inputs, the camera's forward
+ColumnRay and 256 unsigned primary depths. It returns ordinary sprites in
+stable far-to-near order with logical destination/source column pairs, the
+vertical extent around row 82 and the selected shade table. It preserves the
+IM-015D paired-column error accumulator through horizontal clipping. For an
+alternate sprite, a translated nonzero sample produces FFh where x and y
+have opposite parity. Runtime light rows outside ShadeTables' static range
+require a caller-supplied resolved table. The output contains no framebuffer
+writes. See [original projection and composition](../systems/normal-renderer.md#im-015d--world-sprite-projection).
+
+Release test `sprite_preparation` uses synthetic positions and images with
+the reference shade tables. It checks signed rounding, near and scale
+cutoffs, orientation wrapping, reduction and enlargement, ordering, primary
+depth ties, viewport bounds, transparency and alternate sample output.
+
+## IM-015F.3 — CPU sprite rasterization
+
+LevelRenderer::render accepts an optional caller-owned SpriteBatch. After
+primary wall writes, draw_sprites prepares the inputs, samples indexed
+columns and submits ordered opaque spans to the existing Vortex
+RenderWorkers::composeVerticalSpans on the same framebuffer. The ordinary
+sampler uses wall_row_offset with generated half-height k+1. Horizontal
+preparation still emits k column pairs. Logical pixels replicate at enlarged
+viewports, with the primary-depth gate applied independently to each physical
+ray. Synthetic Release test sprite_raster checks pixel values at overlaps,
+depth ties, transparent holes, vertical bounds and alternate parity in serial
+and pooled rendering. With the reference level files it also exercises the
+public CPU rendering entry point.
+
+## IM-015G — GPU sprite rasterization
+
+LevelRenderer::render_gpu accepts the same optional SpriteBatch as the CPU
+entry point. Both paths use sprite_spans for logical sampling, source-zero
+transparency, shade lookup, alternate parity and physical-column depth tests.
+GpuScene appends these spans after each column's wall spans in their prepared
+order. Their sample offsets address the 256 palette colors stored after the
+black sample in the persistent Vortex wall atlas.
+
+Confirmed with Vortex 655b300. On Metal, the Release test sprite_raster_metal
+compares every RGBA pixel of a synthetic overlapping batch at scales 1 and 2,
+with static shading and with shading disabled. Run it alongside sprite_raster
+and sprite_preparation to reproduce the comparison and CPU sampling checks.
+
+## IM-015H — Sprite subsystem validation
+
+The decoder now reads the sprite count from the expanded offset table.
+CTest passed 27/27 in both Debug and Release, including all twelve banks
+and the existing IM-015G CPU/Metal comparison. The public CPU sampler also
+reproduced the four-sprite DOS interval pixel for pixel using captured inputs.
+The [DOS frame evidence and remaining coverage](../systems/normal-renderer.md#im-015h--dos-sprite-frame)
+bound this closure to decoding and rendering caller-supplied sprites.

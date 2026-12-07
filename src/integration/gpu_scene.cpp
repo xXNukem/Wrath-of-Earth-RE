@@ -14,6 +14,9 @@ constexpr unsigned width=4*bankSide;
 constexpr unsigned skyY=((2*variants+3)/4)*bankSide;
 constexpr unsigned blackSample=variants*bankSamples;
 
+constexpr unsigned spritePalette=blackSample+1;
+static_assert(spritePalette%width+256 <= width);
+
 unsigned variant(std::optional<unsigned> table) {
     return table ? 1 + *table : 0;
 }
@@ -35,6 +38,7 @@ GpuScene::GpuScene(SDL_GPUDevice* device,const TextureSlots& textures,const Plan
     : device_(device),textures_(textures),shades_(shades),planeAtlas_(device),wallAtlas_(device),planes_(device),walls_(device),view_(view),rows_(view.horizon()),ranges_(view.width()) {
     constexpr unsigned wallHeight=blackSample/width+1;
     std::vector<Uint32> wall(width*wallHeight);
+    std::copy(tables.colors.begin(),tables.colors.end(),wall.begin()+spritePalette);
     wall[blackSample]=0x000000ff;
     std::vector<Uint32> plane(width*(skyY+scene_height/2));
     for (unsigned slot=0;slot<textures.size();++slot) {
@@ -90,7 +94,7 @@ void GpuScene::plane_interval(void* context,const PlaneInterval& interval) {
 }
 
 void GpuScene::draw(SDL_GPUTexture* target,const Level& level,const std::vector<WallHit>& hits,
-                    const std::vector<SecondaryColumn>& columns, Shading shading) {
+                    const std::vector<SecondaryColumn>& columns, Shading shading,const SpriteColumns& sprites) {
     const bool shaded=shading==Shading::original_static;
     horizontal_.clear();
     for (const auto& row:rows_) horizontal_.insert(horizontal_.end(),row.begin(),row.end());
@@ -140,6 +144,12 @@ void GpuScene::draw(SDL_GPUTexture* target,const Level& level,const std::vector<
             };
             append({view_.horizon()-extent,view_.horizon(),view_.horizon()-1,32*divisor-1-phase,32,divisor,offset},0);
             append({view_.horizon(),view_.horizon()+extent,view_.horizon(),phase,32,divisor,offset+32},32);
+        }
+        if (!sprites.empty()) {
+            for (auto span : sprites[x]) {
+                span.offset += spritePalette;
+                vertical_.push_back(span);
+            }
         }
         ranges_[x]={first,unsigned(vertical_.size())-first};
     }

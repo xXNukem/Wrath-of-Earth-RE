@@ -247,3 +247,77 @@ For level 000, centre rays from (79.5,3.5) and (25.5,19.5) at heading
 Both rays then emit a second record at the primary boundary. These vectors
 test dispatch and clipping independently of the IM-007 off-axis depth
 differences. IM-011 verified both poses against pre-sprite DOS frames with identity shading tables.
+
+## IM-015D — World-sprite projection
+
+**Confirmed by static analysis.** Addresses below are both offsets in
+N_NORM.DRV and Ghidra addresses in segment 0000. Reference SHA-256
+`cbb38b0a4de31f31f57456c964d10f9201f13dca3d3a542bf0a51bded3490998`.
+
+| Quantity | Driver rule and evidence |
+|---|---|
+| Camera coordinates | At 0F1B–0F58 and 0F5E–0F8F, subtract camera X,Y (GS:98B2,98B6) from the sprite's signed 16.16 X,Y. With C = GS:98CE, S = GS:98CA and M(a,b) = floor(a × b / 65536), forward depth D = M(dx,C) + M(dy,S), and lateral L = M(dx,S) − M(dy,C). Each product is shifted separately. The signed near test rejects D < 54B6h and stores accepted D at record +2. |
+| Horizontal position | At 0F92–0FA8, q = trunc_toward_zero(L × B00000h / D). The word at record +0Ah is 128 plus the high word of q, computed modulo 65536. B00000h is 176 in 16.16. At 29F1–2A01 and 2E5E–2E6E the first left and right destination columns are x and x+1. |
+| Size and vertical anchor | At 2A3D–2A73 and 2ED8–2F0C, k = floor(5B0000h / D), or 91 pixels of half-size at one cell. Zero skips the draw. The paired column loops consume k positions on each side (2A97–2BC7). For the ordinary column draw, 391E and 3956 add the horizon address 5A08h. GS:9274[4 × k] selects the generated column routine described in IM-015B. It samples the 64-row canvas about its midpoint. In viewport coordinates the canvas spans rows 82−min(k+1,82) through 81+min(k+1,82) (dispatch entry zero has half-height one, as documented above), before source transparency. |
+| Orientation | The direct lookup at 2A11–2A33 adds two selectors. The second path dispatches through the word table at 319Fh (2EAB–2EC2). Entries 8, 9 and 10 select 3266h or 328Dh. Both compute sector = (((heading + 256) >> 9) − byte[+12h]) & 7, with heading from GS:98AE. The bank index is word[+0Dh] + ((8 × group + sector) & 255). Group is byte[+11h] at 3266h, or byte[+11h] + byte[+0Bh] at 328Dh. These selectors use camera heading directly. |
+
+**Verification.** Check the driver hash, then inspect the listed ranges
+with Re008Renderer.java in the read-only Ghidra project. For a point
+with L=0 and D=10000h, the arithmetic gives columns 128 and 129 as
+the first pair and k=91. For stored orientation zero, headings 255
+and 256 select sectors 0 and 1. These are arithmetic checks. A DOS
+frame comparison of sprite placement remains open.
+
+## IM-015E — Sprite occlusion and shading
+
+**Confirmed by static analysis** for the IM-015A/D bank-drawing paths at
+29DFh and 2E46h. Addresses are raw offsets in the IM-015D reference driver.
+
+| Rule | Evidence |
+|---|---|
+| Draw order | The wrapper calls the world pass before the sprite pass at 0012h. Secondary faces and primary walls have already been drawn (092Fh–0A2Fh). The ordinary depth insertion at 3746h–379Fh walks the list until the new signed depth exceeds the current depth, inserting after existing equal-depth records. Dispatch starts at the head GS:1462Eh (29B5h) and follows record +6 (2BC7h, 3182h). Ordinary sprites therefore paint far to near, in insertion order on ties. The separate type-2 insertion uses a distinct key against another type-2 record (37C3h–37E4h). |
+| Horizontal and depth clipping | The drawing paths patch their depth from record +2 into the comparison operands at 390Eh and 394Bh (29DFh–29F0h, 2E46h–2E5Dh). Both packed and literal columns require CH=0, hence unsigned screen x in 0..255. CMP/JBE at 3905h/3912h and 3942h/394Fh rejects the entire column when unsigned primary depth GS:[E014h + 16×x] ≤ sprite depth. Equality goes to the wall. The test is per destination column, even when two columns sample the same sprite. |
+| Secondary faces and vertical coverage | The column paths read only primary depth before jumping to the generated sampler at 3926h or 395Eh. Secondary encounter depths and their upper-face clip byte do not participate. An accepted opaque sprite sample can therefore overwrite a secondary-face pixel. Transparent source samples preserve the existing pixel. IM-015D gives the vertical viewport cap. |
+| Shade selection | At 2A07h–2A1Bh and 2E7Bh–2E87h, BH receives the sprite cell's working light byte a from GS:23FD22h + cellX + 256×cellY. At 2A56h–2A61h and 2EF1h–2EFCh, BL receives CS:[0B30h+k] and BX receives GS:[BX]. Thus the translation base is LE16(GS[256×a + 2×min(k,127)]), using sprite scale k from IM-015D. The ordinary generated sampler translates each nonzero source index through this base (host 1042:653Eh, IM-015B). |
+| Alternate column output | The 2E46h path also patches operand 41FEh. At 41E6h–4202h the alternate drawer applies the same x and unsigned primary-depth tests. It calls 3820h on a scratch column at 469Ch. At 46BDh–46E7h, x parity selects alternating rows and nonzero scratch samples write the fixed display index FFh. |
+
+**Reproduction.** Inspect the listed offsets with Re008Renderer.java in
+the read-only Ghidra project. Read the patched immediates from their
+writers. The on-disk value 12345678h is a placeholder. For a primary
+depth P, the two unsigned branches accept P−1 as sprite depth and reject
+P and P+1 for any interior P. This is an instruction-level check.
+
+## IM-015H — DOS sprite frame
+
+Confirmed for four level-000 type-4 records in one normal-driver frame.
+In DOSBox-X stop at host 0866:1555, set camera X=4F8000h, Y=038000h,
+heading=0400h, and run N_NORM.DRV (hash under IM-015D). Break at 2ECEh
+for the selected image in ESI, 2EFCh for k and shade base, and 3182h for
+the completed sprite. Capture the four VGA read planes before the first
+sprite at 2ECEh and after the fourth at 3182h. Relative to the active
+segment GS:[16A58h], read plane x mod 4 at 808h + 256y + floor(x/4).
+This isolates the bank-drawing pass within the DOS frame.
+
+| World X,Y (raw decimal) | Image | Depth | First left x | k | Shade base (hex) | Blocked / on-screen columns | Changed pixels |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 5341184, 1079616 | 246 | 850240 | 155 | 7 | 3000 | 0/14 | 47 |
+| 5080768, 1079616 | 245 | 850240 | 101 | 7 | 3000 | 14/14 | 0 |
+| 4883008, 884160 | 13 | 654784 | 40 | 9 | 3300 | 5/18 | 143 |
+| 5668288, 884160 | 15 | 654784 | 251 | 9 | 3300 | 7/13 | 76 |
+
+Read the list head at GS:1462Eh, follow record +6, and read X,Y at
+GS:5EFCEh + dword[record+0Ch]. Reproduce the indexed comparison with the
+private IM-015H replay: initialize the frame with the first capture,
+load the 256 primary depths from GS:E014h at stride 16 and use the native
+draw_sprites with the four observed image indices, working light bytes
+0,0,19,19 and identity index-to-output colors. All 41,984 indices matched
+after 266 changed. Disabling primary occlusion produced 115 mismatches.
+SHA-256 of the row-major 256×164 index buffers:
+
+- Before: `fe698e6bdcfd8f1e9a78747df8227072679bab5a06b39ab7468f933cd2f4c6cb`.
+- After: `a64bb8fdf54864a5aacebd1932b621e576b964f031ca3368bed052ca2890e5a8`.
+
+The frame exercises reduced-scale projection, sampling, transparency and
+full and partial primary occlusion. Its four footprints are disjoint.
+DOS comparisons for magnification, overlapping sprites, equal primary
+depth, alternate parity and independent image selection remain open.

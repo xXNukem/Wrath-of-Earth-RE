@@ -529,3 +529,20 @@ transparency. Reopening them preserved every index and the transparency key.
 | 0 | c2cbd8bcc8439cdccf1c226e4c9a3d05b3fee19d8b212617efedfed00f2357df |
 | 184 | 4fcad03fdc5d08e6331dec546c71a34c1307ef5811b16941e080635d14cd1e7d |
 | 394 | 199726cf0fc69a0b5fdd185c228c2c8df0a16a11c758e61788481c3bcecb1310 |
+
+## IM-015H — Sprite banks across all twelve levels
+
+Confirmed for WOE.RSC SHA-256 `3bbf4ebd7abfe4b58e253a05ebee29ea3fcad8f8f9cf0c3291f24e53c6fdc876`.
+Stream 3 contains one little-endian 32-bit offset per sprite. Its expanded
+length determines the count. The loader destinations bound the table to
+1000h bytes (9ED1Eh to 9FD1Eh) and the bank to 96000h bytes (9FD1Eh to
+135D1Eh). The level-000 column encoding consumed every record exactly in
+all twelve banks.
+
+| Resource | 000 | 001 | 002 | 003 | 004 | 005 | 006 | 007 | 008 | 009 | 00A | 00B |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Sprites | 395 | 366 | 443 | 373 | 299 | 347 | 474 | 412 | 349 | 320 | 401 | 159 |
+
+Reproduce with CTest `sprites_000`. The probe opens resources 000–00B through
+Level::sprites and checks all counts. Three level-000 images have independent
+index hashes. The other records have structural validation.

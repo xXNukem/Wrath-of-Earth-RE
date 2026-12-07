@@ -4,6 +4,7 @@
 #include "integration/gpu_scene.h"
 #endif
 #include "game/secondary_faces.h"
+#include "game/sprite_raster.h"
 #include "integration/scene_frame.h"
 #include "resources/level.h"
 #include "resources/shade_tables.h"
@@ -176,7 +177,7 @@ struct LevelRenderer::State {
             textures[slot] = library.read(level,slot);
     }
 
-    WallFrame render(CameraPose pose, Shading shading);
+    WallFrame render(CameraPose pose, Shading shading, const SpriteBatch* sprites);
 };
 
 LevelRenderer::LevelRenderer(const std::filesystem::path& directory, unsigned threads,int scale) {
@@ -190,8 +191,8 @@ LevelRenderer::~LevelRenderer() = default;
 const Level& LevelRenderer::level() const { return state_->level; }
 const CameraProjection& LevelRenderer::projection() const { return state_->camera; }
 
-WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading) {
-    return state_->render(view.value_or(state_->initial_pose), shading);
+WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites) {
+    return state_->render(view.value_or(state_->initial_pose), shading, sprites);
 }
 
 WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
@@ -218,7 +219,7 @@ void LevelRenderer::initialize_gpu(SDL_GPUDevice* device) {
     s.gpu=std::make_unique<GpuScene>(device,s.textures,s.planes,s.sky,s.view,s.shade_tables);
 }
 
-void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading) {
+void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites) {
     auto& s=*state_;
     if (!s.gpu) throw std::logic_error("GPU scene is uninitialized");
     auto pose=view.value_or(s.initial_pose);
@@ -227,11 +228,12 @@ void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> 
     render_horizontal_planes(s.planes,s.level,s.textures,s.sky,pose,forward,s.visited,
                              s.workers,s.geometry,GpuScene::plane_interval,s.gpu.get(),
                              shading == Shading::original_static ? &s.shade_tables : nullptr);
-    s.gpu->draw(target,s.level,s.geometry.hits,s.secondary,shading);
+    s.gpu->draw(target,s.level,s.geometry.hits,s.secondary,shading,
+                sprites ? sprite_spans(*sprites,pose,forward,s.shade_tables,s.view,shading,s.geometry.hits) : SpriteColumns{});
 }
 #endif
 
-WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading) {
+WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const SpriteBatch* sprites) {
     const auto* shades = shading == Shading::original_static ? &shade_tables : nullptr;
     WallFrame frame{std::vector<std::uint32_t>(view.width()*view.height(),packOpaqueRgb(0,0,0)), std::vector<WallHit>(view.width()),
                     std::vector<std::uint8_t>(view.width()*view.horizon())};
@@ -258,6 +260,8 @@ WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading) {
             write_sample(32+sample, view.horizon()+r);
         }
     }
+    if (sprites && !sprites->objects.empty())
+        draw_sprites(*sprites, pose, forward, shade_tables, planes.colors, workers, view, shading, frame);
     return frame;
 }
 }

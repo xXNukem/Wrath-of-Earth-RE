@@ -115,3 +115,27 @@ IM-015B verified the [level-000 sprite encoding](original/woe-rsc.md#im-015b--le
 against all 395 record boundaries and three private indexed PNGs.
 IM-015C implemented the C++ level-000 sprite decoder with checked record and column bounds.
 Release test `sprites_000` decoded 395 sprites, matched three IM-015B hashes and rejected a truncated column.
+
+IM-015D established camera-space depth, lateral projection, scale, horizon
+anchor and conditional eight-direction selection by static analysis. A
+DOS frame comparison remains open. See [normal renderer](systems/normal-renderer.md#im-015d--world-sprite-projection).
+
+IM-015E confirmed the [sprite depth test, draw order and shade selector](systems/normal-renderer.md#im-015e--sprite-occlusion-and-shading)
+in the IM-015A/D drawing paths by static analysis. Primary walls win
+depth ties. Secondary encounter depths do not enter the sprite column test.
+
+IM-015F.2 implemented [CPU sprite preparation](integration/implementation.md#im-015f2--cpu-sprite-preparation).
+The Release synthetic test passed. Rasterization and live sprite inputs remain pending.
+
+IM-015F.3 integrated [CPU sprite rasterization](integration/implementation.md#im-015f3--cpu-sprite-rasterization).
+The indexed sampler shares the wall dispatch's vertical half-height k+1.
+Synthetic sprite inputs exercise post-wall compositing. Live inputs remain pending.
+
+IM-015G integrated [GPU sprite rasterization](integration/implementation.md#im-015g--gpu-sprite-rasterization).
+Four synthetic frames matched the CPU pixel for pixel on Metal. Live sprite inputs remain pending.
+
+IM-015H closed validation of the decoder and caller-supplied sprite renderer.
+All [twelve banks](original/woe-rsc.md#im-015h--sprite-banks-across-all-twelve-levels)
+decoded. One [DOS frame](systems/normal-renderer.md#im-015h--dos-sprite-frame)
+matched across four ordinary sprite draws. Live instance production and
+the DOS cases listed with that frame remain open.

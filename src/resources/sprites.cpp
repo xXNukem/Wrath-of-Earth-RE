@@ -5,9 +5,9 @@
 namespace woe {
 std::vector<Sprite> decode_sprites(const std::vector<std::uint8_t>& bank,
                                   const std::vector<std::uint8_t>& table) {
-    constexpr std::size_t sprite_count = 395;
-    if (table.size() != sprite_count * 4)
-        throw std::runtime_error("Invalid level 000 sprite table size");
+    if (table.empty() || table.size() % 4 || table.size() > 0x1000)
+        throw std::runtime_error("Invalid sprite table size");
+    const auto sprite_count = table.size() / 4;
 
     auto offset = [&](std::size_t slot) {
         std::uint32_t value = 0;
@@ -48,9 +48,9 @@ std::vector<Sprite> decode_sprites(const std::vector<std::uint8_t>& bank,
 std::vector<Sprite> Level::sprites() const {
     auto pos = first_end_;
     skip_level_separator(resource_, pos);
-    auto bank = decode_level_stream(resource_, 395 * 64 * 66, pos);
+    auto bank = decode_level_stream(resource_, 0x96000, pos);
     skip_level_separator(resource_, pos);
-    auto table = decode_level_stream(resource_, 395 * 4, pos);
+    auto table = decode_level_stream(resource_, 0x1000, pos);
     return decode_sprites(bank, table);
 }
 }

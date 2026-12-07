@@ -1,5 +1,6 @@
 #pragma once
 #include "game/secondary_faces.h"
+#include "game/sprite_raster.h"
 #include <vortex/gpu/materials.h>
 
 namespace woe {
@@ -8,7 +9,7 @@ public:
     GpuScene(SDL_GPUDevice*,const TextureSlots&,const PlaneTables&,const Panorama&,Viewport,const ShadeTables&);
     void begin(CameraPose);
     static void plane_interval(void*,const PlaneInterval&);
-    void draw(SDL_GPUTexture*,const Level&,const std::vector<WallHit>&,const std::vector<SecondaryColumn>&, Shading);
+    void draw(SDL_GPUTexture*,const Level&,const std::vector<WallHit>&,const std::vector<SecondaryColumn>&, Shading,const SpriteColumns&);
 private:
     SDL_GPUDevice* device_;
     const TextureSlots& textures_;

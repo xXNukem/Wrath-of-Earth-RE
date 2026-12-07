@@ -13,6 +13,7 @@ struct SDL_GPUTexture;
 
 namespace woe {
 class Level;
+struct SpriteBatch;
 
 // Source displacement from the texture midpoint, for a visible outward row.
 int wall_row_offset(int half_height, int row, int scale=1);
@@ -48,9 +49,10 @@ public:
 #ifdef WOE_GPU
     void initialize_gpu(SDL_GPUDevice* device);
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
-                    Shading shading = Shading::original_static);
+                    Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr);
 #endif
-    WallFrame render(std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static);
+    WallFrame render(std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static,
+                     const SpriteBatch* sprites = nullptr);
 
 private:
     struct State;

@@ -15,6 +15,11 @@ int main(int argc, char** argv) {
     } catch (const std::runtime_error&) {}
 
     woe::RscArchive archive(argv[1]);
+    constexpr unsigned counts[] = {395,366,443,373,299,347,474,412,349,320,401,159};
+    for (unsigned number=1; number<12; ++number) {
+        const auto level=woe::Level::load(archive,number,std::filesystem::file_size(argv[2]));
+        if (level.sprites().size()!=counts[number]) return 3;
+    }
     const auto level = woe::Level::load(archive, 0, std::filesystem::file_size(argv[2]));
     const auto sprites = level.sprites();
     if (sprites.size() != 395) return 3;
