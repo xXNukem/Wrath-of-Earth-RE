@@ -25,6 +25,12 @@ add_library(woe_scene STATIC src/integration/scene_frame.cpp src/game/primary_wa
 target_include_directories(woe_scene PUBLIC src)
 target_link_libraries(woe_scene PUBLIC Vortex::CPU woe_camera)
 
+if(TARGET Vortex::GPU)
+    target_sources(woe_scene PRIVATE src/integration/gpu_scene.cpp)
+    target_link_libraries(woe_scene PUBLIC Vortex::GPU)
+    target_compile_definitions(woe_scene PUBLIC WOE_GPU)
+endif()
+
 add_executable(WrathOfEarthRE src/app/main.cpp)
 target_link_libraries(WrathOfEarthRE PRIVATE woe_scene woe_camera SDL3::SDL3)
 if(WIN32 AND TARGET SDL3::SDL3-shared)
@@ -91,6 +97,11 @@ if(BUILD_TESTING)
         target_link_libraries(panorama_test PRIVATE woe_scene)
         add_test(NAME panorama_reference COMMAND panorama_test "${PROJECT_SOURCE_DIR}/original")
         add_test(NAME primary_reference COMMAND primary_walls_test "${PROJECT_SOURCE_DIR}/original")
+        if(TARGET Vortex::GPU)
+            add_test(NAME gpu_level_reference COMMAND Python3::Interpreter
+                "${PROJECT_SOURCE_DIR}/tests/gpu_level_reference.py" $<TARGET_FILE:WrathOfEarthRE>)
+            set_tests_properties(gpu_level_reference PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+        endif()
         add_test(NAME app_smoke COMMAND WrathOfEarthRE --smoke-test)
         set_tests_properties(app_smoke PROPERTIES
             WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}"

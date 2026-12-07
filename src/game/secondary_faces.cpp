@@ -31,23 +31,30 @@ void secondary_crossing(const Level& level, const RayCellInterval& cell, std::ui
 }
 
 std::optional<first_person::VerticalSpan> secondary_span(int scale, int boundary,
-                                                         unsigned offset) {
-    if (scale < 2 || scale > 82) return {};
-    const int height = scale-1;
-    const int divisor = height < 32 ? height+1 : height;
-    const int bias = height < 32 ? 0 : 1;
-    const int origin = 81-height;
+                                                         unsigned offset,int factor) {
+    if (scale < 2*factor || scale/factor > 82) return {};
+    const int height = scale-factor;
+    const int divisor = height < 32*factor ? height+factor : height;
+    const int bias = height < 32*factor ? 0 : 1;
+    const int origin = 82*factor-1-height;
     // The generator emits only offsets below 16, reading 15-offset.
     const int phase = 16*divisor-1-32+bias;
     if (phase < 0) return {};
     // N_NORM:0020 and N_SETUP:82DB. The latter rounds 5B0000h/(row+1).
-    const int denominator = 1 + std::min(81,3*scale/2);
+    const int denominator = 1 + std::min(81,3*(scale/factor)/2);
     const int threshold = (0x5b0000 + denominator/2)/denominator;
     const int clip = boundary > 0 && boundary >= threshold
-        ? std::max(0,82-0x5b0000/boundary) : 0;
+        ? std::max(0,82*factor-factor*0x5b0000/boundary) : 0;
     const int begin = std::max(origin-phase/32,clip-1);
     if (begin > origin) return {};
     return first_person::VerticalSpan{begin,origin+1,origin,phase,32,divisor,offset};
+}
+
+unsigned secondary_texel_offset(const Level& level,const SecondaryHit& h) {
+    const auto& data=level.decoded();
+    const int word=0x29000+8*level.attribute(h.cell%128,h.cell/128,8)+h.side;
+    const unsigned material=data.at(word) | data.at(word+1)<<8;
+    return material*1024+h.column*16;
 }
 
 void compose_secondary(const Level& level, const TextureSlots& textures, const NormalPalette& palette,
@@ -55,28 +62,26 @@ void compose_secondary(const Level& level, const TextureSlots& textures, const N
                        first_person::RenderWorkers& workers, WallFrame& frame) {
     std::size_t count = 0;
     for (const auto& col : columns) count += col.count;
-    std::array<first_person::ColumnSpans,scene_width> ranges{};
+    const Viewport view(int(columns.size())/scene_width);
+    std::vector<first_person::ColumnSpans> ranges(view.width());
     std::vector<first_person::VerticalSpan> spans;
     std::vector<std::uint32_t> samples;
     spans.reserve(count);
     samples.reserve(16*count);
-    const auto& data = level.decoded();
-    for (int x=0;x<scene_width;++x) {
+    for (int x=0;x<view.width();++x) {
         auto& range = ranges[x];
         range.first = unsigned(spans.size());
         for (unsigned i=0;i<columns[x].count;++i) {
             const auto& h = columns[x].hits[i];
             if (h.depth <= 0) continue;
             const auto& primary = frame.hits[x];
-            const int scale = h.depth == primary.depth ? primary.scale : 0x5b0000/h.depth;
-            const auto span = secondary_span(scale,h.boundary,unsigned(samples.size()));
+            const int scale = h.depth == primary.depth ? primary.scale : view.scale*0x5b0000/h.depth;
+            const auto span = secondary_span(scale,h.boundary,unsigned(samples.size()),view.scale);
             if (!span) continue;
-            const int a8 = level.attribute(h.cell%128,h.cell/128,8);
-            const int word = 0x29000 + 8*a8 + h.side;
-            const unsigned material = data.at(word) | data.at(word+1)<<8;
-            const auto& texture = textures.at(material/4);
+            const auto offset=secondary_texel_offset(level,h);
+            const auto& texture=textures.at(offset/4096);
             if (!texture) throw std::runtime_error("Missing secondary texture");
-            const int base = (material%4)*1024+h.column*16;
+            const int base=offset%4096;
             for (int v=0;v<16;++v) {
                 const auto rgb = palette.rgb8(texture->indices[base+v]);
                 samples.push_back(packOpaqueRgb(rgb[0],rgb[1],rgb[2]));
@@ -85,7 +90,7 @@ void compose_secondary(const Level& level, const TextureSlots& textures, const N
             ++range.count;
         }
     }
-    if (!workers.composeVerticalSpans(frame.pixels,scene_width,scene_height,ranges.data(),
+    if (!workers.composeVerticalSpans(frame.pixels,view.width(),view.height(),ranges.data(),
                                       spans.data(),spans.size(),samples.data(),samples.size()))
         throw std::logic_error("Invalid secondary face batch");
 }

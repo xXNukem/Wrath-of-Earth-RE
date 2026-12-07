@@ -16,6 +16,10 @@ struct GridProjection {
     vortex::GridRay traversal_ray() const;
 };
 
-std::array<GridProjection,scene_width> grid_projections(
-    RscArchive& archive, CameraPose pose, const std::array<ColumnRay,scene_width>& rays);
+using GridSlopes = std::array<int,1024>;
+GridSlopes load_grid_slopes(RscArchive& archive);
+std::vector<GridProjection> grid_projections(
+    const GridSlopes& slopes, CameraPose pose, const std::vector<ColumnRay>& rays);
+std::vector<GridProjection> grid_projections(
+    RscArchive& archive, CameraPose pose, const std::vector<ColumnRay>& rays);
 }

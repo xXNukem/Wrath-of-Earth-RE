@@ -3,6 +3,9 @@
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#ifdef WOE_GPU
+#include <vortex/gpu/presenter.h>
+#endif
 
 #include <memory>
 #include <string_view>
@@ -14,37 +17,77 @@ int fail(const char* operation)
     return 1;
 }
 
-int run(bool single_frame, unsigned threads, const char* capture, std::optional<woe::CameraPose> pose)
+int run(int scale,bool gpu, bool single_frame, unsigned threads, const char* capture, std::optional<woe::CameraPose> pose)
 {
     using namespace woe;
+    const Viewport view(scale);
     std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Wrath of Earth RE", scene_width * 3, scene_height * 3,
                          SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY), SDL_DestroyWindow);
     if (!window) return fail("SDL_CreateWindow");
+    SDL_Renderer* presentation=nullptr;
+#ifdef WOE_GPU
+    if (gpu)
+        presentation=vortex::gpu::createPresenter(window.get(),SDL_GPU_SHADERFORMAT_MSL |
+                    SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL);
+    else
+#endif
+        presentation=SDL_CreateRenderer(window.get(),nullptr);
     std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
-        SDL_CreateRenderer(window.get(), nullptr), SDL_DestroyRenderer);
+        presentation, SDL_DestroyRenderer);
     if (!renderer) return fail("SDL_CreateRenderer");
-    if (!SDL_SetRenderLogicalPresentation(renderer.get(), scene_width, scene_height,
+    if (!SDL_SetRenderLogicalPresentation(renderer.get(), view.width(), view.height(),
                                           SDL_LOGICAL_PRESENTATION_LETTERBOX))
         return fail("SDL_SetRenderLogicalPresentation");
 
     std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture(
-        SDL_CreateTexture(renderer.get(), SDL_PIXELFORMAT_RGBA8888, SDL_TEXTUREACCESS_STATIC,
-                          scene_width, scene_height), SDL_DestroyTexture);
+        SDL_CreateTexture(renderer.get(), gpu ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGBA8888,
+                          gpu ? SDL_TEXTUREACCESS_TARGET : SDL_TEXTUREACCESS_STATIC,
+                          view.width(), view.height()), SDL_DestroyTexture);
     if (!texture) return fail("SDL_CreateTexture");
-    auto pixels = render_level_zero("original", threads, pose).pixels;
-    if (capture) {
-        std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
-            SDL_CreateSurfaceFrom(scene_width, scene_height, SDL_PIXELFORMAT_RGBA8888,
-                                  pixels.data(), scene_width * 4),
-            SDL_DestroySurface);
-        if (!surface || !SDL_SaveBMP(surface.get(), capture)) return fail("Frame capture");
-    }
-    if (!SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST) ||
-        !SDL_UpdateTexture(texture.get(), nullptr, pixels.data(), scene_width * sizeof(pixels[0])))
+    LevelRenderer scene("original", threads,scale);
+    if (!SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST))
         return fail("Scene texture setup");
 
+#ifdef WOE_GPU
+    SDL_GPUTexture* target=nullptr;
+    if (gpu) {
+        target=static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(texture.get()),
+                                            SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
+        if (!target) return fail("GPU color target");
+        scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
+    }
+#endif
     while (true) {
+#ifdef WOE_GPU
+        if (gpu) {
+            if (!SDL_FlushRenderer(renderer.get())) return fail("GPU synchronization");
+            scene.render_gpu(target,pose);
+            if (capture) {
+                if (!SDL_SetRenderTarget(renderer.get(),texture.get())) return fail("GPU capture target");
+                std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> raw(
+                    SDL_RenderReadPixels(renderer.get(),nullptr),SDL_DestroySurface);
+                if (!SDL_SetRenderTarget(renderer.get(),nullptr) || !raw) return fail("GPU readback");
+                std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> rgba(
+                    SDL_ConvertSurface(raw.get(),SDL_PIXELFORMAT_RGBA8888),SDL_DestroySurface);
+                if (!rgba || !SDL_SaveBMP(rgba.get(),capture)) return fail("GPU capture");
+                capture=nullptr;
+            }
+        } else
+#endif
+        {
+            auto pixels = scene.render(pose).pixels;
+            if (capture) {
+                std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
+                    SDL_CreateSurfaceFrom(view.width(), view.height(), SDL_PIXELFORMAT_RGBA8888,
+                                          pixels.data(), view.width() * 4),
+                    SDL_DestroySurface);
+                if (!surface || !SDL_SaveBMP(surface.get(), capture)) return fail("Frame capture");
+                capture = nullptr;
+            }
+            if (!SDL_UpdateTexture(texture.get(), nullptr, pixels.data(), view.width() * sizeof(pixels[0])))
+                return fail("Scene texture update");
+        }
         if (!SDL_RenderClear(renderer.get()) ||
             !SDL_RenderTexture(renderer.get(), texture.get(), nullptr, nullptr) ||
             !SDL_RenderPresent(renderer.get()))
@@ -63,13 +106,24 @@ int run(bool single_frame, unsigned threads, const char* capture, std::optional<
 int main(int argc, char** argv)
 {
     if (!SDL_Init(SDL_INIT_VIDEO)) return fail("SDL_Init");
-    bool single = false;
+    bool single = false, gpu = false;
     unsigned threads = 0;
+    int scale=1;
     std::optional<woe::CameraPose> pose;
     const char* capture = nullptr;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if (arg == "--smoke-test") single = true;
+#ifdef WOE_GPU
+        else if (arg == "--gpu") gpu=true;
+#endif
+        else if (arg == "--scale" && i+1<argc) {
+            const std::string_view value(argv[++i]);
+            if (value.size()!=1 || value[0]<'1' || value[0]>'5') {
+                SDL_Log("Expected --scale 1 through 5"); return 1;
+            }
+            scale=value[0]-'0';
+        }
         else if (arg == "--serial") threads = 1;
         else if (arg == "--pose" && i + 1 < argc) {
             const std::string_view name(argv[++i]);
@@ -79,10 +133,10 @@ int main(int argc, char** argv)
             else { SDL_Log("Unknown level-000 pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|79.5,3.5|25.5,19.5] [--serial] [--smoke-test] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|79.5,3.5|25.5,19.5] [--scale 1..5] [--serial] [--gpu] [--smoke-test] [--capture file.bmp]"); return 1; }
     }
     int result = 1;
-    try { result = run(single, threads, capture, pose); }
+    try { result = run(scale,gpu, single, threads, capture, pose); }
     catch (const std::exception& e) { SDL_Log("%s", e.what()); }
     SDL_Quit();
     return result;

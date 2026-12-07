@@ -69,9 +69,10 @@ int main(int argc, char** argv) {
         {woe::CameraPose{0x198000,0x138000,1024}, 0xf7cefc1dff703805ULL, 0xd6bf92a3805b82f7ULL},
         {woe::CameraPose{0x398000,0x6d8000,512}, 0xafe9f87b26aaa945ULL, 0}
     };
+    woe::LevelRenderer serial_scene(argv[1],1), pooled_scene(argv[1],4);
     for (const auto& reference : references) {
-        const auto frame = woe::render_level_zero(argv[1],1,reference.pose);
-        const auto pooled = woe::render_level_zero(argv[1],4,reference.pose);
+        const auto frame = serial_scene.render(reference.pose);
+        const auto pooled = pooled_scene.render(reference.pose);
         if (frame.pixels != pooled.pixels || frame.ceiling_zero != pooled.ceiling_zero) return 17;
         std::uint64_t records = 14695981039346656037ULL, rgb = records;
         auto feed = [](std::uint64_t& hash, unsigned byte) {
@@ -91,6 +92,20 @@ int main(int argc, char** argv) {
     woe::RscArchive archive(std::filesystem::path(argv[1]) / "WOE.RSC");
     woe::TextureLibrary library(std::filesystem::path(argv[1]) / "WOE.LIB");
     const auto level = woe::Level::load(archive, 0, library.size());
+    const auto camera=woe::CameraProjection::load(archive);
+    const auto pose=woe::initial_camera_pose(level);
+    const auto native=camera.rays(pose);
+    for (int factor=2;factor<=5;++factor) {
+        const woe::Viewport viewport(factor);
+        const auto rays=camera.rays(pose,viewport);
+        if (int(rays.size())!=viewport.width() || rays.front().heading!=native.front().heading ||
+            rays.back().heading!=native.back().heading ||
+            rays[rays.size()/2].heading!=native[native.size()/2].heading) return 19;
+        bool intermediate=false;
+        for (int x=1;x<viewport.width()/2;++x)
+            if (rays[x].heading!=native[x/factor].heading) intermediate=true;
+        if (!intermediate) return 20;
+    }
     const auto palette = woe::NormalPalette::load(archive, std::filesystem::path(argv[1]) / "WOE.EXE");
     const unsigned faces[] = {gridMinX, gridMaxY, gridMaxX, gridMinY};
     for (int kind : {1,2,3}) {

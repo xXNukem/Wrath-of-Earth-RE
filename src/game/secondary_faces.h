@@ -19,7 +19,9 @@ void secondary_crossing(const Level& level, const vortex::RayCellInterval& cell,
                         int& boundary, SecondaryColumn& column);
 
 std::optional<vortex::first_person::VerticalSpan> secondary_span(
-    int scale, int boundary, unsigned atlas_offset);
+    int scale, int boundary, unsigned atlas_offset,int factor=1);
+
+unsigned secondary_texel_offset(const Level&,const SecondaryHit&);
 
 void compose_secondary(const Level& level, const TextureSlots& textures, const NormalPalette& palette,
                        const std::vector<SecondaryColumn>& columns,

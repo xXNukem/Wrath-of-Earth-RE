@@ -10,7 +10,7 @@ function(woe_add_vortex)
     endif()
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG acf4e69ff634ea7b9f10ce2f47d09f91136d737d
+        GIT_TAG 655b3006a63b116e5516ebd4e6cc7b1b5394445c
     )
     FetchContent_MakeAvailable(vortex)
     if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/render/first_person/walls/vertical_spans.h")

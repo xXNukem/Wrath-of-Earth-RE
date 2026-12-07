@@ -37,8 +37,7 @@ vortex::GridRay GridProjection::traversal_ray() const {
     };
     return {{start(x),start(y)},{x.sign*65536./x.depth_step,y.sign*65536./y.depth_step}};
 }
-std::array<GridProjection,scene_width> grid_projections(
-    RscArchive& archive, CameraPose pose, const std::array<ColumnRay,scene_width>& rays) {
+GridSlopes load_grid_slopes(RscArchive& archive) {
     const auto bytes=archive.read("N_SETUP.DRV",0x72db,4096);
     if (bytes.size()!=4096) throw std::runtime_error("Incomplete grid slope table");
     std::array<int,1024> slopes;
@@ -48,8 +47,16 @@ std::array<GridProjection,scene_width> grid_projections(
         if (slope>0x28bea34) throw std::runtime_error("Invalid grid slope");
         slopes[i]=int(slope);
     }
-    const auto forward=rays[128];
-    std::array<GridProjection,scene_width> result;
+    return slopes;
+}
+std::vector<GridProjection> grid_projections(
+    RscArchive& archive, CameraPose pose, const std::vector<ColumnRay>& rays) {
+    return grid_projections(load_grid_slopes(archive),pose,rays);
+}
+std::vector<GridProjection> grid_projections(
+    const GridSlopes& slopes, CameraPose pose, const std::vector<ColumnRay>& rays) {
+    const auto forward=rays[rays.size()/2];
+    std::vector<GridProjection> result(rays.size());
     for (unsigned i=0;i<rays.size();++i) {
         const int heading=rays[i].heading, quadrant=heading/1024, index=heading%1024;
         const int tangent=slopes[index], complement=slopes[std::min(1023,1024-index)];

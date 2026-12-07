@@ -2,6 +2,7 @@
 
 #include "game/viewport.h"
 #include <array>
+#include <vector>
 #include <cstdint>
 
 namespace woe {
@@ -23,7 +24,7 @@ CameraPose initial_camera_pose(const Level& level);
 class CameraProjection {
 public:
     static CameraProjection load(RscArchive& archive);
-    std::array<ColumnRay, scene_width> rays(const CameraPose& pose) const;
+    std::vector<ColumnRay> rays(const CameraPose& pose, Viewport view=Viewport{}) const;
 
 private:
     CameraProjection() = default;

@@ -15,7 +15,7 @@ The historical RE-001 through RE-009 investigations remain indexed in the [resea
 | IM-009 | Complete. Indexed level panorama through the IM-008 ceiling mask, with resting height, heading and original horizontal wrap. |
 | IM-010 | Complete. Secondary upper faces, multi-depth CPU composition and two selectable validation poses. |
 | IM-011 | Closed. Three unshaded DOS viewports match. The exact inset depth tie and the original HUD coverage of SKY-001 are verified. |
-| IM-012 | Integrated level-000 view. Compare matched frames and localize residual differences. |
+| IM-012 | Closed. Persistent CPU and GPU renderers validated at five internal resolutions. |
 | IM-013 | Parallel rendering and performance validation. Check serial parity and Extremis compatibility. |
 
 ## Building the reconstruction
@@ -221,3 +221,25 @@ The DOS capture at N_NORM:0A48h includes planes, sky, secondary faces and primar
 All 768 primary records matched on cell, depth, scale, slot and texel column. All 1,045 secondary records matched in encounter order on cell, side, texel column, depth and saved boundary. A separate exact-corner regression checks DOS depth 69458. The original shading tables remain to be implemented.
 
 Debug and Release each passed all 14 CTest cases, including serial/pool equality. From the repository root, run `python3 research/validation/im011/indices.py` after building Debug to compare native indices with the saved private VGA pages. The [renderer notes](../systems/normal-renderer.md) document SKY-001 and the corner handler.
+
+## IM-012C.1 persistent level renderer
+
+SDL3 creates one `LevelRenderer` for level 000 and calls `render(pose)` on redraw. The context owns the decoded level, textures, palette, panorama, projection tables and CPU worker pool. The one-frame test entry point remains available. The DOS reference test also exercises successive poses on the same serial and pooled contexts.
+
+At the initial pose, mean Release time per frame fell from 1.373 to 0.167 ms with one worker and from 1.359 to 0.110 ms with four. The IM-012B baseline includes setup per call. The persistent measurements exclude one-time initialization and SDL presentation (801 frames per setting after 20 warmups).
+
+## IM-012E.3 native GPU view
+
+Build Release with `-DVORTEX_ENABLE_GPU=ON` and the Vortex checkout containing IM-012E.1/E.2. Run `./build/Release/WrathOfEarthRE --gpu` for GPU rasterization or omit the option for CPU rendering. LevelRenderer shares the pooled ray traversal, hit records and plane cell intervals. Persistent GPU atlases and span buffers feed the horizontal plane/sky pass followed by ordered secondary and primary spans. The Vortex presenter displays the native target directly. Only explicit captures request a readback.
+
+The Release gpu_level_reference test compares all four channels of the 256 × 164 target against serial CPU captures for the initial pose and both IM-010 poses. All 125,952 pixels matched on Metal.
+
+## IM-012E.5A internal resolution
+
+`--scale 1` through `--scale 5` selects 256×164 through 1280×820 on CPU or GPU. The default is 1. Each internal column has its own grid query. Higher scales interpolate the native angular offsets while keeping the two edge headings and the forward heading fixed. Plane scanlines use the original distances at native row positions and reciprocal depth between them. The higher-resolution paths sample planes per pixel and project vertical spans at internal resolution. The 1× path retains the DOS paired plane writes. Release tests compare CPU and Metal RGBA captures at all five scales and all three validation poses.
+
+## IM-012F optimization phase closure
+
+Both paths use CPU raycasting. The default CPU path rasterizes the scene with persistent resources and workers. With `--gpu`, Vortex rasterizes horizontal and vertical spans for floors, ceilings, panorama and walls. Both support 256×164, 512×328, 768×492, 1024×656 and 1280×820.
+
+Debug and Release passed 19/19 Vortex tests and 15/15 WoE tests. CPU and Metal matched in all four RGBA channels at every resolution for the three validation poses. The native resolution retains the unshaded DOS reference. Further benchmarks are deferred until an explorable scenario is available.

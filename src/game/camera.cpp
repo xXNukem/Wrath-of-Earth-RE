@@ -2,6 +2,8 @@
 #include "resources/level.h"
 #include "resources/rsc_archive.h"
 #include <stdexcept>
+#include <cmath>
+#include <algorithm>
 
 namespace woe {
 namespace {
@@ -40,10 +42,16 @@ CameraProjection CameraProjection::load(RscArchive& archive) {
     return projection;
 }
 
-std::array<ColumnRay, scene_width> CameraProjection::rays(const CameraPose& pose) const {
-    std::array<ColumnRay, scene_width> result;
+std::vector<ColumnRay> CameraProjection::rays(const CameraPose& pose, Viewport view) const {
+    std::vector<ColumnRay> result(view.width());
     for (unsigned i = 0; i < result.size(); ++i) {
-        const auto angle = static_cast<std::uint16_t>(unsigned(pose.heading + offsets_[i]) & 4095);
+        // Anchor both FOV edges and the original forward column.
+        const int centre=view.width()/2;
+        const double source=int(i)<=centre ? double(i)/view.scale :
+            128.0+double(int(i)-centre)*127/(centre-1);
+        const int left=int(source), right=std::min(left+1,scene_width-1);
+        const int offset=int(std::lround(offsets_[left]+(source-left)*(offsets_[right]-offsets_[left])));
+        const auto angle = static_cast<std::uint16_t>(unsigned(pose.heading + offset) & 4095);
         const auto index = angle & 1023;
         const auto s = quarter_turn_[index];
         const auto c = quarter_turn_[1023 - index];
