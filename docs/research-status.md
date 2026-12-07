@@ -2,9 +2,17 @@
 
 ## Current milestone
 
+[IM-013 closed](integration/implementation.md#im-013f-movement-and-collision-phase-closure) for digital movement and static terrain collision. Debug and Release each passed 21/21 WoE tests, including graphics references and frame-cadence independence. Dynamic collision and DOS trajectory validation remain pending.
+
+IM-013A confirmed the live timer, digital speed limits, turn integration and translation step budgets. IM-013A.2 verified all 16 longitudinal acceleration and decay coefficients and their selection by the A5 high nibble. IM-013A.3 confirmed the signed error recurrence, octant dispatch and longitudinal-first interleaving for unobstructed oblique motion. See [player motion](systems/player-motion.md).
+
 RE-009 assessed Vortex rendering compatibility and established the [incremental level-000 roadmap](integration/vortex-rendering.md). IM-001 established the native application and build. IM-002 validated the native WOE.RSC reader against all 309 entries and their manifest digests. IM-003 verified the complete first compressed stream, ten map attributes and 256 library slots for each of the twelve levels against the RE-006 Python reference. IM-004 verified the 254 level-000 textures and initial normal palette against the RE-005/007 Python tool and checked active LIB references across all twelve levels. IM-005 reproduces the level-000 loader pose and all 256 normal-view column headings from original tables. IM-006 validated generic ordered grid queries in the local Vortex checkout. IM-007 renders the 256 primary walls of level 000, with identical serial and pooled output. IM-011 corrected the inset count and the fixed-point crossing depths. IM-008 renders the indexed A1/A2 planes at the initial pose using the Vortex CPU pool at revision 5ec4fe7d06e78a05b05fd9a14f340ce9d1ec51da. IM-009 loads the embedded level panorama and samples it through visible ceiling zeros. The resting-height projection includes three rows from the memory preceding the panorama. IM-011 matched the unshaded DOS frames at all three validation poses. See the [implementation roadmap](integration/implementation.md).
 
 RE-008 established the normal-view world pipeline and its camera, panoramic sky and secondary upper faces. See the [normal-view renderer](systems/normal-renderer.md).
+
+IM-013E.1 confirms the [per-axis interior collision predicates](original/woe-rsc.md#basic-movement-collision-re-006) for classes 1, 3/9 and 4/A by static analysis. The separate runtime occupancy veto also applies. DOS trajectory comparison remains pending.
+
+IM-013D integrates the unconditional RE-006 A9 movement rules and map bounds in PlayerMotion. IM-013E.2 implements the five conditional classes for normal static terrain probes. Native regression tests cover wall sliding and axis order. DOS trajectory comparison remains pending.
 
 RE-006 identified the twelve level streams, their host loader and the layout of their 128 × 128 stored map with ten interleaved byte attributes. Plane 9 selects movement collision through its high nibble. Plane 4 selects the basic normal-view traversal response, including a within-cell hit variant. The base normal view projects floor and ceiling symmetrically and scales wall spans by horizontal hit distance.
 

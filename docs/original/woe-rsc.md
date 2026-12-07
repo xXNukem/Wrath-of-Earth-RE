@@ -304,6 +304,40 @@ clears carry immediately, otherwise the fractional test runs. Thus the
 normal terrain probe needs only one stored attribute. Final movement
 also depends on where the footprint falls and the caller's separate veto.
 
+**IM-013E.1 — exact interior tests, confirmed by static analysis.** Let
+`u` be the unsigned 16-bit fractional part of the sampled coordinate
+along the moving axis and `v` the transverse fraction (Y probe uses
+`u=y, v=x`. X probe swaps them). Let `d` be signed CX at dispatch,
+`U=u>>10` and `V=v>>10`. The table gives the complete carry-set
+condition. Every other sample clears carry.
+
+| Class | Carry set (inclusive endpoints unless shown) | Y / X handler in segment 1042 |
+|---|---|---|
+| 1 | `4000h ≤ u < C000h` and either (`d ≥ 0` and `v ≤ C000h`) or (`d < 0` and `v ≥ 4000h`) | CB91 / CC71 |
+| 3, 9 | `U` lies between `V` and `V+d`, in either order | CBAE / CC8E |
+| 4, A | `63−U` lies between `V` and `V+d`, in either order | CBD6 / CCB6 |
+
+The normal wrapper starts at transverse coordinate minus 6400h with
+positive extent `min(51,64−V)`. If that extent is below 51 and the
+first sample passes, it tests the opposite end at plus 6400h with the
+remaining extent negated (C988–C9EC / CA58–CABC). The diagonal handlers
+use signed byte comparisons. Both endpoints fit in a signed byte for
+these extents. Class 1 tests the sign of the 16-bit subtraction
+`u−4000h`, which excludes exactly the upper endpoint C000h.
+
+These are static predicates on the sampled terrain and footprint.
+GS:9945 selects the previously described border bypass. The independent
+runtime veto at C8F0, called at 39EF / 3A2B, scans a 3×3 neighborhood.
+For each non-FFFFh reference it tests the referenced X/Y pair against
+the candidate. Both differences within ±6800h inclusive veto that axis.
+The record population and updates remain outside this finding.
+
+To reproduce, inspect the RE-006 dispatch words and disassemble the
+paired handlers above through their jumps to CLC or STC in the
+reference WOE.EXE (SHA-256
+`bf7993043dc648024656950845a52249875bd91f72def9b8eb3fbc4c4171b3d8`).
+Add 0620h to each segment-1042 offset for its EXE file position.
+
 Run `python3 research/levels/passage_000.py` for the private
 `research/levels/level-000-passage.png`. It classifies the original bytes
 at load time and preserves conditional cells as a third category.

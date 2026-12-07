@@ -18,7 +18,7 @@ add_library(woe_resources STATIC
     src/resources/normal_palette.cpp)
 target_include_directories(woe_resources PUBLIC src)
 
-add_library(woe_camera STATIC src/game/camera.cpp)
+add_library(woe_camera STATIC src/game/camera.cpp src/game/player_motion.cpp)
 target_link_libraries(woe_camera PUBLIC woe_resources)
 
 add_library(woe_scene STATIC src/integration/scene_frame.cpp src/game/primary_walls.cpp src/game/grid_projection.cpp src/game/horizontal_planes.cpp src/game/secondary_faces.cpp)
@@ -31,8 +31,8 @@ if(TARGET Vortex::GPU)
     target_compile_definitions(woe_scene PUBLIC WOE_GPU)
 endif()
 
-add_executable(WrathOfEarthRE src/app/main.cpp)
-target_link_libraries(WrathOfEarthRE PRIVATE woe_scene woe_camera SDL3::SDL3)
+add_executable(WrathOfEarthRE src/app/main.cpp src/app/play_input.cpp)
+target_link_libraries(WrathOfEarthRE PRIVATE woe_scene woe_camera Vortex::InputSDL SDL3::SDL3)
 if(WIN32 AND TARGET SDL3::SDL3-shared)
     add_custom_command(TARGET WrathOfEarthRE POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -56,12 +56,22 @@ if(BUILD_TESTING)
     add_test(NAME graphics_synthetic COMMAND Python3::Interpreter -B
         "${PROJECT_SOURCE_DIR}/tests/graphics_synthetic.py" $<TARGET_FILE:graphics_probe>)
 
+    add_executable(player_motion_test tests/player_motion.cpp)
+    target_link_libraries(player_motion_test PRIVATE woe_camera)
+    add_test(NAME player_motion_time COMMAND player_motion_test time)
+
     add_executable(camera_probe tests/camera_probe.cpp)
     target_link_libraries(camera_probe PRIVATE woe_camera)
     add_test(NAME camera_synthetic COMMAND Python3::Interpreter -B
         "${PROJECT_SOURCE_DIR}/tests/camera_reference.py" $<TARGET_FILE:camera_probe>)
     set(woe_library "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
     if(EXISTS "${rsc_original}" AND EXISTS "${woe_library}")
+        add_executable(play_input_test tests/play_input.cpp src/app/play_input.cpp)
+        target_link_libraries(play_input_test PRIVATE woe_camera Vortex::InputSDL)
+        add_test(NAME play_input COMMAND play_input_test "${PROJECT_SOURCE_DIR}/original")
+        foreach(check IN ITEMS displacement rotation acceleration collision)
+            add_test(NAME player_motion_${check} COMMAND player_motion_test ${check} "${PROJECT_SOURCE_DIR}/original")
+        endforeach()
         add_test(NAME camera_reference COMMAND Python3::Interpreter -B
             "${PROJECT_SOURCE_DIR}/tests/camera_reference.py" $<TARGET_FILE:camera_probe>
             "${rsc_original}" "${woe_library}")

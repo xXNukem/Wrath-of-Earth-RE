@@ -1,0 +1,29 @@
+#pragma once
+#include "game/player_motion.h"
+#include <SDL3/SDL_events.h>
+#include <vortex/input/sdl_input.h>
+
+namespace woe {
+// SDL timestamps and SDL_GetTicksNS share a time base. Process transitions in
+// order so late presentation cannot apply a new key state to earlier steps.
+class PlaySimulation {
+public:
+    PlaySimulation(CameraPose pose,const Level& level,const CameraProjection& camera)
+        : player_(pose),level_(level),camera_(camera) {}
+    void reset(std::uint64_t now);
+    void advance(std::uint64_t now);
+    void key(SDL_Scancode code,bool down);
+    void mouse(float dx);
+    CameraPose pose() const { return player_.pose(); }
+private:
+    PlayerMotion player_;
+    const Level& level_;
+    const CameraProjection& camera_;
+    MotionClock clock_;
+    std::uint64_t last_{};
+    unsigned pendingTicks_{};
+    MotionInput actions_{};
+    bool shiftLeft_{},shiftRight_{};
+    double mouseRemainder_{};
+};
+}

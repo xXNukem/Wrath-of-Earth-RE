@@ -243,3 +243,29 @@ The Release gpu_level_reference test compares all four channels of the 256 × 16
 Both paths use CPU raycasting. The default CPU path rasterizes the scene with persistent resources and workers. With `--gpu`, Vortex rasterizes horizontal and vertical spans for floors, ceilings, panorama and walls. Both support 256×164, 512×328, 768×492, 1024×656 and 1280×820.
 
 Debug and Release passed 19/19 Vortex tests and 15/15 WoE tests. CPU and Metal matched in all four RGBA channels at every resolution for the three validation poses. The native resolution retains the unshaded DOS reference. Further benchmarks are deferred until an explorable scenario is available.
+
+## IM-013B unobstructed player motion
+
+`PlayerMotion::update` consumes one digital action snapshot and the 16-bit elapsed PIT count per simulation update. `MotionClock::ticks` converts elapsed nanoseconds using the nominal PIT clock, retaining sub-tick time. The caller chooses update boundaries independently of rendering: each update applies acceleration and decay once, even when elapsed time rounds to zero. The resulting 16.16 pose can be passed directly to LevelRenderer. Terrain reads require valid level cells. SDL input and collision handling are deferred.
+
+Release checks: `ctest --test-dir build/Release -R '^player_motion_' --output-on-failure`. The four cases cover PIT carry and wrap, signed turning, digital speed limits, destination-cell A5 decay and independent axial/oblique step budgets. The underlying evidence is in [player motion](../systems/player-motion.md).
+
+## IM-013C interactive camera
+
+W/S drive longitudinal input, A/D strafe, Left/Right turn, either Shift enables fast movement and Escape exits. Relative horizontal mouse displacement turns one heading unit per device unit, retaining fractional motion. Both renderers consume the same simulation pose at every internal scale. Vortex SDLInput owns focus transitions and relative capture. The application timestamps gameplay actions from the forwarded SDL events to preserve their order during render stalls.
+
+The interactive scheduler consumes four PIT ticks per update (about 64 updates/s), a reconstruction choice. Input changes are applied after advancing the previous state to the event timestamp. Focus transitions discard pending movement, fractional mouse input and elapsed time. The play_input regression replays the same actions at 7 ms and 111 ms presentation intervals and compares final fixed-point poses. The native GPU equivalence checks remain in gpu_level_reference.
+
+## IM-013D and IM-013E.2 player collision
+
+Each axial request tests the candidate leading edge at transverse offset −0x6400 with a positive extent of up to 51 units. If the first sample passes and the extent is below 51, the opposite end (+0x6400) uses the remaining extent negated. Each axis uses the last accepted pose in octant order. Classes 1, 3, 4, 9 and A use the [IM-013E.1 interior tests](../original/woe-rsc.md#basic-movement-collision-re-006). Unconditional terrain and map bounds retain their IM-013D behavior. The runtime border override and occupancy veto remain pending.
+
+Run `ctest --test-dir build/Release -C Release -R '^player_motion_' --output-on-failure`. The collision case covers both axes and movement signs, class 1 fractional boundaries, both diagonal orientations, split probes, wall sliding, octant order and map edges.
+
+## IM-013F movement and collision phase closure
+
+Debug and Release each passed all 21 WoE CTest cases. The existing camera, graphics, panorama and primary-wall references passed. CPU and Metal captures matched pixel for pixel at three poses and five scales in each build. The interactive loop advances the simulation before selecting a renderer. The same timestamped input replay produced identical final X, Y and heading at 7 ms and 111 ms presentation intervals in both builds.
+
+IM-013 closes for digital movement and normal static terrain collision. Four PIT ticks per simulation update and relative mouse sensitivity are reconstruction choices. Original DOS trajectory equivalence and alternate input paths remain unverified. The runtime border override (GS:9945), alternate class 1 probe, occupancy veto (C8F0) and changes driven by doors or sprites remain outside the implementation.
+
+To repeat, build each configuration and run the complete CTest suite with access to a Metal display, for example `cmake --build build/Debug && ctest --test-dir build/Debug --output-on-failure`, then repeat with `Release`.

@@ -24,6 +24,7 @@ CameraPose initial_camera_pose(const Level& level);
 class CameraProjection {
 public:
     static CameraProjection load(RscArchive& archive);
+    ColumnRay direction(std::uint16_t heading) const;
     std::vector<ColumnRay> rays(const CameraPose& pose, Viewport view=Viewport{}) const;
 
 private:

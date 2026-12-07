@@ -2,7 +2,7 @@ include(FetchContent)
 # Keep dependency test options local to this function.
 function(woe_add_vortex)
     set(BUILD_TESTING OFF)
-    set(VORTEX_ENABLE_SDL3 OFF)
+    set(VORTEX_ENABLE_SDL3 ON)
     # IM-010 currently lives in the authorized local Vortex checkout.
     if(NOT FETCHCONTENT_SOURCE_DIR_VORTEX AND EXISTS
        "${PROJECT_SOURCE_DIR}/../VortexEngine/include/vortex/render/first_person/walls/vertical_spans.h")

@@ -42,6 +42,19 @@ CameraProjection CameraProjection::load(RscArchive& archive) {
     return projection;
 }
 
+ColumnRay CameraProjection::direction(std::uint16_t heading) const {
+    const auto angle=static_cast<std::uint16_t>(heading & 4095);
+    const auto index = angle & 1023;
+    const auto s = quarter_turn_[index];
+    const auto c = quarter_turn_[1023 - index];
+    switch (angle >> 10) {
+    case 0: return {angle, c, s};
+    case 1: return {angle, -s, c};
+    case 2: return {angle, -c, -s};
+    default: return {angle, s, -c};
+    }
+}
+
 std::vector<ColumnRay> CameraProjection::rays(const CameraPose& pose, Viewport view) const {
     std::vector<ColumnRay> result(view.width());
     for (unsigned i = 0; i < result.size(); ++i) {
@@ -51,16 +64,7 @@ std::vector<ColumnRay> CameraProjection::rays(const CameraPose& pose, Viewport v
             128.0+double(int(i)-centre)*127/(centre-1);
         const int left=int(source), right=std::min(left+1,scene_width-1);
         const int offset=int(std::lround(offsets_[left]+(source-left)*(offsets_[right]-offsets_[left])));
-        const auto angle = static_cast<std::uint16_t>(unsigned(pose.heading + offset) & 4095);
-        const auto index = angle & 1023;
-        const auto s = quarter_turn_[index];
-        const auto c = quarter_turn_[1023 - index];
-        switch (angle >> 10) {
-        case 0: result[i] = {angle, c, s}; break;
-        case 1: result[i] = {angle, -s, c}; break;
-        case 2: result[i] = {angle, -c, -s}; break;
-        case 3: result[i] = {angle, s, -c}; break;
-        }
+        result[i]=direction(static_cast<std::uint16_t>(pose.heading+offset));
     }
     return result;
 }

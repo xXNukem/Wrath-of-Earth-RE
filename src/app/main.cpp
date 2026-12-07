@@ -1,4 +1,5 @@
 #include "game/viewport.h"
+#include "app/play_input.h"
 #include "game/primary_walls.h"
 
 #include <SDL3/SDL.h>
@@ -58,7 +59,50 @@ int run(int scale,bool gpu, bool single_frame, unsigned threads, const char* cap
         scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
     }
 #endif
+    using vortex::input::SDLInput;
+    SDLInput input(window.get(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
+                   SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
+                   SDL_SCANCODE_ESCAPE},0);
+    PlaySimulation simulation(pose.value_or(initial_camera_pose(scene.level())),scene.level(),scene.projection());
+    bool active=false;
+    if (!single_frame) SDL_SetRenderVSync(renderer.get(),1);
     while (true) {
+        if (!single_frame) {
+            SDL_Event event;
+            while (SDL_PollEvent(&event)) {
+                input.handleEvent(event,active);
+                if (event.type==SDL_EVENT_QUIT || event.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+                    return 0;
+                if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST || event.type==SDL_EVENT_WINDOW_FOCUS_GAINED) {
+                    if (event.window.windowID==input.windowId()) active=false;
+                    continue;
+                }
+                if (event.type==SDL_EVENT_KEY_DOWN && event.key.windowID==input.windowId() &&
+                    event.key.scancode==SDL_SCANCODE_ESCAPE) return 0;
+                if (!active) continue;
+                if ((event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) &&
+                    event.key.windowID==input.windowId() && !event.key.repeat) {
+                    simulation.advance(event.key.timestamp);
+                    simulation.key(event.key.scancode,event.type==SDL_EVENT_KEY_DOWN);
+                } else if (event.type==SDL_EVENT_MOUSE_MOTION && event.motion.windowID==input.windowId()) {
+                    simulation.advance(event.motion.timestamp);
+                    simulation.mouse(event.motion.xrel);
+                }
+            }
+            const auto captureStatus=input.updateCapture(true);
+            if (captureStatus==SDLInput::CaptureStatus::Failed) return fail("Mouse capture");
+            const auto now=SDL_GetTicksNS();
+            if (captureStatus==SDLInput::CaptureStatus::Ready) {
+                if (!active) simulation.reset(now);
+                active=true;
+                simulation.advance(now);
+            } else {
+                active=false;
+                simulation.reset(now);
+                SDL_Delay(8);
+            }
+            pose=simulation.pose();
+        }
 #ifdef WOE_GPU
         if (gpu) {
             if (!SDL_FlushRenderer(renderer.get())) return fail("GPU synchronization");
@@ -93,12 +137,7 @@ int run(int scale,bool gpu, bool single_frame, unsigned threads, const char* cap
             !SDL_RenderPresent(renderer.get()))
             return fail("Frame presentation");
         if (single_frame) return 0;
-        SDL_Event event;
-        if (!SDL_WaitEvent(&event)) return fail("SDL_WaitEvent");
-        do {
-            if (event.type == SDL_EVENT_QUIT || event.type == SDL_EVENT_WINDOW_CLOSE_REQUESTED)
-                return 0;
-        } while (SDL_PollEvent(&event));
+
     }
 }
 }

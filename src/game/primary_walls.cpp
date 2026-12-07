@@ -179,6 +179,9 @@ LevelRenderer::LevelRenderer(const std::filesystem::path& directory, unsigned th
 
 LevelRenderer::~LevelRenderer() = default;
 
+const Level& LevelRenderer::level() const { return state_->level; }
+const CameraProjection& LevelRenderer::projection() const { return state_->camera; }
+
 WallFrame LevelRenderer::render(std::optional<CameraPose> view) {
     return state_->render(view.value_or(state_->initial_pose));
 }

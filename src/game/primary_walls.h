@@ -40,6 +40,8 @@ class LevelRenderer {
 public:
     LevelRenderer(const std::filesystem::path& directory, unsigned threads, int scale=1);
     ~LevelRenderer();
+    const Level& level() const;
+    const CameraProjection& projection() const;
 #ifdef WOE_GPU
     void initialize_gpu(SDL_GPUDevice* device);
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt);
