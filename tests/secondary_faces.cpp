@@ -31,8 +31,8 @@ int main(int, char** argv) {
             col.hits[1].depth != (far_y-y)*65536-32768 ||
             col.hits[0].boundary != (x==79 ? 32768 : 0) || col.hits[1].boundary != 229376 ||
             col.hits[0].column != 32 || col.hits[0].side != 6) return 1;
-        const auto one = render_level_zero(dir,1,pose);
-        const auto four = render_level_zero(dir,4,pose);
+        const auto one = render_level_zero(dir,1,pose,Shading::unshaded);
+        const auto four = render_level_zero(dir,4,pose,Shading::unshaded);
         if (one.pixels!=four.pixels || one.ceiling_zero!=four.ceiling_zero) return 2;
         const unsigned selector = x==79 ? 913 : 712;
         const auto tex = lib.read(level,selector/4).value();

@@ -1,6 +1,7 @@
 #include "game/horizontal_planes.h"
 #include "game/primary_walls.h"
 #include "resources/level.h"
+#include "resources/shade_tables.h"
 #include "resources/panorama.h"
 #include "resources/rsc_archive.h"
 #include "resources/normal_palette.h"
@@ -23,6 +24,7 @@ struct PlaneBatch {
     unsigned heading;
     PlaneVisitor visitor;
     void* context;
+    const ShadeTables* shades;
     Viewport view;
     std::vector<Scanline> lines;
     const std::array<std::uint32_t, 256>& colors;
@@ -47,11 +49,17 @@ void draw_row(void* context, std::size_t row, vortex::GridRayTraversal& cursor) 
         const bool visited = batch.visited[cell.y * 128 + cell.x].load(std::memory_order_relaxed);
         const int floorSlot=batch.level.attribute(cell.x,cell.y,1);
         const int ceilingSlot=batch.level.attribute(cell.x,cell.y,2);
+        const auto table = visited && batch.shades
+            ? batch.shades->plane_table(batch.level.attribute(cell.x, cell.y, 0), row / view.scale)
+            : std::nullopt;
         if (batch.visitor) {
             batch.visitor(batch.context,{int(row),begin,end,line.x,line.y,line.dx,line.dy,
-                                        visited ? floorSlot : -1,visited ? ceilingSlot : -1});
+                                        visited ? floorSlot : -1,visited ? ceilingSlot : -1,table});
             continue;
         }
+        auto translate = [&](std::uint8_t index) {
+            return table ? batch.shades->translate(*table, index) : index;
+        };
         const auto& floor=batch.textures[floorSlot];
         const auto& ceiling=batch.textures[ceilingSlot];
         for (int x = begin; x < end; x += stride) {
@@ -67,9 +75,9 @@ void draw_row(void* context, std::size_t row, vortex::GridRayTraversal& cursor) 
                 const int top = (view.horizon() - 1 - int(row)) * view.width() + col;
                 batch.frame.ceiling_zero[top] = visited && upper == 0;
                 const auto visible = batch.frame.ceiling_zero[top]
-                    ? batch.sky.sample(batch.heading, col/view.scale, (view.horizon() - 1 - row)/view.scale) : upper;
+                    ? batch.sky.sample(batch.heading, col/view.scale, (view.horizon() - 1 - row)/view.scale) : translate(upper);
                 batch.frame.pixels[top] = batch.colors[visible];
-                batch.frame.pixels[(view.horizon() + row) * view.width() + col] = batch.colors[lower];
+                batch.frame.pixels[(view.horizon() + row) * view.width() + col] = batch.colors[translate(lower)];
             }
         }
     }
@@ -102,9 +110,9 @@ void render_horizontal_planes(RscArchive& archive, const Level& level, const Nor
 void render_horizontal_planes(const PlaneTables& tables, const Level& level,
                               const TextureSlots& textures, const Panorama& sky, CameraPose pose, ColumnRay forward,
                               const VisitedCells& visited, vortex::first_person::RenderWorkers& workers,
-                              WallFrame& frame, PlaneVisitor visitor, void* context) {
+                              WallFrame& frame, PlaneVisitor visitor, void* context, const ShadeTables* shades) {
     const Viewport view(int(frame.hits.size())/scene_width);
-    PlaneBatch batch{level, textures, visited, frame, sky, pose.heading, visitor, context, view, std::vector<Scanline>(view.horizon()), tables.colors};
+    PlaneBatch batch{level, textures, visited, frame, sky, pose.heading, visitor, context, shades, view, std::vector<Scanline>(view.horizon()), tables.colors};
     std::vector<vortex::GridRay> rays(view.horizon());
     for (int r = 0; r < view.horizon(); ++r) {
         const int depth=(r+1)%view.scale==0 ? tables.distances[(r+1)/view.scale-1] :

@@ -218,7 +218,23 @@ The DOS capture at N_NORM:0A48h includes planes, sky, secondary faces and primar
 | (79.5, 3.5) | 41,984 / 41,984 | 22,329 |
 | (25.5, 19.5) | 41,984 / 41,984 | 18,822 |
 
-All 768 primary records matched on cell, depth, scale, slot and texel column. All 1,045 secondary records matched in encounter order on cell, side, texel column, depth and saved boundary. A separate exact-corner regression checks DOS depth 69458. The original shading tables remain to be implemented.
+All 768 primary records matched on cell, depth, scale, slot and texel column. All 1,045 secondary records matched in encounter order on cell, side, texel column, depth and saved boundary. A separate exact-corner regression checks DOS depth 69458. IM-014D.2 subsequently matched the original shaded captures.
+
+### IM-014D.2 CPU shading
+
+LevelRenderer owns one ShadeTables instance. The CPU path selects a table per primary column, secondary face or sampled plane cell and translates the texture index before palette conversion. Raster scales above 1 use the integer logical wall scale and horizon-relative logical row. Transparent ceiling texels fetch the panorama directly. The renderer uses level A0 as the static working value. For A0 above 31 it displays the source index; runtime selector updates remain unresolved.
+
+At scale 1, all 41,984 RGB pixels matched the shaded pre-sprite IM-011 capture independently at each of the three poses above. The same three comparisons matched their identity captures with `--unshaded`. Reproduce with `--smoke-test --pose <pose> --capture frame.bmp` in CPU mode and compare the RGB viewport with the corresponding private IM-011 DOS PNG. The Release `primary_reference` test checks the captured RGB fingerprints for both modes.
+
+### IM-014E Metal shading
+
+GpuScene uploads persistent Vortex material atlases during initialization. Each has an identity variant and variants for static shade tables 0–15. Prepared horizontal spans use the CPU plane selector; vertical spans select a wall variant by the recorded A0 and logical scale. Raw ceiling zero reveals the shared panorama. In shaded mode, primary spans omit source-zero runs and preserve the underlying secondary composition. Unresolved A0 values retain the source index.
+
+Release `gpu_level_reference` compares RGBA readbacks from Metal and CPU in default and `--unshaded` modes. All 30 comparisons matched exactly across the three IM-011 poses and scales 1–5.
+
+### IM-014F static shading closure
+
+Debug and Release builds succeeded. CTest passed 22 of 22 selected tests in each configuration using `-E '^gpu_level_reference$'`. The closure reuses the 30 CPU/Metal comparisons from IM-014E and the three native-resolution CPU/DOS pose comparisons in both modes from IM-014D.2. Static shading for A0 values 0–31 is complete. Dynamic selection for A0 above 31 remains open.
 
 Debug and Release each passed all 14 CTest cases, including serial/pool equality. From the repository root, run `python3 research/validation/im011/indices.py` after building Debug to compare native indices with the saved private VGA pages. The [renderer notes](../systems/normal-renderer.md) document SKY-001 and the corner handler.
 

@@ -21,6 +21,7 @@ int primary_wall_slot(const Level& level, int kind, unsigned appearance, unsigne
 struct WallHit {
     int x, y, kind, slot, column, depth, scale;
     unsigned face;
+    std::uint8_t shade_attribute;
 };
 
 struct WallFrame {
@@ -36,6 +37,8 @@ struct WallContact {
 
 std::optional<WallContact> primary_contact(int kind, const vortex::GridRay& ray,
                                           const vortex::RayCellInterval& cell);
+enum class Shading { original_static, unshaded };
+
 class LevelRenderer {
 public:
     LevelRenderer(const std::filesystem::path& directory, unsigned threads, int scale=1);
@@ -44,9 +47,10 @@ public:
     const CameraProjection& projection() const;
 #ifdef WOE_GPU
     void initialize_gpu(SDL_GPUDevice* device);
-    void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt);
+    void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
+                    Shading shading = Shading::original_static);
 #endif
-    WallFrame render(std::optional<CameraPose> view = std::nullopt);
+    WallFrame render(std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static);
 
 private:
     struct State;
@@ -54,5 +58,5 @@ private:
 };
 
 WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
-                            std::optional<CameraPose> view = std::nullopt);
+                            std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static);
 }

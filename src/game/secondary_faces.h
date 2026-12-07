@@ -7,6 +7,7 @@
 namespace woe {
 struct SecondaryHit {
     int cell, side, column, depth, boundary;
+    std::uint8_t shade_attribute;
 };
 
 // A straight ray crosses at most 127 X and 127 Y boundaries inside this map.
@@ -25,5 +26,5 @@ unsigned secondary_texel_offset(const Level&,const SecondaryHit&);
 
 void compose_secondary(const Level& level, const TextureSlots& textures, const NormalPalette& palette,
                        const std::vector<SecondaryColumn>& columns,
-                       vortex::first_person::RenderWorkers& workers, WallFrame& frame);
+                       vortex::first_person::RenderWorkers& workers, WallFrame& frame, const ShadeTables* shades = nullptr);
 }

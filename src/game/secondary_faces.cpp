@@ -1,5 +1,6 @@
 #include "game/secondary_faces.h"
 #include "resources/level.h"
+#include "resources/shade_tables.h"
 #include "resources/normal_palette.h"
 #include <vortex/core/graphics/color.h>
 #include <vortex/render/first_person/render_workers.h>
@@ -27,7 +28,8 @@ void secondary_crossing(const Level& level, const RayCellInterval& cell, std::ui
     int u = fraction >> 10;
     // Quadrant 2's corner handler complements AX but stores the original DI.
     if ((side == 0 || side == 2) && !(x_step < 0 && y_step < 0)) u = 63-u;
-    column.hits.at(column.count++) = {cell.y*128+cell.x,side,u,depth,boundary};
+    column.hits.at(column.count++) = {cell.y*128+cell.x,side,u,depth,boundary,
+                                     level.attribute(previous_x,previous_y,0)};
 }
 
 std::optional<first_person::VerticalSpan> secondary_span(int scale, int boundary,
@@ -59,7 +61,7 @@ unsigned secondary_texel_offset(const Level& level,const SecondaryHit& h) {
 
 void compose_secondary(const Level& level, const TextureSlots& textures, const NormalPalette& palette,
                        const std::vector<SecondaryColumn>& columns,
-                       first_person::RenderWorkers& workers, WallFrame& frame) {
+                       first_person::RenderWorkers& workers, WallFrame& frame, const ShadeTables* shades) {
     std::size_t count = 0;
     for (const auto& col : columns) count += col.count;
     const Viewport view(int(columns.size())/scene_width);
@@ -82,8 +84,10 @@ void compose_secondary(const Level& level, const TextureSlots& textures, const N
             const auto& texture=textures.at(offset/4096);
             if (!texture) throw std::runtime_error("Missing secondary texture");
             const int base=offset%4096;
+            const auto table = shades ? shades->wall_table(h.shade_attribute, scale / view.scale) : std::nullopt;
             for (int v=0;v<16;++v) {
-                const auto rgb = palette.rgb8(texture->indices[base+v]);
+                const auto index = texture->indices[base+v];
+                const auto rgb = palette.rgb8(table ? shades->translate(*table, index) : index);
                 samples.push_back(packOpaqueRgb(rgb[0],rgb[1],rgb[2]));
             }
             spans.push_back(*span);

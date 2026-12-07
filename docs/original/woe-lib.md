@@ -120,6 +120,17 @@ to the generated column routine (host 653E), which translates nonzero
 samples. Thus one RGB palette suffices for base texels; reproducing the
 lit scene also requires the index tables and the current DAC state.
 
+**IM-014B.1 — confirmed table source.** Startup in N_SETUP.DRV
+(0000:F1DD–F1E9) calls 0000:F906 to copy 2000h bytes from DS:8623h
+to GS:3000h byte by byte. The 32 rows of 256 output indices are embedded
+at driver offsets 8623h–A622h (WOE.RSC offset 108D96Fh). To reproduce,
+compare that slice with offsets 3000h–4FFFh in each private IM-011 dump
+initial.gs, north79.gs and north25.gs. All 8192 bytes match. GS starts
+at linear 100000h in these captures. IM-011 replaced only the first 16
+rows with identity mappings. For example, input 20h maps to 20h, 21h
+and 2Fh in rows 0, 1 and 15. The second bank has distinct remaps and its
+use remains unresolved.
+
 **Reproduction.** Run `python3 research/levels/lib_samples.py 000 --normal-palette`.
 The private `level-000-lib-samples-normal.png` beside the script shows all
 254 referenced blocks at base indices. It expands each 6-bit channel to

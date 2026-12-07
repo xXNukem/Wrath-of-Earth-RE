@@ -10,6 +10,20 @@ RE-009 assessed Vortex rendering compatibility and established the [incremental 
 
 RE-008 established the normal-view world pipeline and its camera, panoramic sky and secondary upper faces. See the [normal-view renderer](systems/normal-renderer.md).
 
+IM-014C confirmed the [shared floor and ceiling shade selector](systems/normal-renderer.md#horizontal-plane-row-coordinates-at-the-initial-pose) and the direct panorama write for transparent ceiling texels.
+
+IM-014D.1 added the standalone native resource reader in `src/resources/shade_tables.cpp`.
+It loads all 32 translations and the first 32 selector rows from N_SETUP.DRV
+through RscArchive. Wall scales saturate at 127; plane callers supply
+horizon-relative rows 0..81. A0 values above 31 return an empty optional.
+Release tests `shade_tables_limits` and `shade_tables_reference` cover
+malformed data, API bounds, and the complete translation and static selection
+results against fingerprints from IM-011 initial.gs. IM-014D.2 integrated static CPU shading and matched all three shaded IM-011 poses. See the [CPU validation](integration/implementation.md#im-014d2-cpu-shading).
+
+IM-014E integrated static GPU shading with persistent Vortex materials. [Metal validation](integration/implementation.md#im-014e-metal-shading) matched CPU output in both modes for all 15 pose/scale pairs.
+
+IM-014 is closed for static lighting on CPU and GPU (A0 0–31). Debug and Release passed the [closure tests](integration/implementation.md#im-014f-static-shading-closure). Dynamic selection for A0 above 31 remains pending.
+
 IM-013E.1 confirms the [per-axis interior collision predicates](original/woe-rsc.md#basic-movement-collision-re-006) for classes 1, 3/9 and 4/A by static analysis. The separate runtime occupancy veto also applies. DOS trajectory comparison remains pending.
 
 IM-013D integrates the unconditional RE-006 A9 movement rules and map bounds in PlayerMotion. IM-013E.2 implements the five conditional classes for normal static terrain probes. Native regression tests cover wall sliding and axis order. DOS trajectory comparison remains pending.
@@ -17,6 +31,10 @@ IM-013D integrates the unconditional RE-006 A9 movement rules and map bounds in 
 RE-006 identified the twelve level streams, their host loader and the layout of their 128 × 128 stored map with ten interleaved byte attributes. Plane 9 selects movement collision through its high nibble. Plane 4 selects the basic normal-view traversal response, including a within-cell hit variant. The base normal view projects floor and ceiling symmetrically and scales wall spans by horizontal hit distance.
 
 RE-007 traced the initial normal-view DAC palette to H4.PCX and the executable ramp for entries 1–15, and identified index translation on walls, floors and ceilings. See [LIB-005](original/woe-lib.md#lib-005--normal-view-vga-palette-and-index-translation-re-007).
+
+IM-014B.1 verified both embedded index-table banks against three IM-011 memory dumps and identified their startup copy in N_SETUP.DRV. LIB-005 records the comparison. The second bank's role remains open.
+
+IM-014B.2 identified the [primary and secondary wall shade lookup](systems/normal-renderer.md#secondary-upper-face-sampling-im-010). The runtime trigger for changes to selector rows 32–43 remains open.
 
 No playable reconstruction has been implemented.
 
@@ -72,7 +90,7 @@ Driver internals, controls and configuration research are deferred.
 
 ## Current limitations
 
-- **SKY-001 resolved in IM-011.** The upper helmet frame covers all three matching framebuffer rows during presentation. The [renderer notes](systems/normal-renderer.md) preserve the verified HUD placement. Original shading remains pending.
+- **SKY-001 resolved in IM-011.** The upper helmet frame covers all three matching framebuffer rows during presentation. The [renderer notes](systems/normal-renderer.md) preserve the verified HUD placement.
 
 - Exact DOS game revision has not been established.
 - Startup and the setup wrapper have been disassembled. The semantics of the NORM inner routines remain open.

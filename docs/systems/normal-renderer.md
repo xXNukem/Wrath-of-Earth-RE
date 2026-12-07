@@ -180,7 +180,41 @@ follow the patched adds at 52DCh and the return adjustment at 5328h, then
 compare the sampled LIB offset with LIB-004. The initial-pose outer left
 sample has A1=7, A2=0 and offset 3190 in both slots.
 
+**Plane shading (IM-014C, confirmed).** For logical viewport row y,
+use r=y−82 on the floor and r=81−y on the ceiling (0..81).
+At 46F2h–4702h the driver patches both lookup displacements with 2×r;
+0200h in the on-disk instructions is replaced. With A7=1, A1 selects
+the floor texture and A2 the ceiling texture. At 4862h–4878h and
+496Ah–4980h, a is the sampled cell's working A0 byte at
+GS:23FD22h+256×cellY+cellX. Both surfaces use the little-endian word
+base=GS.word[256×a+2×r], selecting table (base−3000h)/256.
+The floor writes GS.byte[base+texel] even for zero. The ceiling tests
+the source texel first: zero copies the panorama index directly at
+48D8h–48E7h, while other values use the same table as the paired floor.
+The IM-011 sky comparison above corroborates the direct panorama path.
+
 ### Secondary upper-face sampling (IM-010)
+
+**Wall shade selection (IM-014B.2, confirmed).** Both wall paths use the
+live selector word `base = LE16(GS[256*a + 2*min(k,127)])`. The table
+index is `(base-3000h)/256` ([LIB-005](../original/woe-lib.md#lib-005--normal-view-vga-palette-and-index-translation-re-007)).
+N_NORM:04C9 onward copies A0 from GS:24FD22h into the working grid at
+23FD22h (row stride 256). Use the working byte: the driver can write it
+at 0754h. Primary boundary hits read the approach-side neighbour
+(57A0h, 57F4h); inset paths can read the hit cell (5671h).
+58A6h–58EBh uses unsigned integer k=5B0000h/max(depth,54B6h) and
+stores the resulting base at hit+0Eh. Secondary faces save the preceding
+cell's byte at record+2 (59CEh, 5A66h, 5AFAh, including the diagonal
+neighbour). 093Ah–0969h reuses primary k at equal depth, otherwise divides
+5B0000h by secondary depth. Only k=2..82 reaches 09DDh–09EAh.
+
+To reproduce, read N_NORM:0B30h+k for the doubled, saturated scale
+offset, then inspect the first 3000h bytes of the three IM-011 GS dumps as
+48 rows of 128 little-endian words. All yield indices 0..15. Row 0
+selects 0; rows 1..15 are scale-dependent; rows 16..31 select a−16.
+Rows 32..47 initially select a−32, but rows 32..43 differ in the two
+later dumps. For example, row 33 then selects 13. The live lookup is
+confirmed; the update trigger for those rows remains unresolved.
 
 **Confirmed by static analysis.** The normal driver clears the saved depth
 at 0831h for each ray. At a crossing, A6 bit 0 selects the append path when

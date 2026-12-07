@@ -18,7 +18,7 @@ int fail(const char* operation)
     return 1;
 }
 
-int run(int scale,bool gpu, bool single_frame, unsigned threads, const char* capture, std::optional<woe::CameraPose> pose)
+int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned threads, const char* capture, std::optional<woe::CameraPose> pose)
 {
     using namespace woe;
     const Viewport view(scale);
@@ -106,7 +106,7 @@ int run(int scale,bool gpu, bool single_frame, unsigned threads, const char* cap
 #ifdef WOE_GPU
         if (gpu) {
             if (!SDL_FlushRenderer(renderer.get())) return fail("GPU synchronization");
-            scene.render_gpu(target,pose);
+            scene.render_gpu(target,pose,shading);
             if (capture) {
                 if (!SDL_SetRenderTarget(renderer.get(),texture.get())) return fail("GPU capture target");
                 std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> raw(
@@ -120,7 +120,7 @@ int run(int scale,bool gpu, bool single_frame, unsigned threads, const char* cap
         } else
 #endif
         {
-            auto pixels = scene.render(pose).pixels;
+            auto pixels = scene.render(pose, shading).pixels;
             if (capture) {
                 std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
                     SDL_CreateSurfaceFrom(view.width(), view.height(), SDL_PIXELFORMAT_RGBA8888,
@@ -146,6 +146,7 @@ int main(int argc, char** argv)
 {
     if (!SDL_Init(SDL_INIT_VIDEO)) return fail("SDL_Init");
     bool single = false, gpu = false;
+    auto shading = woe::Shading::original_static;
     unsigned threads = 0;
     int scale=1;
     std::optional<woe::CameraPose> pose;
@@ -163,6 +164,7 @@ int main(int argc, char** argv)
             }
             scale=value[0]-'0';
         }
+        else if (arg == "--unshaded") shading = woe::Shading::unshaded;
         else if (arg == "--serial") threads = 1;
         else if (arg == "--pose" && i + 1 < argc) {
             const std::string_view name(argv[++i]);
@@ -172,10 +174,10 @@ int main(int argc, char** argv)
             else { SDL_Log("Unknown level-000 pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|79.5,3.5|25.5,19.5] [--scale 1..5] [--serial] [--gpu] [--smoke-test] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|79.5,3.5|25.5,19.5] [--scale 1..5] [--serial] [--unshaded] [--gpu] [--smoke-test] [--capture file.bmp]"); return 1; }
     }
     int result = 1;
-    try { result = run(scale,gpu, single, threads, capture, pose); }
+    try { result = run(scale,gpu, shading, single, threads, capture, pose); }
     catch (const std::exception& e) { SDL_Log("%s", e.what()); }
     SDL_Quit();
     return result;

@@ -47,8 +47,8 @@ int main(int argc, char** argv) {
         }
     }
     if (argc == 1) return 0;
-    const auto serial = woe::render_level_zero(argv[1],1);
-    const auto parallel = woe::render_level_zero(argv[1],4);
+    const auto serial = woe::render_level_zero(argv[1],1,std::nullopt,woe::Shading::unshaded);
+    const auto parallel = woe::render_level_zero(argv[1],4,std::nullopt,woe::Shading::unshaded);
     if (serial.pixels != parallel.pixels || serial.ceiling_zero != parallel.ceiling_zero) return 7;
     for (int i = 0; i < 256; ++i) {
         const auto& h = serial.hits[i];
@@ -58,26 +58,33 @@ int main(int argc, char** argv) {
                       << ' ' << h.slot << ' ' << h.column << ' ' << h.depth << ' ' << h.scale << '\n';
     }
     // FNV-1a fingerprints of DOS GS:E012 records and the pre-sprite VGA page.
-    // The RGB references use the captured DAC with identity shading tables.
+    // RGB references use the captured DAC with identity and original shading tables.
     struct SceneReference {
         std::optional<woe::CameraPose> pose;
-        std::uint64_t records, rgb;
+        std::uint64_t records, rgb, shaded_rgb;
     };
     const SceneReference references[] = {
-        {std::nullopt, 0x927d4320e472d1aaULL, 0x8ec5f8b056d082f9ULL},
-        {woe::CameraPose{0x4f8000,0x038000,1024}, 0x88da0e483802ad18ULL, 0x3ee9505b87b20c27ULL},
-        {woe::CameraPose{0x198000,0x138000,1024}, 0xf7cefc1dff703805ULL, 0xd6bf92a3805b82f7ULL},
-        {woe::CameraPose{0x398000,0x6d8000,512}, 0xafe9f87b26aaa945ULL, 0}
+        {std::nullopt, 0x927d4320e472d1aaULL, 0x8ec5f8b056d082f9ULL, 0x247579ae3437aaa4ULL},
+        {woe::CameraPose{0x4f8000,0x038000,1024}, 0x88da0e483802ad18ULL, 0x3ee9505b87b20c27ULL, 0xc5de78ed8b76b1c8ULL},
+        {woe::CameraPose{0x198000,0x138000,1024}, 0xf7cefc1dff703805ULL, 0xd6bf92a3805b82f7ULL, 0xf4b12ede89f51958ULL},
+        {woe::CameraPose{0x398000,0x6d8000,512}, 0xafe9f87b26aaa945ULL, 0, 0}
     };
     woe::LevelRenderer serial_scene(argv[1],1), pooled_scene(argv[1],4);
     for (const auto& reference : references) {
-        const auto frame = serial_scene.render(reference.pose);
-        const auto pooled = pooled_scene.render(reference.pose);
+        const auto frame = serial_scene.render(reference.pose,woe::Shading::unshaded);
+        const auto pooled = pooled_scene.render(reference.pose,woe::Shading::unshaded);
         if (frame.pixels != pooled.pixels || frame.ceiling_zero != pooled.ceiling_zero) return 17;
         std::uint64_t records = 14695981039346656037ULL, rgb = records;
         auto feed = [](std::uint64_t& hash, unsigned byte) {
             hash = (hash ^ (byte & 255)) * 1099511628211ULL;
         };
+        if (reference.shaded_rgb) {
+            const auto shaded = pooled_scene.render(reference.pose);
+            std::uint64_t shaded_hash = 14695981039346656037ULL;
+            for (auto pixel : shaded.pixels)
+                for (int shift : {24,16,8}) feed(shaded_hash, pixel >> shift);
+            if (shaded_hash != reference.shaded_rgb) return 21;
+        }
         for (const auto& hit : frame.hits)
             for (int field : {hit.x + 256*hit.y,hit.depth,hit.scale,hit.slot,hit.column})
                 for (int shift : {0,8,16,24}) feed(records,unsigned(field) >> shift);

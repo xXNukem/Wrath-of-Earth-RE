@@ -18,9 +18,11 @@ def pixels(path, scale):
 
 with tempfile.TemporaryDirectory() as directory:
     from itertools import product
-    for scale, pose in product(range(1,6), ('initial', '79.5,3.5', '25.5,19.5')):
+    for scale, pose, unshaded in product(range(1,6), ('initial', '79.5,3.5', '25.5,19.5'), (False, True)):
         path = Path(directory) / 'frame.bmp'
         args = [sys.argv[1], '--pose', pose, '--scale', str(scale), '--smoke-test', '--capture', str(path)]
+        if unshaded:
+            args.append('--unshaded')
         subprocess.run(args + ['--serial'], check=True,
                        env={**os.environ, 'SDL_VIDEO_DRIVER':'dummy', 'SDL_RENDER_DRIVER':'software'})
         cpu = pixels(path, scale)
@@ -36,5 +38,5 @@ with tempfile.TemporaryDirectory() as directory:
         gpu = pixels(path, scale)
         if gpu != cpu:
             bad = [i//4 for i in range(0,len(cpu),4) if cpu[i:i+4] != gpu[i:i+4]]
-            raise AssertionError(f'{pose} {scale}x: {len(bad)} differing pixels; first at {bad[0]%(256*scale)},{bad[0]//(256*scale)}')
-        print(f'{pose} {scale}x: {len(cpu)//4} RGBA pixels identical')
+            raise AssertionError(f'{pose} {scale}x unshaded={unshaded}: {len(bad)} differing pixels; first at {bad[0]%(256*scale)},{bad[0]//(256*scale)}')
+        print(f'{pose} {scale}x unshaded={unshaded}: {len(cpu)//4} RGBA pixels identical')

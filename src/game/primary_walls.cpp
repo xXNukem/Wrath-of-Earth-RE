@@ -6,6 +6,7 @@
 #include "game/secondary_faces.h"
 #include "integration/scene_frame.h"
 #include "resources/level.h"
+#include "resources/shade_tables.h"
 #include "resources/panorama.h"
 #include "resources/normal_palette.h"
 #include "resources/rsc_archive.h"
@@ -89,8 +90,14 @@ void trace(void* context, std::size_t column, GridRayTraversal& cursor) {
         }
         int u = fraction>>10;
         if (contact->face == gridMinX || contact->face == gridMaxY) u = 63-u;
+        int shade_x = cell.x, shade_y = cell.y;
+        if (kind != 2) {
+            shade_x += (contact->face == gridMaxX) - (contact->face == gridMinX);
+            shade_y += (contact->face == gridMaxY) - (contact->face == gridMinY);
+        }
+        const auto a0 = batch.level.attribute(shade_x, shade_y, 0);
         batch.hits[column] = {cell.x, cell.y, kind, slot, u, depth,
-                              batch.view.scale * 0x5b0000 / std::max(depth, 0x54b6), contact->face};
+                              batch.view.scale * 0x5b0000 / std::max(depth, 0x54b6), contact->face, a0};
         return;
     }
 }
@@ -141,6 +148,7 @@ std::optional<WallContact> primary_contact(int kind, const GridRay& ray, const R
 struct LevelRenderer::State {
     Level level;
     NormalPalette palette;
+    ShadeTables shade_tables;
     CameraPose initial_pose;
     CameraProjection camera;
     GridSlopes slopes;
@@ -161,14 +169,14 @@ struct LevelRenderer::State {
     State(RscArchive& archive, TextureLibrary& library, const std::filesystem::path& directory, unsigned threads, Viewport viewport)
         : level(Level::load(archive, 0, library.size())),
           palette(NormalPalette::load(archive, directory / "WOE.EXE")),
-          initial_pose(initial_camera_pose(level)), camera(CameraProjection::load(archive)),
+          shade_tables(archive), initial_pose(initial_camera_pose(level)), camera(CameraProjection::load(archive)),
           slopes(load_grid_slopes(archive)), planes(load_plane_tables(archive,palette)),
           textures(256), sky(Panorama::load(level,archive)), workers(threads), view(viewport) {
         for (unsigned slot = 0; slot < textures.size(); ++slot)
             textures[slot] = library.read(level,slot);
     }
 
-    WallFrame render(CameraPose pose);
+    WallFrame render(CameraPose pose, Shading shading);
 };
 
 LevelRenderer::LevelRenderer(const std::filesystem::path& directory, unsigned threads,int scale) {
@@ -182,13 +190,13 @@ LevelRenderer::~LevelRenderer() = default;
 const Level& LevelRenderer::level() const { return state_->level; }
 const CameraProjection& LevelRenderer::projection() const { return state_->camera; }
 
-WallFrame LevelRenderer::render(std::optional<CameraPose> view) {
-    return state_->render(view.value_or(state_->initial_pose));
+WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading) {
+    return state_->render(view.value_or(state_->initial_pose), shading);
 }
 
 WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
-                            std::optional<CameraPose> view) {
-    return LevelRenderer(directory,threads).render(view);
+                            std::optional<CameraPose> view, Shading shading) {
+    return LevelRenderer(directory,threads).render(view, shading);
 }
 
 ColumnRay LevelRenderer::State::trace_pose(CameraPose pose,WallFrame& frame) {
@@ -207,42 +215,47 @@ ColumnRay LevelRenderer::State::trace_pose(CameraPose pose,WallFrame& frame) {
 #ifdef WOE_GPU
 void LevelRenderer::initialize_gpu(SDL_GPUDevice* device) {
     auto& s=*state_;
-    s.gpu=std::make_unique<GpuScene>(device,s.textures,s.planes,s.sky,s.view);
+    s.gpu=std::make_unique<GpuScene>(device,s.textures,s.planes,s.sky,s.view,s.shade_tables);
 }
 
-void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view) {
+void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading) {
     auto& s=*state_;
     if (!s.gpu) throw std::logic_error("GPU scene is uninitialized");
     auto pose=view.value_or(s.initial_pose);
     auto forward=s.trace_pose(pose,s.geometry);
     s.gpu->begin(pose);
     render_horizontal_planes(s.planes,s.level,s.textures,s.sky,pose,forward,s.visited,
-                             s.workers,s.geometry,GpuScene::plane_interval,s.gpu.get());
-    s.gpu->draw(target,s.level,s.geometry.hits,s.secondary);
+                             s.workers,s.geometry,GpuScene::plane_interval,s.gpu.get(),
+                             shading == Shading::original_static ? &s.shade_tables : nullptr);
+    s.gpu->draw(target,s.level,s.geometry.hits,s.secondary,shading);
 }
 #endif
 
-WallFrame LevelRenderer::State::render(CameraPose pose) {
+WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading) {
+    const auto* shades = shading == Shading::original_static ? &shade_tables : nullptr;
     WallFrame frame{std::vector<std::uint32_t>(view.width()*view.height(),packOpaqueRgb(0,0,0)), std::vector<WallHit>(view.width()),
                     std::vector<std::uint8_t>(view.width()*view.horizon())};
     const auto forward=trace_pose(pose,frame);
-    render_horizontal_planes(planes, level, textures, sky, pose, forward, visited, workers, frame);
-    compose_secondary(level,textures,palette,secondary,workers,frame);
+    render_horizontal_planes(planes, level, textures, sky, pose, forward, visited, workers, frame, nullptr, nullptr, shades);
+    compose_secondary(level,textures,palette,secondary,workers,frame,shades);
     for (int i = 0; i < view.width(); ++i) {
         const auto& hit = frame.hits[i];
         if (!hit.kind) continue;
         const auto& texture = textures.at(hit.slot);
         if (!texture) throw std::runtime_error("Wall refers to absent LIB slot");
         // Host 6480h builds dispatch entry zero with one row per half.
+        const auto table = shades ? shades->wall_table(hit.shade_attribute, hit.scale / view.scale) : std::nullopt;
         const int size = hit.scale + view.scale;
         for (int r = 0; r < std::min(size, view.horizon()); ++r) {
             const int sample = wall_row_offset(size, r, view.scale);
-            auto pixel = [&](int row) {
-                const auto rgb = palette.rgb8(texture->wall(hit.column, row));
-                return packOpaqueRgb(rgb[0], rgb[1], rgb[2]);
+            auto write_sample = [&](int source_row, int screen_row) {
+                const auto index = texture->wall(hit.column, source_row);
+                if (shades && index == 0) return;
+                const auto visible = table ? shades->translate(*table, index) : index;
+                frame.pixels[screen_row * view.width() + i] = planes.colors[visible];
             };
-            frame.pixels[(view.horizon()-1-r)*view.width()+i] = pixel(31-sample);
-            frame.pixels[(view.horizon()+r)*view.width()+i] = pixel(32+sample);
+            write_sample(31-sample, view.horizon()-1-r);
+            write_sample(32+sample, view.horizon()+r);
         }
     }
     return frame;

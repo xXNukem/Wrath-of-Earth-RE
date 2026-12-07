@@ -5,12 +5,14 @@
 namespace woe {
 class GpuScene {
 public:
-    GpuScene(SDL_GPUDevice*,const TextureSlots&,const PlaneTables&,const Panorama&,Viewport);
+    GpuScene(SDL_GPUDevice*,const TextureSlots&,const PlaneTables&,const Panorama&,Viewport,const ShadeTables&);
     void begin(CameraPose);
     static void plane_interval(void*,const PlaneInterval&);
-    void draw(SDL_GPUTexture*,const Level&,const std::vector<WallHit>&,const std::vector<SecondaryColumn>&);
+    void draw(SDL_GPUTexture*,const Level&,const std::vector<WallHit>&,const std::vector<SecondaryColumn>&, Shading);
 private:
     SDL_GPUDevice* device_;
+    const TextureSlots& textures_;
+    const ShadeTables& shades_;
     vortex::gpu::Materials planeAtlas_,wallAtlas_;
     vortex::gpu::Planes planes_;
     vortex::gpu::Walls walls_;

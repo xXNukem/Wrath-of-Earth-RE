@@ -11,6 +11,7 @@ find_package(SDL3 CONFIG REQUIRED)
 
 add_library(woe_resources STATIC
     src/resources/rsc_archive.cpp
+    src/resources/shade_tables.cpp
     src/resources/panorama.cpp
     src/resources/level_stream.cpp
     src/resources/level.cpp
@@ -46,6 +47,12 @@ if(BUILD_TESTING)
     add_test(NAME rsc_archive COMMAND rsc_archive_test)
 
     set(rsc_original "${PROJECT_SOURCE_DIR}/original/WOE.RSC")
+    add_executable(shade_tables_test tests/shade_tables.cpp)
+    target_link_libraries(shade_tables_test PRIVATE woe_resources)
+    add_test(NAME shade_tables_limits COMMAND shade_tables_test)
+    if(EXISTS "${rsc_original}")
+        add_test(NAME shade_tables_reference COMMAND shade_tables_test "${rsc_original}")
+    endif()
     add_executable(level_test tests/level.cpp)
     target_link_libraries(level_test PRIVATE woe_resources)
     add_test(NAME level_synthetic COMMAND level_test)
