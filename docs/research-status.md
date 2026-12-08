@@ -2,7 +2,9 @@
 
 ## Current milestone
 
-IM-017 is closed for level-000 panels and doors. IM-018 covers additional interactions and IM-028 covers door sounds. [Validation results and remaining graphical limitation](integration/implementation.md#im-017f--level-000-closure)
+IM-018 is closed for level-000 scenario interaction. The 000→001 exit provides the baseline for IM-021. [Final validation](integration/implementation.md#im-018d--level-000-closure) · [Pending interpreter dependencies](integration/implementation.md#pending-interpreter-dependencies)
+
+IM-017 closed level-000 panels and doors. IM-028 covers door sounds. [Panel validation and remaining graphical limitation](integration/implementation.md#im-017f--level-000-closure)
 
 The [architecture review](integration/implementation.md#arch-001-to-arch-003--current-module-ownership) records module ownership and cross-consumer validation. WoE performance remains scheduled for IM-034.
 
@@ -67,7 +69,7 @@ No playable reconstruction has been implemented.
 | LIB initial padding | Confirmed | LIB-002 |
 | World geometry | Dimensions, row stride and byte-plane layout confirmed | [RSC-006](original/woe-rsc.md#rsc-006--level-resources-and-spatial-data) |
 | World rendering | Base pipeline and upper-face extension confirmed | [RE-008](systems/normal-renderer.md) |
-| Game scripting | Unresolved | Not investigated |
+| Game scripting | Level 000 use entry, wall predicates and panel actions confirmed | [DOS evidence](systems/scenario-interaction.md) and [IM-018D closure](integration/implementation.md#im-018d--level-000-closure) |
 | Gameplay systems | Unresolved | Not investigated |
 | Vortex integration | Design assessed | [RE-009](integration/vortex-rendering.md) |
 

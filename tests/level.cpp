@@ -62,11 +62,11 @@ void decoder_test() {
     rejects<std::runtime_error>([&] { woe::decode_level_stream(wide.bytes, 10); });
 }
 
-woe::Level load_fixture(const Bytes& decoded, std::uint64_t library_size) {
+woe::Level load_fixture(const Bytes& decoded, std::uint64_t library_size, const Bytes& tail = {0xcc}) {
     Codes codes;
     for (auto byte : decoded) codes.put(byte);
     codes.put(256);
-    codes.bytes.push_back(0xcc); // opaque trailing data
+    codes.bytes.insert(codes.bytes.end(), tail.begin(), tail.end());
     Bytes directory(27);
     directory[0] = 1;
     for (unsigned i = 0; i < 4; ++i) directory[2 + i] = codes.bytes.size() >> (8 * i);
@@ -82,6 +82,47 @@ woe::Level load_fixture(const Bytes& decoded, std::uint64_t library_size) {
     rejects<std::out_of_range>([&] { woe::Level::load(archive, 12, library_size); });
     return woe::Level::load(archive, 0, library_size);
 }
+
+void script_rollback(Bytes decoded) {
+    // Two linked field panels at (12,7) and (13,7).
+    constexpr unsigned directory = 0x29c00;
+    std::fill_n(decoded.begin()+directory,24,0);
+    decoded[directory+4] = 2;
+    for (unsigned offset : {6,12,18}) decoded[directory+offset] = 18;
+    const Bytes panels{12,7,0,0x88,0x64,0,1,0xff,0, 13,7,0,0x88,0x64,0,0xff,0,0};
+    std::copy(panels.begin(),panels.end(),decoded.begin()+directory+24);
+
+    Bytes script(0x18);
+    script[6] = 0x18;
+    // IF variable 3 == 0, write it, A3, lock/A9 and texture. Signal use and exit,
+    // then reject the event. A leaked variable would bypass this branch on retry.
+    script.insert(script.end(), {0,0xff,0xff,0,0, 1,0x0e,0,3,0,0,
+                                 7,0,3,0,1, 3,0,12,0,7,0,19, 6,0,0,0,0,
+                                 8,0,1,0,42, 5,9,0,77, 0xff});
+    script[0x1b] = static_cast<std::uint8_t>(script.size());
+    script.push_back(4);
+
+    Bytes tail;
+    for (unsigned stream = 2; stream <= 6; ++stream) {
+        Codes payload;
+        if (stream == 6) for (auto byte : script) payload.put(byte);
+        payload.put(256);
+        tail.push_back(0xff);
+        tail.insert(tail.end(), payload.bytes.begin(), payload.bytes.end());
+    }
+    auto level = load_fixture(decoded, 8192, tail);
+    const auto appearance = level.attribute(12,7,3);
+    const auto before = level.panels();
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        rejects<std::runtime_error>([&] { level.update_interaction(4,true,{}); });
+        check(!level.requested_level() && level.attribute(12,7,3) == appearance);
+        for (std::size_t i = 0; i < before.size(); ++i) {
+            check(level.panels()[i].raw == before[i].raw);
+            check(level.attribute(12+i,7,9) == level.LevelData::attribute(12+i,7,9));
+        }
+    }
+}
+
 }
 
 int main() try {
@@ -104,6 +145,7 @@ int main() try {
     decoded[second + 34 + 15] = 4;
     std::fill_n(decoded.begin() + 0x29800, 4, 0);
     decoded[0x29801] = 0x10;
+    script_rollback(decoded);
     auto level = load_fixture(decoded, 8192);
     check(level.decoded() == decoded && level.resource().back() == 0xcc);
     check(!level.occupied(0, 0));

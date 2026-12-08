@@ -21,6 +21,7 @@ public:
     unsigned secondary_material(unsigned appearance, unsigned side_word) const;
     std::vector<Sprite> sprites() const;
     const LevelInstances& instances() const { return instances_; }
+    std::vector<std::uint8_t> script_stream() const;
     CameraPose start_pose() const;
     std::vector<std::uint8_t> panorama_stream() const;
     const auto& decoded() const { return decoded_; }

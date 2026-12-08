@@ -61,7 +61,7 @@ All twelve levels can be decoded from the original game files. Rendering has bee
 
 Work on the sprite system is underway. The original sprite format has been decoded, and the next step is to render sprites within the game world.
 
-Doors, interactive objects, enemies, weapons, the original HUD and audio are still to be implemented.
+In level 000, Space opens doors and operates scripted wall controls, including remote locks and linked force fields. Enemies, weapons, the original HUD and audio are still to be implemented.
 
 There are no public builds available yet.
 

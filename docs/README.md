@@ -27,6 +27,7 @@ decisions must be distinguished from original behaviour.
 | [Driver loader](original/driver-loader.md) | Host overlay selection, memory and invocation |
 | [Driver payloads](original/driver-payloads.md) | DRV inventory, setup dispatch, shared state and CFG |
 | [Player motion](systems/player-motion.md) | Digital speed, heading, translation budgets and timer units |
+| [Scenario interaction](systems/scenario-interaction.md) | Level 000 switches, field controls and restricted access |
 | [Normal-view renderer](systems/normal-renderer.md) | Camera, grid traversal, sky and secondary faces |
 | [Driver debugger](original/driver-debugger.md) | DOSBox-X validation at the far-call boundary |
 | [WOE.LIB](original/woe-lib.md) | Level-selected texture blocks, pixel layout and sample sheet |

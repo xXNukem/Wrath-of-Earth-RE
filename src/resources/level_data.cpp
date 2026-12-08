@@ -79,6 +79,10 @@ std::vector<Sprite> LevelData::sprites() const {
     return decode_sprites(bank, table);
 }
 
+std::vector<std::uint8_t> LevelData::script_stream() const {
+    return read_following_stream(resource_, first_end_, 5, 0x10000);
+}
+
 std::vector<std::uint8_t> LevelData::panorama_stream() const {
     return read_panorama_stream(resource_, first_end_);
 }

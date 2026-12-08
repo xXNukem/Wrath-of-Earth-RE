@@ -3,10 +3,10 @@
 #include <utility>
 
 namespace woe {
-LevelAssets LevelAssets::load(const std::filesystem::path& directory) {
+LevelAssets LevelAssets::load(const std::filesystem::path& directory, unsigned number) {
     RscArchive archive(directory / "WOE.RSC");
     TextureLibrary library(directory / "WOE.LIB");
-    auto level = Level::load(archive, 0, library.size());
+    auto level = Level::load(archive, number, library.size());
     auto palette = NormalPalette::load(archive, directory / "WOE.EXE");
     auto planes = load_plane_tables(archive, palette);
     auto sky = Panorama::load(level.panorama_stream(), archive);

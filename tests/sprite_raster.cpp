@@ -155,6 +155,24 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     };
     door_test::cycle(assets, scene, door_test::vertical, 50, compare_phase);
     door_test::cycle(assets, scene, door_test::lateral, 78, compare_phase);
+    // Keep the resident textures through A3 changes and linked field-panel slot writes.
+    const woe::CameraPose fieldControl{0x548000,0x248000,0x800};
+    const woe::CameraPose fieldPanel{0x4a8000,0x268000,0xc00};
+    const auto activeField = scene.render(fieldPanel).pixels;
+    scene.render_gpu(target, fieldControl);
+    const auto selected = scene.use_targets();
+    check(selected.wall && selected.wall->x == 83 && selected.wall->y == 36 && selected.wall->face == 3,
+          "Metal center wall target");
+    assets.level.update_interaction(4, true, selected);
+    check(assets.level.attribute(83,36,3) == 0x54, "Metal field switch");
+    compare(fieldControl, woe::Shading::original_static, nullptr);
+    check(scene.render(fieldPanel).pixels != activeField, "Linked field texture stayed visible");
+    compare(fieldPanel, woe::Shading::original_static, nullptr);
+    for (int i = 0; i < 64; ++i) assets.level.update_interaction(4,false,{});
+    check(assets.level.update_interaction(4,true,selected), "Repeated field use was not handled");
+    check(assets.level.attribute(83,36,3) == 0x3a, "Reactivated wall appearance");
+    compare(fieldControl, woe::Shading::original_static, nullptr);
+    compare(fieldPanel, woe::Shading::original_static, nullptr);
     if (scale == 1) {
         auto sparse = assets;
         const int slot = scene.render(pose).hits.at(view.width() / 2).slot;

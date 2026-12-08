@@ -108,12 +108,12 @@ void skip_level_separator(const std::vector<std::uint8_t>& input, std::size_t& p
         throw std::runtime_error("Missing level stream separator");
 }
 
-std::vector<std::uint8_t> read_panorama_stream(const std::vector<std::uint8_t>& input,
-                                               std::size_t position) {
-    for (int stream = 1; ; ++stream) {
+std::vector<std::uint8_t> read_following_stream(const std::vector<std::uint8_t>& input,
+                                                std::size_t position, unsigned following, std::size_t limit) {
+    if (following == 0) throw std::invalid_argument("Expected a stream after the first");
+    for (unsigned stream = 1; ; ++stream) {
         skip_level_separator(input, position);
-        if (stream == 3)
-            return decode_level_stream(input, 128 + 2 * 512 * 82 + 769, position);
+        if (stream == following) return decode_level_stream(input, limit, position);
         // Locate the end code without allocating or expanding the intervening streams.
         CodeReader bits(input, position);
         unsigned width = 9;
@@ -126,4 +126,9 @@ std::vector<std::uint8_t> read_panorama_stream(const std::vector<std::uint8_t>& 
         position = bits.end();
     }
 }
+
+std::vector<std::uint8_t> read_panorama_stream(const std::vector<std::uint8_t>& input, std::size_t first_end) {
+    return read_following_stream(input, first_end, 3, 128 + 2 * 512 * 82 + 769);
+}
+
 }

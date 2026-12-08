@@ -75,7 +75,7 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
             entities_.push_back(i);
     }
     std::size_t count = 0;
-    const auto &records = assets.level.instances().panels;
+    const auto &records = assets.level.panels();
     for (std::size_t index = 0; index < records.size(); ++index) {
         const auto &record = records[index];
         const unsigned x = record.raw[0], y = record.raw[1];

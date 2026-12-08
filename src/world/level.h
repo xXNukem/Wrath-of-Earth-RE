@@ -1,18 +1,27 @@
 #pragma once
 #include "resources/level_data.h"
 #include "world/doors.h"
+#include "world/level_script.h"
 #include <utility>
 namespace woe {
-// A decoded immutable level plus the runtime spatial index used by movement.
+// Stored resources remain immutable. Scripts, doors and movement share live world state.
 class Level : public LevelData {
 public:
     static Level load(RscArchive&,unsigned number,std::uint64_t librarySize);
     LevelDoors doors;
+    const auto& panels() const { return number_ == 0 ? doors.panels() : instances().panels; }
     std::uint8_t attribute(unsigned x, unsigned y, unsigned plane) const;
+    std::optional<unsigned> requested_level() const { return requestedLevel_; }
+    // A selected closed door or script action 05h consumes the use.
+    bool update_interaction(unsigned ticks, bool use, const UseTargets& targets);
     bool occupied(std::int64_t x,std::int64_t y) const;
 private:
     Level(LevelData data, unsigned number) : LevelData(std::move(data)),
-        doors(number == 0 ? LevelDoors(instances().panels) : LevelDoors{}) {}
+        doors(number == 0 ? LevelDoors(instances().panels) : LevelDoors{}), number_(number) {}
+    unsigned number_;
+    std::optional<unsigned> requestedLevel_;
+    std::optional<LevelScript> script_;
+    unsigned scriptTicks_{}, useWait_{};
     std::vector<int> occupants_;
 };
 }

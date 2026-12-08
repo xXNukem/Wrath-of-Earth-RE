@@ -15,8 +15,38 @@ Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize)
 }
 
 std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
-    const auto stored = LevelData::attribute(x, y, plane);
+    const auto stored = script_ && (plane == 3 || plane == 9)
+        ? script_->attribute(x, y, plane) : LevelData::attribute(x, y, plane);
     return plane == 9 ? doors.passage(x, y, stored) : stored;
+}
+
+bool Level::update_interaction(unsigned ticks, bool use, const UseTargets& targets) {
+    if (number_ != 0 || requestedLevel_) return false;
+    const auto publish = [&](ScriptEffects effects) {
+        if (effects.nextLevel) requestedLevel_ = number_ + 1;
+        return effects.handledUse;
+    };
+    if (!script_) {
+        LevelScript script(*this);
+        publish(script.run(ScriptEvent::initialize, {}, doors.panels_));
+        script_.emplace(std::move(script));
+    }
+    if (requestedLevel_) return false;
+    useWait_ -= std::min(ticks, useWait_);
+    scriptTicks_ += ticks;
+    if (scriptTicks_ >= 0x40) {
+        publish(script_->run(ScriptEvent::periodic, {}, doors.panels_));
+        scriptTicks_ = 0;
+    }
+    if (!use || requestedLevel_) return false;
+    if (targets.door && doors.state(*targets.door) == 0u) {
+        doors.use(*targets.door); // A closed locked leaf consumes the same key as an opening leaf.
+        return true;
+    }
+    if (useWait_) return false;
+    const auto effects = script_->run(ScriptEvent::use, targets.wall, doors.panels_);
+    useWait_ = 0x100;
+    return publish(effects);
 }
 
 bool Level::occupied(std::int64_t x, std::int64_t y) const {

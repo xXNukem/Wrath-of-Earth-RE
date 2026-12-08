@@ -2,6 +2,7 @@
 
 #include "geometry/camera.h"
 #include "render/frame.h"
+#include "world/level_script.h"
 #include <filesystem>
 #include <optional>
 #include <memory>
@@ -20,6 +21,7 @@ public:
     LevelRenderer(const LevelAssets& assets, unsigned threads, int scale=1);
     LevelRenderer(const LevelAssets&&, unsigned, int = 1) = delete;
     ~LevelRenderer();
+    UseTargets use_targets() const;
     std::optional<std::size_t> door_target() const;
 #ifdef WOE_GPU
     void initialize_gpu(SDL_GPUDevice* device);

@@ -12,7 +12,7 @@
 namespace woe {
 // Shared level and rendering resources. Simulation updates runtime door state between frames.
 struct LevelAssets {
-    static LevelAssets load(const std::filesystem::path& directory);
+    static LevelAssets load(const std::filesystem::path& directory, unsigned number = 0);
     Level level;
     NormalPalette palette;
     ShadeTables shade_tables;

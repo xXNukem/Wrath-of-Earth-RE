@@ -24,7 +24,7 @@ add_library(woe_resources STATIC
 target_include_directories(woe_resources PUBLIC src)
 target_link_libraries(woe_resources PRIVATE Vortex::Core)
 
-add_library(woe_world STATIC src/world/level.cpp src/world/doors.cpp)
+add_library(woe_world STATIC src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
 target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 
 add_library(woe_camera STATIC src/geometry/camera.cpp)
@@ -140,6 +140,9 @@ if(BUILD_TESTING)
     target_link_libraries(doors_test PRIVATE woe_player woe_scene Vortex::InputSDL)
     add_test(NAME doors_synthetic COMMAND doors_test)
     if(EXISTS "${rsc_original}" AND EXISTS "${woe_library}" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+        add_executable(wall_interaction_test tests/wall_interaction.cpp src/app/play_input.cpp)
+        target_link_libraries(wall_interaction_test PRIVATE woe_player woe_scene Vortex::InputSDL)
+        add_test(NAME wall_interaction_dos COMMAND wall_interaction_test "${PROJECT_SOURCE_DIR}/original")
         add_test(NAME doors_dos_50_51 COMMAND doors_test "${PROJECT_SOURCE_DIR}/original")
         add_test(NAME doors_dos_collision COMMAND doors_test "${PROJECT_SOURCE_DIR}/original" collision)
     endif()

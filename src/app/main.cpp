@@ -1,6 +1,7 @@
 #include <vortex/platform/sdl_presentation.h>
 #include "geometry/viewport.h"
 #include "app/play_input.h"
+#include "app/test_poses.h"
 #include "render/level_renderer.h"
 #include "render/level_assets.h"
 
@@ -20,7 +21,18 @@ int fail(const char* operation)
     return 1;
 }
 
-int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned threads, const char* capture, std::optional<woe::CameraPose> pose)
+// Renderer and simulation borrow from the same resident level until the next level request.
+struct PlayLevel {
+    woe::LevelAssets assets;
+    woe::LevelRenderer scene;
+    woe::PlaySimulation simulation;
+
+    PlayLevel(unsigned number, std::optional<woe::CameraPose> start, unsigned threads, int scale)
+        : assets(woe::LevelAssets::load("original", number)), scene(assets, threads, scale),
+          simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera) {}
+};
+
+int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned threads, const char* capture, std::vector<woe::CameraPose> poses)
 {
     using namespace woe;
     const Viewport view(scale);
@@ -47,8 +59,6 @@ int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned th
         gpu ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGBA8888,
         gpu ? SDL_TEXTUREACCESS_TARGET : SDL_TEXTUREACCESS_STATIC, SDL_SCALEMODE_NEAREST,std::nullopt);
     if (!texture) return fail("SDL_CreateTexture");
-    auto assets = LevelAssets::load("original");
-    LevelRenderer scene(assets, threads,scale);
 
 #ifdef WOE_GPU
     SDL_GPUTexture* target=nullptr;
@@ -56,28 +66,44 @@ int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned th
         target=static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(texture.get()),
                                             SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
         if (!target) return fail("GPU color target");
-        scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
     }
 #endif
     using vortex::input::SDLInput;
     SDLInput input(window.get(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
                    SDL_SCANCODE_ESCAPE,SDL_SCANCODE_SPACE},0);
-    PlaySimulation simulation(pose.value_or(initial_camera_pose(assets.level)),assets.level,assets.camera);
+    const auto enterLevel = [&](unsigned number, std::optional<CameraPose> start) {
+        auto level = std::make_unique<PlayLevel>(number, start, threads, scale);
+#ifdef WOE_GPU
+        if (gpu) level->scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
+#endif
+        return level;
+    };
+    std::size_t waypoint = 0;
+    auto level = enterLevel(0, poses.empty() ? std::optional<CameraPose>{} : poses.front());
     bool active=false;
     if (!single_frame) SDL_SetRenderVSync(renderer.get(),1);
     while (true) {
         if (!single_frame) {
-            simulation.set_door_target(scene.door_target());
-            const auto result = update_play_input(input, simulation, active);
+            auto& simulation = level->simulation;
+            simulation.set_use_targets(level->scene.use_targets());
+            const auto result = update_play_input(input, simulation, active, poses.size() > 1);
             if (result == InputResult::quit) return 0;
             if (result == InputResult::capture_failed) return fail("Mouse capture");
-            pose=simulation.pose();
+            if (const auto next = level->assets.level.requested_level()) {
+                poses.clear();
+                level = enterLevel(*next, {});
+                active = false;
+            } else if (result == InputResult::next_pose) {
+                waypoint = (waypoint + 1) % poses.size();
+                simulation.relocate(poses[waypoint], SDL_GetTicksNS());
+            }
         }
+        const auto pose = level->simulation.pose();
 #ifdef WOE_GPU
         if (gpu) {
             if (!SDL_FlushRenderer(renderer.get())) return fail("GPU synchronization");
-            scene.render_gpu(target,pose,shading);
+            level->scene.render_gpu(target,pose,shading);
             if (capture) {
                 if (!SDL_SetRenderTarget(renderer.get(),texture.get())) return fail("GPU capture target");
                 std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> raw(
@@ -91,7 +117,7 @@ int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned th
         } else
 #endif
         {
-            auto pixels = scene.render(pose, shading).pixels;
+            auto pixels = level->scene.render(pose, shading).pixels;
             if (capture) {
                 std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
                     SDL_CreateSurfaceFrom(view.width(), view.height(), SDL_PIXELFORMAT_RGBA8888,
@@ -120,7 +146,7 @@ int main(int argc, char** argv)
     auto shading = woe::Shading::original_static;
     unsigned threads = 0;
     int scale=1;
-    std::optional<woe::CameraPose> pose;
+    std::vector<woe::CameraPose> poses;
     const char* capture = nullptr;
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
@@ -139,18 +165,14 @@ int main(int argc, char** argv)
         else if (arg == "--serial") threads = 1;
         else if (arg == "--pose" && i + 1 < argc) {
             const std::string_view name(argv[++i]);
-            if (name == "initial") pose.reset();
-            else if (name == "door-vertical") pose = woe::CameraPose{0x128000,0x378000,0x400};
-            else if (name == "door-lateral") pose = woe::CameraPose{0x128000,0x418000,0xc00};
-            else if (name == "79.5,3.5") pose = woe::CameraPose{0x4f8000,0x038000,1024};
-            else if (name == "25.5,19.5") pose = woe::CameraPose{0x198000,0x138000,1024};
-            else { SDL_Log("Unknown level-000 pose"); return 1; }
+            poses = woe::test_poses(name);
+            if (poses.empty() && name != "initial") { SDL_Log("Unknown level-000 pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|79.5,3.5|25.5,19.5|door-vertical|door-lateral] [--scale 1..5] [--serial] [--unshaded] [--gpu] [--smoke-test] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--unshaded] [--gpu] [--smoke-test] [--capture file.bmp]"); return 1; }
     }
     int result = 1;
-    try { result = run(scale,gpu, shading, single, threads, capture, pose); }
+    try { result = run(scale,gpu, shading, single, threads, capture, poses); }
     catch (const std::exception& e) { SDL_Log("%s", e.what()); }
     SDL_Quit();
     return result;

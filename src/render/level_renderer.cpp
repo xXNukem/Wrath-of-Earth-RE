@@ -26,6 +26,7 @@ struct LevelRenderer::State {
     Viewport view;
     VisitedCells visited;
     WallTraceScratch wallScratch;
+    std::optional<WallTarget> wallTarget;
     SpriteScratch sprite_scratch;
     first_person::GridPlaneScratch planeScratch;
     first_person::SpanBatch spans;
@@ -36,7 +37,21 @@ struct LevelRenderer::State {
     std::unique_ptr<GpuScene> gpu;
 #endif
     ColumnRay trace_pose(CameraPose pose, WallFrame& frame) {
-        return trace_walls(assets.level, assets.camera, assets.slopes, pose, view, workers, visited, secondary, frame, wallScratch);
+        const auto forward = trace_walls(assets.level, assets.camera, assets.slopes, pose, view, workers, visited, secondary, frame, wallScratch);
+        const auto& hit = frame.hits[view.width()/2];
+        wallTarget.reset();
+        if (hit.kind && static_cast<unsigned>(hit.depth) <= 0x10000) {
+            unsigned side;
+            switch (hit.face) {
+            case gridMinX: side = 0; break;
+            case gridMaxY: side = 1; break;
+            case gridMinY: side = 2; break;
+            case gridMaxX: side = 3; break;
+            default: throw std::logic_error("Invalid use face");
+            }
+            wallTarget = WallTarget{hit.x, hit.y, side};
+        }
+        return forward;
     }
 
     State(const LevelAssets& data, unsigned threads, Viewport viewport)
@@ -57,6 +72,8 @@ LevelRenderer::LevelRenderer(const LevelAssets& assets, unsigned threads, int sc
     : state_(std::make_unique<State>(assets, threads, Viewport(scale))) {}
 
 std::optional<std::size_t> LevelRenderer::door_target() const { return state_->panels.useTarget; }
+
+UseTargets LevelRenderer::use_targets() const { return {door_target(), state_->wallTarget}; }
 
 LevelRenderer::~LevelRenderer() = default;
 

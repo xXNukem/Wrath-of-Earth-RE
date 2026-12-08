@@ -475,6 +475,55 @@ WoE passed 32/32 tests each in Debug and Release. The local Vortex checkout at `
 
 Both 17-frame cycles match DOS at 1×. CPU and Metal agree at 1–5× in both shading modes. At (18.5, 57.5) the background differs. Every door phase matches over the captured open-door background. Selector 6 uses the initial stipple phase. IM-028 owns sounds and IM-018 owns additional interactions, including cards and switches. [Phase references](../systems/normal-renderer.md#im-017d--phase-references)
 
+### IM-018B — Level 000 wall interaction
+
+WoE reads stream six. Its LE16 directory selects initialization (+12h), Space (+06h) and periodic updates (+00h). Closed doors consume Space at 1042:27BAh. Wall use repeats after 100h ticks (27C7h). Periodic rules run every 40h ticks (16FFh, 18D6h, 1B0Eh). Vortex (`c2f5e35`, clean) supplies the center hit on CPU and GPU. WoE owns selection, script state and effects.
+
+| Hex codes | Interpreter behavior |
+|---|---|
+| Actions 00,01,03,04,06,07,08,0A | Conditional, 256-way dispatch, A3 write, return, linked lock/field collision, variable write, texture and stippled-panel phase. |
+| Expressions 00,01,02,0B,0C,0E,10 | Byte, equality, short-circuit AND, targeted face, A3, variable and word. |
+| Actions 05,09,1A,20–26,2C,37 | IM-018B consumed operands only. IM-018C added use acknowledgement (05) and level advance (09). |
+| Actions 02,0B–19,1B–1F,27–2B,2D–36,38 and expressions 03–0A,0D,0F,11–1D | Unsupported instructions roll back the event. Access by identifier (+02h entry) remains unbound. |
+
+`wall_interaction_dos` replays the [three DOS observations](../systems/scenario-interaction.md). `sprite_raster_metal` compares the switched wall and remote field with CPU output at scales 1–5.
+
+### IM-018C — Manual interaction checks
+
+From the repository root, run one command per session (the Release build below is `build/im017-public-release`).
+
+```sh
+./build/im017-public-release/WrathOfEarthRE --pose switch
+./build/im017-public-release/WrathOfEarthRE --pose field
+./build/im017-public-release/WrathOfEarthRE --pose controls
+```
+
+Tap Space at each control. Allow one second between uses. F6 cycles through the viewpoints in the same game. Append `--gpu` for Metal on macOS.
+
+- **Switch** changes the wall and unlocks door 188. Press F6 and use the door. Return to the switch to relock it.
+- **Field** disables nine linked panels. F6 shows the affected passage. Repeat the circuit to restore the field.
+- **Controls** visits three separate switches and then door 180. Activate each switch, advance with F6 and use the door after the next periodic update. Skipping a switch keeps the door locked.
+
+Action 09h enters the next scene using its stored arrival pose. Script execution remains scoped to 000. The same pinned Vortex renderer supports both scenes. [DOS handlers and pending dependencies](../systems/scenario-interaction.md#im-018c--efectos-del-guion)
+
+### IM-018D — Level 000 closure
+
+The manual switch checks passed. The native replay matches IM-018A/C for door priority, wall face and reach, remote lock 188 and field panels 28–36. Wall appearance, panel texture and collision persist across updates. Door 180 unlocks on the periodic check after all three controls latch. A rejected synthetic event restores variables, A3, A9 and linked panel records on both attempts. Its pending effects never reach the host. [DOS evidence](../systems/scenario-interaction.md) · [Interaction replay](../../tests/wall_interaction.cpp) · [Rollback fixture](../../tests/level.cpp)
+
+WoE decodes stream six, resolves Space, owns script state and loads 001 at its stored pose. Both renderers use the same target selection. Vortex supplies projection and composition under VORTEX-ARCH-001. Both builds use the clean local `../VortexEngine` checkout at the pinned `c2f5e35`. Debug and Release each passed all 33 WoE tests, including CPU/Metal field comparisons at scales 1–5.
+
+#### Pending interpreter dependencies
+
+| Instruction or entry (hex) | Remaining work and roadmap milestone |
+|---|---|
+| 05 | The acknowledgement works. Drawing and counting down the original use indicator belongs to IM-019 (HUD and helmet). |
+| 09 | The implemented 000→001 exit and arrival pose are the baseline for IM-021 (level transitions), including the outstanding transition palette. |
+| +02 entry | Using identifier 8 at (117,72) depends on IM-022 (inventory and item pickup). Ordinary Space leaves the access locked. |
+| 1A, 26 | Queue and draw in-game messages through IM-019. |
+| 20–25 | Wait/animate, restore H4.PCX, load Hn.PCX, redraw, select animation and draw a VGA line. In-game HUD/helmet uses belong to IM-019 and menu/configuration uses to IM-030, according to the original caller. |
+| 2C, 37 | IM-028 owns the positional sound cue (2C). 37 selects an SPC. Its playback role determines the dependency on IM-028 (sound effects) or IM-029 (music). [SPC evidence](../original/woe-rsc.md#rsc-008--spc-and-other-proprietary-resources) |
+| Actions 02, 0B–19, 1B–1F, 27–2B, 2D–36, 38 and expressions 03–0A, 0D, 0F, 11–1D | These reject the event. Assign individual codes when their function is established. Player states and special movement belong to IM-020. Classify palette effects by their original use, including infrared (IM-027), transitions (IM-021), HUD (IM-019) or menus (IM-030). |
+
 ### IM-016G.2B physical sprite sampling
 
 At 2×–5×, sprite preparation projects the camera-relative center and half-size with fractional precision. The horizontal origin retains the split between DOS columns 128 and 129, and the vertical half-extent retains the extra logical row. Vortex coverageEdge clips the projected edges and sourceTexel selects source columns and rows at physical pixel centers. CPU and Metal consume the same indexed spans. Wall comparisons and sprite ordering use the existing integer depth, shading uses the logical scale selector, and alternate transparency retains logical checkerboard coordinates. At 1× the paired DOS column and row samplers remain active.
