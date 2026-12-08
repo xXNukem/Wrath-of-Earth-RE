@@ -1,5 +1,5 @@
 #pragma once
-#include "game/player_motion.h"
+#include "player/player_motion.h"
 #include <SDL3/SDL_events.h>
 #include <vortex/input/sdl_input.h>
 
@@ -26,4 +26,7 @@ private:
     bool shiftLeft_{},shiftRight_{};
     double mouseRemainder_{};
 };
+
+enum class InputResult { ready, quit, capture_failed };
+InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation, bool& active);
 }

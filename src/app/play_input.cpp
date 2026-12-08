@@ -1,4 +1,5 @@
 #include "app/play_input.h"
+#include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <cmath>
 
@@ -47,5 +48,43 @@ void PlaySimulation::key(SDL_Scancode code,bool down) {
 void PlaySimulation::mouse(float dx) {
     // Relative device units, independent of logical presentation and viewport.
     mouseRemainder_=std::fmod(mouseRemainder_-dx,4096.0);
+}
+
+InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation, bool& active) {
+    using vortex::input::SDLInput;
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        input.handleEvent(event,active);
+        if (event.type==SDL_EVENT_QUIT || event.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)
+            return InputResult::quit;
+        if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST || event.type==SDL_EVENT_WINDOW_FOCUS_GAINED) {
+            if (event.window.windowID==input.windowId()) active=false;
+            continue;
+        }
+        if (event.type==SDL_EVENT_KEY_DOWN && event.key.windowID==input.windowId() &&
+            event.key.scancode==SDL_SCANCODE_ESCAPE) return InputResult::quit;
+        if (!active) continue;
+        if ((event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) &&
+            event.key.windowID==input.windowId() && !event.key.repeat) {
+            simulation.advance(event.key.timestamp);
+            simulation.key(event.key.scancode,event.type==SDL_EVENT_KEY_DOWN);
+        } else if (event.type==SDL_EVENT_MOUSE_MOTION && event.motion.windowID==input.windowId()) {
+            simulation.advance(event.motion.timestamp);
+            simulation.mouse(event.motion.xrel);
+        }
+    }
+    const auto captureStatus=input.updateCapture(true);
+    if (captureStatus==SDLInput::CaptureStatus::Failed) return InputResult::capture_failed;
+    const auto now=SDL_GetTicksNS();
+    if (captureStatus==SDLInput::CaptureStatus::Ready) {
+        if (!active) simulation.reset(now);
+        active=true;
+        simulation.advance(now);
+    } else {
+        active=false;
+        simulation.reset(now);
+        SDL_Delay(8);
+    }
+    return InputResult::ready;
 }
 }

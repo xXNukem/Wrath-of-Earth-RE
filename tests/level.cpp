@@ -1,4 +1,6 @@
-#include "resources/level.h"
+#include "resources/level_stream.h"
+#include "world/level.h"
+#include "resources/texture_library.h"
 #include "resources/rsc_archive.h"
 
 #include <algorithm>
@@ -84,13 +86,33 @@ woe::Level load_fixture(const Bytes& decoded, std::uint64_t library_size) {
 
 int main() try {
     decoder_test();
+    woe::TextureSlots slots(2);
+    slots[1].emplace();
+    check(&woe::require_texture(slots, 1) == &slots[1].value());
+    rejects<std::runtime_error>([&] { woe::require_texture(slots, 0); });
+    rejects<std::runtime_error>([&] { woe::require_texture(slots, 2); });
     Bytes decoded(0x29c01, 0xff);
     decoded[0x27fff] = 27;
-    decoded.back() = 0x7d;
+    decoded.resize(0x31418, 0);
+    // Three records in cell (0,0). The second replaces the first and the
+    // third is inactive. The surviving centre lies next to cell (1,1).
+    decoded[0x29c0a] = 3;
+    decoded[0x29c0c] = decoded[0x29c12] = 3 * 34;
+    const auto second = 0x29c18 + 34;
+    decoded[second + 1] = decoded[second + 5] = 0xff;
+    decoded[second + 15] = 0xfb;
+    decoded[second + 34 + 15] = 4;
     std::fill_n(decoded.begin() + 0x29800, 4, 0);
     decoded[0x29801] = 0x10;
     auto level = load_fixture(decoded, 8192);
     check(level.decoded() == decoded && level.resource().back() == 0xcc);
+    check(!level.occupied(0, 0));
+    for (int signX : {-1, 1}) for (int signY : {-1, 1}) {
+        const int x = 0xff00 + signX * 0x6800, y = 0xff00 + signY * 0x6800;
+        check(level.occupied(x, y));
+        check(!level.occupied(x + signX, y));
+        check(!level.occupied(x, y + signY));
+    }
     check(level.attribute(127, 127, 9) == 27);
     check(level.library_offset(0) == 4096 && !level.library_offset(255));
     rejects<std::out_of_range>([&] { level.attribute(128, 0, 0); });

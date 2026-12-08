@@ -1,6 +1,6 @@
-#include "game/horizontal_planes.h"
-#include "game/primary_walls.h"
-#include "resources/level.h"
+#include "render/planes/horizontal_planes.h"
+#include "render/frame.h"
+#include "world/level.h"
 #include "resources/normal_palette.h"
 #include "resources/panorama.h"
 #include "resources/rsc_archive.h"
@@ -13,7 +13,7 @@ int main(int, char** argv) {
     RscArchive archive(dir / "WOE.RSC");
     TextureLibrary library(dir / "WOE.LIB");
     const auto level = Level::load(archive, 0, library.size());
-    const auto sky = Panorama::load(level, archive);
+    const auto sky = Panorama::load(level.panorama_stream(), archive);
 
     // Independent Pillow decode of the level-000 PCX, rows 0 through 78.
     std::uint64_t digest = 14695981039346656037ull;
@@ -37,13 +37,13 @@ int main(int, char** argv) {
     if (prefix_digest != 0xaf9b3fea10a62089ull) return 3;
 
     for (unsigned number = 1; number < 12; ++number)
-        Panorama::load(Level::load(archive, number, library.size()), archive);
+        Panorama::load(Level::load(archive, number, library.size()).panorama_stream(), archive);
 
     const auto pose = initial_camera_pose(level);
     const auto forward = CameraProjection::load(archive).rays(pose)[128];
     const auto palette = NormalPalette::load(archive, dir / "WOE.EXE");
     TextureSlots textures(256);
-    for (unsigned i = 0; i < textures.size(); ++i) textures[i] = library.read(level,i);
+    for (unsigned i = 0; i < textures.size(); ++i) textures[i] = library.read(level.library_offset(i));
     // One opaque texel in the otherwise transparent tile in cell (34,123).
     textures[0]->indices[3193] = 45;
     VisitedCells visited;

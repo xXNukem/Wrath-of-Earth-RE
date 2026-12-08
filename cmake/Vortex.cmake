@@ -3,18 +3,13 @@ include(FetchContent)
 function(woe_add_vortex)
     set(BUILD_TESTING OFF)
     set(VORTEX_ENABLE_SDL3 ON)
-    # IM-010 currently lives in the authorized local Vortex checkout.
-    if(NOT FETCHCONTENT_SOURCE_DIR_VORTEX AND EXISTS
-       "${PROJECT_SOURCE_DIR}/../VortexEngine/include/vortex/render/first_person/walls/vertical_spans.h")
-        set(FETCHCONTENT_SOURCE_DIR_VORTEX "${PROJECT_SOURCE_DIR}/../VortexEngine")
-    endif()
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG 655b3006a63b116e5516ebd4e6cc7b1b5394445c
+        GIT_TAG da31a9459618b1aa13149102e6edba7ba417cd04
     )
     FetchContent_MakeAvailable(vortex)
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/render/first_person/walls/vertical_spans.h")
-        message(FATAL_ERROR "IM-010 requires the Vortex vertical span extension. Set FETCHCONTENT_SOURCE_DIR_VORTEX to the updated checkout.")
+    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/render/first_person/raycast/tabulated_projection.h")
+        message(FATAL_ERROR "The renderer requires Vortex tabulated grid projection. Set FETCHCONTENT_SOURCE_DIR_VORTEX to the updated checkout.")
     endif()
 endfunction()
 woe_add_vortex()

@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-The historical RE-001 through RE-009 investigations remain indexed in the [research status](../research-status.md). The proposed IM sequence follows the fixed-pose level-000 design in [RE-009](vortex-rendering.md). Future engine changes follow VORTEX-ARCH-001 and require separate review.
+The historical RE-001 through RE-009 investigations remain indexed in the [research status](../research-status.md). The proposed IM sequence follows the fixed-pose level-000 design in [RE-009](vortex-rendering.md). VORTEX-ARCH-001 governs engine changes. Ordinary API extensions within the authorized owner and scope proceed under the existing authorization. Structural decisions outside that authorization require owner review.
 
 | Milestone | Deliverable and check |
 |---|---|
@@ -20,7 +20,7 @@ The historical RE-001 through RE-009 investigations remain indexed in the [resea
 
 ## Building the reconstruction
 
-Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 uses Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. For offline development add `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/absolute/path/to/VortexEngine` to configure and check that checkout's revision with `git rev-parse HEAD`.
+Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 historically used Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. CMake fetches the published Vortex revision pinned in `cmake/Vortex.cmake`.
 
 From the repository root on macOS or Linux with a single-configuration generator:
 
@@ -40,10 +40,14 @@ ctest --test-dir build/vs -C Debug --output-on-failure
 .\build\vs\Debug\WrathOfEarthRE.exe
 ```
 
-## Source ownership and validation
+## Current ownership
+
+See [current module ownership](#arch-001-to-arch-003--current-module-ownership). WoE supplies original tables, materials and fidelity settings. Vortex executes projection, traversal, sampling and composition. PresentationSDL draws CPU frames and the application owns the window and presents.
+
+## IM-001 source ownership and validation (historical snapshot)
 
 - `src/app/` owns SDL video, window events, texture upload and presentation. The resizable window starts at 768 × 492 and letterboxes the logical viewport. Close the window to exit, or pass `--smoke-test` to present one frame and exit.
-- `src/game/` defines the 256 × 164 logical scene size from RE-008. `src/resources/` owns the independent woe_resources library. Private data resides under `original/`.
+- `src/geometry/viewport.h` defines the 256 × 164 logical scene size from RE-008. `src/resources/` owns the independent woe_resources library. Private data resides under `original/`.
 - `src/integration/` links the public Vortex::CPU target. It owns the RGBA8888 pixel vector and initializes a black frame with Vortex's packOpaqueRgb and first_person::fillBackground. These interfaces are defined in vortex/core/graphics/color.h and vortex/render/first_person/scene_renderer.h.
 - `tests/` checks frame dimensions, length and pixel contents. CTest also runs the application with SDL's dummy video driver and software renderer.
 
@@ -288,7 +292,9 @@ To repeat, build each configuration and run the complete CTest suite with access
 
 ## IM-015F.2 — CPU sprite preparation
 
-WoE's `prepare_sprites` in `src/game/sprite_preparation.cpp` accepts decoded
+The IM-015F/G sections record the original integration. For current code ownership, physical sampling and GPU material handles, see [prepared world rendering](vortex-rendering.md#prepared-world-rendering-arch-017).
+
+At IM-015F.2, WoE's `prepare_sprites` in `src/render/sprites/sprite_preparation.cpp` accepts decoded
 64×64 Vortex Bank images, caller-supplied sprite inputs, the camera's forward
 ColumnRay and 256 unsigned primary depths. It returns ordinary sprites in
 stable far-to-near order with logical destination/source column pairs, the
@@ -340,3 +346,164 @@ and the existing IM-015G CPU/Metal comparison. The public CPU sampler also
 reproduced the four-sprite DOS interval pixel for pixel using captured inputs.
 The [DOS frame evidence and remaining coverage](../systems/normal-renderer.md#im-015h--dos-sprite-frame)
 bound this closure to decoding and rendering caller-supplied sprites.
+
+## IM-016C — Level instance reader
+
+`Level::instances()` reads the two descriptor-counted lists from the
+already decompressed first stream. Each resource record retains its bytes
+in file order. Type 1 exposes cell-centred 16.16 coordinates and the bank
+index. Type 4 exposes signed 16.16 coordinates, the base index and stored
+facing. Indices refer to the existing `Level::sprites()` bank. Runtime
+changes to coordinates and facing belong to the DOS frame evidence in
+[IM-016B](../original/woe-rsc.md#im-016b--level-000-instance-records).
+
+Release CTest `instances_000` verifies counts and whole-list byte
+fingerprints, checks indices against the decoded bank, and checks the four
+stored records against the documented DOS ordinals. With the documented
+live facing values the reference calculation yields 246, 245, 13 and 15.
+Malformed counts, offsets and a truncated block are rejected.
+
+## IM-016D — Stored level instances in the world view
+
+LevelRenderer owns LevelSprites. Construction reads the instance lists and
+the level sprite bank once. After each ray traversal both backends use the
+same visible batch, IM-015 preparation and primary depth tests. Metal uses
+the existing persistent palette atlas. An explicit SpriteBatch still
+overrides the level batch for pass-specific comparisons.
+
+The type-1 pass selects visited cells. Type 4 tests the surrounding 3×3
+cells (N_NORM 2895h–28EAh) after the +10h bit-1 and +0Fh low-three-bit
+filter. The lists retain DOS insertion order for equal depths. The
+off-grid type-1 placement (255,255) cannot address the visible grid.
+Load-time type-4 selectors use the stored direct offset or directional
+group and facing. Original static light uses cell A0 and projected scale.
+Unresolved dynamic lights above 31 retain the source index, following
+the existing static-world display policy.
+
+**Release validation.** CTest `sprite_raster` checks the shaded RGB
+fingerprints of two native-resolution DOS frames with the requested
+families isolated. From a fresh level load, stop at host 0866:1555.
+Keep the initial pose, or set X=4F8000h, Y=038000h and heading=0400h
+before continuing. At N_NORM 202A:0A48h redirect the type-2 dispatch
+word at CS:29D5h to 2BC7h (advance to the next node). At the second
+pose also redirect entries 3 and 5, which have no nodes in that frame.
+At 202A:0015h read the four VGA planes as in IM-015H and convert with
+the initial DAC. Each of the 41,984 RGB pixels matched at both poses.
+The initial list contained 14 type-1 and three type-2 nodes. Including
+type 2 in DOS changes 204 RGB pixels relative to the reconstruction.
+The second list contained four type-4 and five type-2 nodes. These
+captures precede simulation updates. The Metal level reference matched
+CPU across three poses, five scales and both shading modes.
+
+
+## IM-016E.2 — Player collision with loaded instances
+
+Level::load registers eligible entity indices in list order. PlayerMotion
+checks the candidate centre against the current cell and its neighbours
+before accepting each terrain-cleared axis step. See the
+[original registration and contact rules](../original/woe-rsc.md#im-016e1--player-collision-with-level-instances).
+Release tests cover the 278 level-000 placements, same-cell replacement,
+inactive records, inclusive corners across cell boundaries, one-unit misses
+and sliding along both faces of an instance on open terrain.
+
+
+## IM-016F.2 — Stored instance phase closure
+
+Closed for level-000 stored placements. The reader reproduces the 721
+cell-centred and 278 entity records. Type 1 contributes no entries to the
+instance occupancy grid. Type 4 registers eligible records in list order.
+The IM-016D family-isolated comparisons match both DOS frames pixel for
+pixel, and the IM-016E.2 tests cover occupancy and per-axis contact.
+One [DOS approach to entity 24](../systems/player-motion.md#im-016f2--dos-instance-contact-level-000)
+matches the native accepted step and inclusive veto. Debug and Release
+each passed all 28 CTests, including the IM-016D CPU and Metal references.
+The synthetic graphics fixture now includes an empty instance block.
+
+Graphics coverage is limited to the documented poses and stored selectors.
+Live entity state, changing occupancy, dynamic lighting and the subsequent
+DOS simulation displacement remain outside this closure.
+
+## IM-017 — Type-2 textured panels
+
+Carry forward the [nine-byte panel list and drawing evidence](../systems/normal-renderer.md#im-016f1--type-2-textured-panels).
+The full initial DOS frame retains a 204-pixel difference when these panels
+are omitted. Panel rendering and interaction remain pending. Door behaviour
+for the captured window panels is unverified.
+
+### IM-016G.2B physical sprite sampling
+
+At 2×–5×, sprite preparation projects the camera-relative center and half-size with fractional precision. The horizontal origin retains the split between DOS columns 128 and 129, and the vertical half-extent retains the extra logical row. Vortex coverageEdge clips the projected edges and sourceTexel selects source columns and rows at physical pixel centers. CPU and Metal consume the same indexed spans. Wall comparisons and sprite ordering use the existing integer depth, shading uses the logical scale selector, and alternate transparency retains logical checkerboard coordinates. At 1× the paired DOS column and row samplers remain active.
+
+Release validation uses sprite_preparation for lateral and forward camera trajectories, sprite_raster for two existing 1× frame hashes, and sprite_raster_metal for pixel comparisons in both shading modes at all five scales. Building requires the Vortex checkout containing the public sprite_sampling.h header; the pinned upstream revision predates it.
+
+### IM-016G.3 visual validation closure
+
+Manual inspection confirmed the visual improvement from physical sprite sampling at higher scales. The existing Release tests passed for lateral and forward camera movement, both reference frame hashes at 1×, and CPU/Metal pixel agreement in both shading modes at 1× through 5×.
+
+IM-034 owns the pending performance comparison. WoE currently has no end-to-end benchmark that times scene preparation and rendering separately. Compare the previous and current samplers in Release on CPU and Metal at 1×, 3× and 5× using identical scenes and conditions. Record the median and P95 for each phase.
+
+## ARCH-001 to ARCH-003 — Current module ownership
+
+The application owns the loaded level assets and supplies them to simulation and rendering. LevelRenderer borrows these assets and owns its workers, visibility buffers and optional GPU scene. Its constructor rejects temporary assets. Previously, primary_walls.cpp also owned level loading, frame orchestration and GPU initialization, and input obtained world data from the renderer.
+
+| Source | Responsibility |
+|---|---|
+| `src/app/` | SDL startup, presentation and frame capture in main.cpp. play_input.cpp handles events, capture transitions and timestamped movement updates. |
+| `src/resources/` | RSC and LIB access, level stream and instance decoding, palette and DOS shade tables, textures, sprites and panorama decoding. TextureLibrary reads a resolved offset. Panorama decodes the caller's PCX bytes. |
+| `src/world/level.*` | Assemble the decoded level, validate library references, build the occupancy index and expose read-only cell and instance data. |
+| `src/geometry/` | Read the driver direction, angular offset and slope tables and configure tabulated projection. The initial pose belongs to the world. |
+| `src/player/` | Movement timing, rotation and step budgets in player_motion.cpp. collision.cpp checks terrain, footprint and entity occupancy before committing one axis. |
+| `src/render/` | level_assets.cpp loads shared immutable inputs. level_renderer.cpp coordinates the passes. frame.h holds hit and output buffers. |
+| `src/render/walls/`, `planes/`, `sprites/` | Select wall shapes and construct material-specific descriptors, resolve plane materials and panorama, filter visible instances and select sprite appearances. Both backends consume Vortex grid projection, plane intervals and sprite spans. |
+| `src/integration/` | GpuScene translates WoE data into Vortex materials and draw calls. scene_frame.cpp retains the original CPU framebuffer smoke fixture. |
+
+CMake dependencies run from the application to woe_scene and woe_player, from both to woe_camera, then to woe_world and woe_resources. Geometry and scene preparation link Vortex::CPU. The scene optionally links Vortex::GPU. SDL input and presentation enter at the application. Resource decoding, world state and player code build independently of SDL. A local include scan found no file-level cycles in either WoE or Vortex. The Vortex package keeps GPU dependent on CPU and SDL, AudioSDL dependent on Audio and SDL, and InputSDL dependent on SDL.
+
+Add future simulation state at its owning game domain when a verified feature first needs it. Pass renderable state to preparation and resolved draw inputs to Vortex. Keep original selection, precedence and shading policy in WoE. Configure fixed arithmetic and coverage through the public Vortex projection APIs. GPU upload buffers and the reusable worker pool retain their existing lifetimes.
+
+### Files changed by the review
+
+Paired names below cover both the header and implementation unless an extension is shown.
+
+| Repository | Paths |
+|---|---|
+| WoE build and documentation | `CMakeLists.txt`, `docs/README.md`, `docs/research-status.md`, `docs/integration/implementation.md` |
+| WoE host and simulation | `src/app/{main.cpp,play_input.*}`, `src/world/level.*`, `src/player/{collision,player_motion}.*`, `src/geometry/{camera.*,grid_projection.*,viewport.h}` |
+| WoE rendering | `src/render/{frame.h,level_assets.*,level_renderer.*}`, `walls/{primary_walls.*,secondary_faces.*,wall_pass.h}`, `planes/horizontal_planes.*`, `sprites/{level_sprites,sprite_preparation,sprite_raster}.*` under `src/render/` |
+| WoE resource and backend adapters | `src/resources/{level_stream.*,panorama.*,sprites.cpp,texture_library.*}`, `src/integration/{gpu_scene.*,scene_frame.cpp}` |
+| WoE test consumers | `tests/{camera_probe,graphics_probe,instances,level,level_probe,panorama,play_input,player_motion,primary_walls,scene_frame,secondary_faces,sprite_preparation,sprite_probe,sprite_raster}.cpp` and the private IM-015H replay includes |
+| Vortex | `tests/vortex/render_benchmark.cpp`, `docs/architecture.md` |
+| Extremis | Temporary out-of-tree builds and captures only |
+
+### Validation and performance
+
+WoE started from c352388 with local IM-016 changes. Both the development checkout and the WoE dependency declaration identify Vortex 655b300. Building this state also requires the local public sprite sampling header. Extremis 297c948 bundles 5ec4fe7. The two intervening Vortex commits add CPU span composition and GPU prepared spans. The local sampling work predates this review.
+
+The pre-change WoE Release suite passed 28/28. Final Debug and Release builds with Metal each passed 28/28, including CPU/Metal RGBA equality at three poses, five scales and both shading settings. The reorganized Release CPU-only build passed 26/26. The three 1× Release CPU pose captures matched the pre-change images byte for byte. The sprite test checked the two family-isolated DOS frame hashes. The private IM-015H replay matched all indices, including 266 changed pixels. The existing tests cover player motion, collision, original resource inventories and fractional sprite sampling. The full initial DOS scene still differs by the 204 pixels documented under IM-017.
+
+Extremis passed 44/44 tests in Debug and Release against separate installations of the local engine. A Debug run with SDL_AUDIO_DRIVER forced to dummy failed the unavailable-driver test. The complete suite passed in its normal environment. The raycast check found 2,469,600 equivalent hits over 30 levels. Vortex passed 16/16 tests per configuration with GPU enabled and 14/14 in the portable Release build with SDL disabled. The six Release Metal demo checks passed for walls, planes, sprites, materials, effects and fisheye within their existing tolerances.
+
+Extremis Release, level 23 arrival, audit preset, 384×150 world, eight render threads, 90 timed frames per pass. Three paired passes alternated the order of the pinned and local engines. The table gives the median of each run statistic in milliseconds. Each framebuffer matched the pre-change capture for its backend. The in-game comparison reported zero differences across 2,304,000 pixels.
+
+| Backend | Pinned total P50 | Local total P50 | Pinned total P95 | Local total P95 |
+|---|---:|---:|---:|---:|
+| CPU | 8.2842 | 8.2322 | 9.0060 | 9.1413 |
+| Metal | 7.9147 | 7.9265 | 9.0490 | 9.0508 |
+
+The Vortex sprite benchmark had stopped compiling because its positional SceneStyle initializer preceded the optional decal fields. The repaired driver assigns fields by name. Using the same driver against the two Release libraries, three paired runs of `time 21 sprites` at 640×400 gave total P50/P95 of 0.891/0.942 ms for the pin and 0.907/0.949 ms for the local engine. At 3840×2160 the values were 24.935/25.553 and 25.049/25.696 ms. These comparisons include all differences between the two engine trees. The review changed benchmark setup only. WoE's end-to-end performance measurement remains with IM-034.
+
+To reproduce, build Vortex in each configuration with VORTEX_ENABLE_GPU and VORTEX_BUILD_RENDER_BENCHMARK enabled, then install into configuration-specific prefixes. Point Extremis at each prefix with EXTREMIS_USE_INSTALLED_VORTEX enabled. For the control, use its bundled submodule. Run CTest in each build and use the existing level_render_benchmark with `GAME.LAB window 23 90 1 audit` and EXTREMIS_RENDER_BACKEND set to cpu or gpu. Build WoE with FETCHCONTENT_SOURCE_DIR_VORTEX pointing to the local checkout and run its complete CTest suite with Metal available. Private historical IM-011 instrumentation addresses the source layout of that milestone.
+
+### ARCH-005
+
+The pinned Vortex revision includes sprite sampling. Primary walls share prepared spans, including the original zero-index mask. The host selects shade tables and texture columns. Vortex composes the resolved samples on CPU and GPU. Type-2 panels remain pending.
+
+### ARCH-007
+
+Plane traversal emits clipped intervals with base and panorama UVs for both backends. The CPU adapter supplies original indexed samples, visibility and shade selection to Vortex horizontal composition. Metal uses its resident material atlas. At 1× each prepared interval preserves VGA pixel pairs.
+
+Sprite preparation groups contiguous physical rows with the same source row and logical mask parity before submitting vertical spans. A fully GPU-indexed implementation would need shade-table and checkerboard evaluation after sampling and the paired DOS selectors at 1×. The current Vortex sprite atlas stores resolved RGB and a source-zero mask. IM-034 owns measurement before any new pipeline. IM-017 remains independent.
+
+Use Vortex indexed materials, masked spans and ordered column batches for CPU and GPU composition. WoE selects the paired projection convention, shade tables, panorama and logical mask. Vortex generates sample phases, clips spans and applies checkerboard coverage. MotionClock owns movement timing policy and feeds elapsed nanoseconds to Vortex Core. The application owns the window and presents after PresentationSDL draws the CPU framebuffer.
+
+The CPU wall passes resolve the selected column or subrange through IndexedMaterial after choosing the DOS shade table. Primary, secondary and sprite passes share per-scene span storage sequentially. Wall samples retain their capacity between passes.

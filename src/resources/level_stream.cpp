@@ -1,4 +1,4 @@
-#include "resources/level.h"
+#include "resources/level_stream.h"
 
 #include <algorithm>
 #include <stdexcept>

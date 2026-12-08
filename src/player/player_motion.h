@@ -1,6 +1,6 @@
 #pragma once
 
-#include "game/camera.h"
+#include "geometry/camera.h"
 #include <chrono>
 
 namespace woe {

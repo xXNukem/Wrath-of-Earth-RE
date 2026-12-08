@@ -1,4 +1,4 @@
-#include "resources/level.h"
+#include "resources/sprites.h"
 
 #include <stdexcept>
 
@@ -43,14 +43,5 @@ std::vector<Sprite> decode_sprites(const std::vector<std::uint8_t>& bank,
         if (pos != end) throw std::runtime_error("Trailing sprite bytes");
     }
     return sprites;
-}
-
-std::vector<Sprite> Level::sprites() const {
-    auto pos = first_end_;
-    skip_level_separator(resource_, pos);
-    auto bank = decode_level_stream(resource_, 0x96000, pos);
-    skip_level_separator(resource_, pos);
-    auto table = decode_level_stream(resource_, 0x1000, pos);
-    return decode_sprites(bank, table);
 }
 }

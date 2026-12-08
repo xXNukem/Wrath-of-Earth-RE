@@ -1,4 +1,6 @@
 #include "resources/rsc_archive.h"
+#include "resources/normal_palette.h"
+#include "resources/plane_tables.h"
 #include "resources/shade_tables.h"
 
 #include <algorithm>
@@ -61,6 +63,20 @@ void limits() {
     driver.pop_back();
     write_driver(driver);
     expect_error<std::runtime_error>(load);
+    // 82 original little-endian dwords. Leave the low byte of every
+    // distance valid so a missing high byte cannot pass via a value check.
+    constexpr unsigned distances = 0x82db;
+    driver.assign(distances + 82 * 4, 0);
+    for (unsigned row = 0; row < 82; ++row) driver[distances + 4 * row] = row + 1;
+    auto load_distances = [&] {
+        woe::RscArchive archive(path);
+        return woe::load_plane_tables(archive, woe::NormalPalette{});
+    };
+    write_driver(driver);
+    check(load_distances().distances.back() == 82, "Complete plane distance table");
+    driver.pop_back();
+    write_driver(driver);
+    expect_error<std::runtime_error>(load_distances);
     std::filesystem::remove(path);
 }
 

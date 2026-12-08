@@ -330,7 +330,7 @@ GS:9945 selects the previously described border bypass. The independent
 runtime veto at C8F0, called at 39EF / 3A2B, scans a 3×3 neighborhood.
 For each non-FFFFh reference it tests the referenced X/Y pair against
 the candidate. Both differences within ±6800h inclusive veto that axis.
-The record population and updates remain outside this finding.
+IM-016E.1 below identifies the records used by this veto.
 
 To reproduce, inspect the RE-006 dispatch words and disassemble the
 paired handlers above through their jumps to CLC or STC in the
@@ -546,3 +546,126 @@ all twelve banks.
 Reproduce with CTest `sprites_000`. The probe opens resources 000–00B through
 Level::sprites and checks all counts. Three level-000 images have independent
 index hashes. The other records have structural validation.
+
+## IM-016A — Level 000 decoration instances
+
+**Confirmed for the four IM-015H draws.** The first compressed stream of
+entry 000 starts at WOE.RSC offset 794830h. After 28000h spatial bytes
+and a 1C00h-byte block, its third destination descriptor (WOE.EXE file
+offset 144CEh) places 7818h decoded bytes at GS:5EFB6h. The instance
+references in the DOS frame use a base 18h bytes into this block.
+Host 1042:5560–5563 passes the descriptor list to the level loader.
+The decoder output callback stores AL at GS:[ESI] at 1042:5179,
+advances the destination and, on exhausting the length, loads the next
+destination and length at 1042:5193–51B7 (EXE offset = IP + 620h).
+
+| IM-015H image | Frame list node (GS offset) | Dword at node +0Ch | Instance (GS offset) | First-stream decoded offset |
+|---:|---:|---:|---:|---:|
+| 246 | 13210h | E05h | 5FDD3h | 2AA1Dh |
+| 245 | 13220h | E27h | 5FDF5h | 2AA3Fh |
+| 13 | 131F0h | 871h | 5F83Fh | 2A489h |
+| 15 | 13200h | 893h | 5F861h | 2A4ABh |
+
+**Reproduction.** Expand the first 31418h bytes with
+`tools/verify_re006.py`'s `decode_prefix`. In the private IM-015H
+`after.gs` snapshot, follow GS:1462Eh and the first three +6 links.
+Add each node's +0Ch dword to 5EFCEh for memory or 29C18h for decoded
+data. All four 22h-byte windows match byte for byte and each occurs once
+in the decoded prefix. Image numbers follow the DOS draw order. The
+window size is the observed spacing within each pair. The complete
+record layout and the construction of the frame list remain unresolved.
+
+## IM-016B — Level 000 instance records
+
+**Confirmed boundaries.** In the first decoded stream the second list
+occupies [2A401h, 2C8EDh), mapped to GS:[5F7B7h, 61CA3h).
+N_NORM.DRV 0000:2861–2874 reads the count (u16 at GS:5EFC0h, 278)
+and start (u32 at GS:5EFBCh, 7E9h relative to GS:5EFCEh).
+At 29A3–29A8 the loop advances 22h bytes and decrements CX.
+7E9h + 278 × 22h = 2CD5h, the next list's offset at GS:5EFC2h.
+The preceding list uses a separate nine-byte stride (2858h).
+At 28EFh the renderer assigns frame-node type 4 to accepted instances
+of this second list and at 2993h saves their relative offset.
+
+| Record offset (hex) | Bytes | Confirmed use in N_NORM.DRV (segment 0000, IP equals file offset) |
+|---|---:|---|
+| 00, 04 | 4 each | Little-endian world X and Y in signed 16.16. 28F5–292C projects them relative to the camera. 2895–289F reads the integer cell bytes at +02 and +06. |
+| 08 | 1 | Image-selection family, multiplied by eight at 2EAB–2EB2. |
+| 09–0A | 2 | Unknown. |
+| 0B | 1 | Additional group offset for directional selector 328Dh. |
+| 0C | 1 | Unknown. |
+| 0D | 2 | Little-endian base sprite index (3282h, 32AEh). |
+| 0F | 1 | Selector within family when bit 3 is clear (2EB6–2EC2). Otherwise the family alone selects the routine. |
+| 10 | 1 | Bit 1 enables the draw-list filter on the low three bits of +0F (2878–2891). Other bits unresolved. |
+| 11 | 1 | Image offset for selector 31BCh, group for directional selectors 3266h and 328Dh. |
+| 12 | 1 | Facing offset subtracted from the rounded camera sector, modulo eight (3270–327E, 329C–32AA). |
+| 13 | 1 | Values 80h–FEh set renderer byte CS:31BBh (2E8F–2EA5). Broader meaning unresolved. |
+| 14–21 | 14 | Unknown. Field boundaries within unknown spans are unresolved. |
+
+**Reproduction and classification.** Slice the IM-016A decoded prefix
+at the bounds above. At stride 22h, +08 is zero for 17 entries and one
+for 261. All 278 have +0F zero on disk. Via the table at 319Fh these
+select 31BCh (base plus +11, independent of heading) and 3266h
+(directional) respectively. This distinguishes drawing modes. A field
+classifying static world objects independently of rendering is unconfirmed.
+
+For the actual IM-015H draw, use the private **sample.gs** captured at
+2ECEh. The IM-016A byte comparisons used **after.gs**, whose four records
+retain their stored values. In sample.gs the zero-based ordinals
+46, 47, 4 and 5 all have +08=1, +0F=2, selecting 328Dh. Their live
+X,Y match the four IM-015H coordinates in draw order. At heading 0400h,
++0B=1 and +11=0 select group one. The base indices are 232, 232, 0, 0
+and live facing offsets are 4, 5, 5, 3. Adding eight and
+((2 − facing) & 7) gives **246, 245, 13, 15**, exactly the DOS draws.
+
+## IM-016E.1 — Player collision with level instances
+
+**Confirmed registration rule.** WOE.EXE 1042:57FC–5845 walks the
+IM-016B list in file order at stride 22h. It registers a record when
+(byte[+0Fh] & 7) < 4. At 581F–5837 the integer cell bytes at +02h
+and +06h form the index x + 256y. The low and high bytes of the
+record offset relative to GS:5EFCEh go to GS:2EB6Ah and GS:2EBEAh
+at that index. Each cell holds one offset, so a later eligible record
+in the same cell overwrites the earlier one. This loop only traverses
+the 22h-byte list. The seven-byte IM-016B.1 placements acquire no
+occupancy entry through it.
+
+**Confirmed movement rule.** At 1042:39EF and 3A2B each axis probe
+calls C8F0. The active condition at probe time is a current grid
+reference other than FFFFh in the candidate's 3×3 neighbourhood.
+C916–C95E reads live 16.16 X/Y at record +00h/+04h and vetoes the
+axis when both centre differences are within ±6800h inclusive.
+This gives an effective axis-aligned exclusion square of side
+D000h (13/16 cell), identical for all referenced records. The probe
+reads no sprite dimensions or state byte. Separate physical widths
+for player and object cannot be derived from this comparison.
+
+**DOS capture check (level 000).** Rebuild the grid using the rule above
+and compare every cell of the 128×128 grid against the split bytes in
+IM-015H after.gs and sample.gs. Both contain exactly 278 occupied cells
+and every offset matches. In after.gs all 278 low-three-bit states are
+zero. In sample.gs 248 are zero and 30 are two. This verifies occupancy
+in both snapshots. Player contact trajectories remain unverified.
+The reference EXE hash and file offset mapping are given under IM-013E.1.
+
+## IM-016B.1 — Cell-centred object sprites
+
+**Confirmed selection rule for the normal renderer.** List membership
+selects a dedicated cell-centred sprite path. At N_NORM.DRV 0000:0C91
+and 0C99 the driver reads GS:5EFC6h (u16 count, 721) and GS:5EFC2h
+(u32 start, 2CD5h relative to GS:5EFCEh). The seven-byte records
+occupy decoded offsets [2C8EDh, 2DCA4h). The driver projects the centre
+of cell (byte +0, byte +1) at 0CC6–0CFA and advances by seven at 0D90.
+It tests the visible-cell byte at 0CB2 and depth at 0D0E. Accepted
+entries receive frame-node type 1 at 0CC0. The dispatch word at 29D3h
+selects 29DFh, which draws bank image u16[+4] + u8[+6] at 2A11–2A33.
+Thus 721 counts placements before frame visibility tests. The evidence
+establishes their rendering class. A decorative-only subdivision by
+gameplay purpose remains unresolved.
+
+The adjacent 278 records all traverse 2861–29A8 and produce type 4
+when visible, including the 17 with +08 zero and the four IM-015H
+references. The 17/261 split selects image routines within type 4.
+Reproduce the two list counts by reading consecutive little-endian
+(u32 offset, u16 count) pairs at decoded 29C06h and 29C0Ch. For the
+cell-centred list, 2CD5h + 721 × 7 equals the following offset 408Ch.

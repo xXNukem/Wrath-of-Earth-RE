@@ -1,4 +1,4 @@
-#include "game/sprite_preparation.h"
+#include "render/sprites/sprite_preparation.h"
 #include "resources/rsc_archive.h"
 #include <iostream>
 #include <stdexcept>
@@ -18,8 +18,8 @@ int main(int argc, char** argv) try {
     image.texture.width = image.texture.height = 64;
     image.indices.resize(4096, 0x20);
     bank.images.resize(10, image);
-    std::array<std::uint32_t, woe::scene_width> primary;
-    primary.fill(UINT32_MAX);
+    std::vector<std::uint32_t> primary(woe::scene_width);
+    std::fill(primary.begin(), primary.end(), UINT32_MAX);
     woe::CameraPose pose{0, 0, 0};
     woe::ColumnRay forward{0, 65536, 0};
     woe::WorldSprite near{65536, 0, 2, 0, 17, {}, false, {}};
@@ -28,8 +28,10 @@ int main(int argc, char** argv) try {
     far.base = 3;
     auto tied = near;
     tied.group = 1;
+    woe::SpriteScratch scratch;
     auto run = [&](std::vector<woe::WorldSprite> input) {
-        return woe::prepare_sprites(bank, input, pose, forward, primary, shades);
+        woe::prepare_sprites(bank, input, pose, forward, primary, shades, woe::Viewport{}, false, scratch);
+        return scratch.sprites;
     };
     auto batch = run({near, far, tied});
     check(batch.size() == 3 && batch[0].depth == 262144 && batch[0].image == 3 &&
@@ -43,7 +45,7 @@ int main(int argc, char** argv) try {
     check(batch[0].half_size == 22 && batch[0].first_row == 59 &&
           batch[0].past_row == 105 && batch[0].columns.size() == 44 &&
           batch[0].columns[4].source_x == 28, "Reduced pairs");
-    check(!p.output_index(shades, 0, 0, 0) && p.output_index(shades, 0x20, 0, 0) == 0x21,
+    check(!p.style.index(0, 0, 0) && p.style.index(0x20, 0, 0) == 0x21,
           "Transparent and translated samples");
     primary[128] = near.x;
     primary[129] = near.x - 1;
@@ -51,7 +53,7 @@ int main(int argc, char** argv) try {
     auto clipped = run({near}).at(0);
     check(clipped.columns.size() == 180 && clipped.columns.front().screen_x == 127,
           "Per-column strict primary depth");
-    primary.fill(UINT32_MAX);
+    std::fill(primary.begin(), primary.end(), UINT32_MAX);
     near.x = 0x54b5;
     check(run({near}).empty(), "Near rejection");
     ++near.x;
@@ -72,14 +74,46 @@ int main(int argc, char** argv) try {
     near.light = 33;
     near.live_table = 1;
     auto alternate = run({near}).at(0);
-    check(alternate.image == 8 && alternate.shade_table == 1 &&
-          alternate.output_index(shades, 0x20, 0, 1) == 255 &&
-          !alternate.output_index(shades, 0x20, 0, 0) &&
-          !alternate.output_index(shades, 0, 1, 0), "Directional group and alternate output");
+    check(alternate.image == 8 && alternate.style.translation == shades.translation(1) &&
+          alternate.style.index(0x20, 0, 1) == 255 &&
+          !alternate.style.index(0x20, 0, 0) &&
+          !alternate.style.index(0, 1, 0), "Directional group and alternate output");
     near.x = 131073;
     near.y = -1;
     forward = {256, 60000, 25000};
     check(run({near}).at(0).depth == 119999, "Floor each signed product before addition");
+    for (int scale = 2; scale <= 5; ++scale) {
+        const woe::Viewport view(scale);
+        primary.assign(view.width(), UINT32_MAX);
+        auto project = [&](unsigned x, unsigned y) {
+            woe::prepare_sprites(bank, {far}, {x,y,0}, {0,65536,0},
+                                        primary, shades, view, false, scratch);
+            return scratch.sprites.at(0);
+        };
+        auto start = project(0,0);
+        int left = start.columns.front().screen_x;
+        int top = start.first_row;
+        for (unsigned step = 1; step <= 64; ++step) {
+            auto lateral = project(0,step * 96);
+            int next = lateral.columns.front().screen_x;
+            check(next >= left && next <= left + 1, "Subpixel lateral camera motion");
+            left = next;
+            auto approach = project(step * 256,0);
+            check(approach.first_row <= top && approach.first_row >= top - 1,
+                  "Gradual projected scale during approach");
+            top = approach.first_row;
+        }
+        check(left > start.columns.front().screen_x && top < start.first_row,
+              "Camera trajectories must move both edges");
+        bool horizontal = false, vertical = false;
+        for (std::size_t n = 1; n < start.columns.size(); ++n)
+            if (start.columns[n].screen_x % scale && start.columns[n].source_x != start.columns[n-1].source_x)
+                horizontal = true;
+        for (std::size_t n = 1; n < start.source_rows.size(); ++n)
+            if ((start.first_row + n) % scale && start.source_rows[n] != start.source_rows[n-1])
+                vertical = true;
+        check(horizontal && vertical, "Texels change within logical pixel blocks on both axes");
+    }
     return 0;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';

@@ -30,6 +30,7 @@ def test(root):
     archive, library, exe = (root / name for name in ("sample.rsc", "sample.lib", "sample.exe"))
     decoded = bytearray([255]) * 0x29c00
     struct.pack_into("<I", decoded, 0x29800, 4096)
+    decoded.extend(bytes(0x7818))  # Empty level instance directory and payload.
     packed = pack_literals(decoded)
     header = bytearray(128)
     header[:4] = bytes([10, 5, 1, 8])

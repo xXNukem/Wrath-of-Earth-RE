@@ -2,6 +2,8 @@
 
 ## Current milestone
 
+The functional roadmap is paused before IM-017. The [architecture review](integration/implementation.md#arch-001-to-arch-003--current-module-ownership) records module ownership and cross-consumer validation. WoE performance remains scheduled for IM-034.
+
 [IM-013 closed](integration/implementation.md#im-013f-movement-and-collision-phase-closure) for digital movement and static terrain collision. Debug and Release each passed 21/21 WoE tests, including graphics references and frame-cadence independence. Dynamic collision and DOS trajectory validation remain pending.
 
 IM-013A confirmed the live timer, digital speed limits, turn integration and translation step budgets. IM-013A.2 verified all 16 longitudinal acceleration and decay coefficients and their selection by the A5 high nibble. IM-013A.3 confirmed the signed error recurrence, octant dispatch and longitudinal-first interleaving for unobstructed oblique motion. See [player motion](systems/player-motion.md).
@@ -23,6 +25,10 @@ results against fingerprints from IM-011 initial.gs. IM-014D.2 integrated static
 IM-014E integrated static GPU shading with persistent Vortex materials. [Metal validation](integration/implementation.md#im-014e-metal-shading) matched CPU output in both modes for all 15 pose/scale pairs.
 
 IM-014 is closed for static lighting on CPU and GPU (A0 0–31). Debug and Release passed the [closure tests](integration/implementation.md#im-014f-static-shading-closure). Dynamic selection for A0 above 31 remains pending.
+
+IM-016E.2 integrates load-time instance occupancy with IM-013 per-axis movement. Release regression coverage includes contacts and lateral sliding.
+
+IM-016E.1 confirmed the [instance registration rule and player exclusion square](original/woe-rsc.md#im-016e1--player-collision-with-level-instances). Both level 000 DOS snapshots match all 278 occupied cells. Contact trajectories remain unverified.
 
 IM-013E.1 confirms the [per-axis interior collision predicates](original/woe-rsc.md#basic-movement-collision-re-006) for classes 1, 3/9 and 4/A by static analysis. The separate runtime occupancy veto also applies. DOS trajectory comparison remains pending.
 
@@ -139,3 +145,33 @@ All [twelve banks](original/woe-rsc.md#im-015h--sprite-banks-across-all-twelve-l
 decoded. One [DOS frame](systems/normal-renderer.md#im-015h--dos-sprite-frame)
 matched across four ordinary sprite draws. Live instance production and
 the DOS cases listed with that frame remain open.
+
+IM-016A traced the four IM-015H decoration instances to the first
+decoded stream of level 000 and verified their loader destination
+against DOS memory. The full record layout and frame-list construction
+remain open. See [instance locations](original/woe-rsc.md#im-016a--level-000-decoration-instances).
+
+IM-016B confirmed the [278-entry instance list and renderer fields](original/woe-rsc.md#im-016b--level-000-instance-records).
+The live fields reproduce all four DOS image indices. A semantic static-object
+classifier and the unused or unidentified fields remain unresolved.
+
+IM-016B.1 confirmed the [cell-centred object sprite list](original/woe-rsc.md#im-016b1--cell-centred-object-sprites):
+721 type-1 placements are selected by list membership. The 278 IM-016B
+entries take the type-4 path. Decorative-only purpose remains unresolved.
+
+IM-016C implemented the [C++ level instance reader](integration/implementation.md#im-016c--level-instance-reader).
+Release test `instances_000` passed for both complete level-000 lists and
+the four documented DOS references.
+
+[IM-016F.2 closed](integration/implementation.md#im-016f2--stored-instance-phase-closure) for stored level-000 types 1 and 4. DOS and native movement agree on one accepted step and the following inclusive contact veto. Later simulation displacement remains unresolved. [IM-017](integration/implementation.md#im-017--type-2-textured-panels) owns type-2 panels.
+
+IM-016F.1 traced the [type-2 textured panels](systems/normal-renderer.md#im-016f1--type-2-textured-panels) to the nine-byte level list and reproduced the 204-pixel initial-frame difference. Door interaction for those placements remains unverified.
+
+IM-016D integrated both stored instance families with the persistent CPU
+and GPU world renderer. Two family-isolated DOS frames matched exactly,
+and all 30 CPU/Metal level comparisons passed. [Validation and remaining
+scope](integration/implementation.md#im-016d--stored-level-instances-in-the-world-view).
+
+IM-016G.2B integrated [physical sprite sampling](integration/implementation.md#im-016g2b-physical-sprite-sampling) at 2×–5×. The shared CPU/Metal preparation retains the original 1× sampler. [IM-016G.3 visual validation is closed](integration/implementation.md#im-016g3-visual-validation-closure). IM-034 carries the pending performance comparison because WoE currently lacks an end-to-end benchmark.
+
+ARCH-017 migrated tabulated grid rendering, indexed sprite preparation and prepared GPU passes to Vortex. See the [production ownership and regression references](integration/vortex-rendering.md#prepared-world-rendering-arch-017).

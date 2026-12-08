@@ -1,14 +1,14 @@
 #pragma once
 
 #include <array>
+#include <vector>
 #include <cstdint>
 
 namespace woe {
-class Level;
 class RscArchive;
 class Panorama {
 public:
-    static Panorama load(const Level& level, RscArchive& archive);
+    static Panorama load(const std::vector<std::uint8_t>& pcx, RscArchive& archive);
     // Display coordinates within the 256 x 82 upper half, at resting camera height.
     std::uint8_t sample(unsigned heading, unsigned x, unsigned y) const;
 

@@ -1,4 +1,4 @@
-#include "resources/level.h"
+#include "world/level.h"
 #include "resources/normal_palette.h"
 #include "resources/rsc_archive.h"
 #include "resources/texture_library.h"
@@ -27,7 +27,7 @@ int main(int argc, char** argv) try {
     for (unsigned i = 0; i < 256; ++i) write_bytes(palette.dac[i]);
     for (unsigned i = 0; i < 256; ++i) write_bytes(palette.rgb8(i));
     for (unsigned slot = 0; slot < 256; ++slot) {
-        const auto texture = library.read(level, slot);
+        const auto texture = library.read(level.library_offset(slot));
         std::cout.put(texture ? 1 : 0);
         if (!texture || number != 0) continue;
         write_bytes(texture->indices);

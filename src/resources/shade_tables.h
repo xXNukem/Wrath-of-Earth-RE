@@ -16,6 +16,8 @@ public:
     std::optional<unsigned> plane_table(unsigned a0, unsigned row) const;
     std::uint8_t translate(unsigned table, std::uint8_t texel) const;
 
+    const std::uint8_t* translation(unsigned table) const { return tables_.at(table).data(); }
+
 private:
     std::array<std::array<std::uint8_t, 256>, 32> tables_;
     std::array<std::array<std::uint8_t, 128>, 32> selectors_;

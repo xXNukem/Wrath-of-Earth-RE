@@ -1,27 +1,25 @@
 #pragma once
-#include "game/secondary_faces.h"
-#include "game/sprite_raster.h"
-#include <vortex/gpu/materials.h>
+#include "render/planes/horizontal_planes.h"
+#include "render/walls/secondary_faces.h"
+#include "render/sprites/sprite_raster.h"
+#include <vortex/gpu/prepared_span_scene.h>
 
 namespace woe {
 class GpuScene {
 public:
     GpuScene(SDL_GPUDevice*,const TextureSlots&,const PlaneTables&,const Panorama&,Viewport,const ShadeTables&);
-    void begin(CameraPose);
+    void begin();
     static void plane_interval(void*,const PlaneInterval&);
     void draw(SDL_GPUTexture*,const Level&,const std::vector<WallHit>&,const std::vector<SecondaryColumn>&, Shading,const SpriteColumns&);
 private:
-    SDL_GPUDevice* device_;
+    using Handle=vortex::gpu::MaterialHandle;
+    struct Surfaces { Handle floor{},ceiling{},wall{}; };
     const TextureSlots& textures_;
     const ShadeTables& shades_;
-    vortex::gpu::Materials planeAtlas_,wallAtlas_;
-    vortex::gpu::Planes planes_;
-    vortex::gpu::Walls walls_;
     Viewport view_;
-    unsigned skyOrigin_{};
-    std::vector<std::vector<vortex::gpu::HorizontalSpan>> rows_;
-    std::vector<vortex::gpu::HorizontalSpan> horizontal_;
-    std::vector<vortex::first_person::VerticalSpan> vertical_;
-    std::vector<vortex::first_person::ColumnSpans> ranges_;
+    vortex::gpu::PreparedSpanScene scene_;
+    std::vector<std::array<Surfaces,17>> surfaces_; // Identity followed by static tables 0..15.
+    Handle sky_,fill_,spritePalette_;
+    std::vector<vortex::first_person::VerticalSpan> primary_;
 };
 }

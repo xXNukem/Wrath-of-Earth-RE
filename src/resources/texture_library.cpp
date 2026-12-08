@@ -1,5 +1,4 @@
 #include "resources/texture_library.h"
-#include "resources/level.h"
 
 #include <stdexcept>
 
@@ -13,6 +12,12 @@ std::uint8_t IndexedTexture::plane(std::uint16_t si, std::uint16_t di) const {
     return indices[64 * (di >> 10) + (si >> 10)];
 }
 
+const IndexedTexture& require_texture(const TextureSlots& textures, unsigned slot) {
+    if (slot >= textures.size() || !textures[slot])
+        throw std::runtime_error("Missing referenced texture slot " + std::to_string(slot));
+    return *textures[slot];
+}
+
 TextureLibrary::TextureLibrary(const std::filesystem::path& path)
     : file_(path, std::ios::binary | std::ios::ate) {
     const std::streamoff end = file_.tellg();
@@ -21,8 +26,7 @@ TextureLibrary::TextureLibrary(const std::filesystem::path& path)
     size_ = static_cast<std::uint64_t>(end);
 }
 
-std::optional<IndexedTexture> TextureLibrary::read(const Level& level, unsigned slot) {
-    const auto offset = level.library_offset(slot);
+std::optional<IndexedTexture> TextureLibrary::read(std::optional<std::uint32_t> offset) {
     if (!offset) return std::nullopt;
     IndexedTexture texture;
     const auto length = texture.indices.size();

@@ -1,12 +1,11 @@
+#include <vortex/core/graphics/indexed_blit.h>
 #include "resources/panorama.h"
-#include "resources/level.h"
 #include "resources/rsc_archive.h"
 #include <algorithm>
 #include <stdexcept>
 
 namespace woe {
-Panorama Panorama::load(const Level& level, RscArchive& archive) {
-    const auto pcx = level.panorama_stream();
+Panorama Panorama::load(const std::vector<std::uint8_t>& pcx, RscArchive& archive) {
     if (pcx.size() < 128 || pcx[0] != 10 || pcx[2] != 1 || pcx[3] != 8 ||
         pcx[4] || pcx[5] || pcx[6] || pcx[7] || pcx[8] != 255 || pcx[9] != 1 ||
         pcx[10] != 81 || pcx[11] || pcx[65] != 1 || pcx[66] || pcx[67] != 2)
@@ -34,7 +33,10 @@ Panorama Panorama::load(const Level& level, RscArchive& archive) {
             std::fill_n(dst + x, count, index);
             x += count;
         }
-        std::copy_n(dst, 128, dst + 512);
+        // The wrapped tail and prefix are disjoint indexed row regions.
+        auto* pixels=result.pixels_.data()+(row+lead_rows)*stride;
+        vortex::blitIndexed(pixels,128,1,stride,{0,0,128,1},
+                            pixels+512,128,1,stride,{0,0,128,1});
     }
     return result;
 }

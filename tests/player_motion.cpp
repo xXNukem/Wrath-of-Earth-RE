@@ -1,5 +1,5 @@
-#include "game/player_motion.h"
-#include "resources/level.h"
+#include "player/player_motion.h"
+#include "world/level.h"
 #include "resources/rsc_archive.h"
 #include "resources/texture_library.h"
 #include <algorithm>
@@ -150,6 +150,17 @@ void collision_test(const Level& level,const CameraProjection& camera) {
         motion.update(forward,256,level,camera);
         if (e.kind==0) check(motion.pose().x>=start.x+2048,"allowed leading edge");
         else check(motion.pose().x==start.x+1024,"must stop at last allowed increment");
+    }
+    // Level-000 entity 24 stands on open terrain. Approach its west and
+    // south faces diagonally, placing one candidate exactly on the boundary.
+    constexpr unsigned objectX = 0x7d8000, objectY = 0x58000;
+    for (bool blockX : {false, true}) {
+        const CameraPose start{objectX - (blockX ? 0x6800 + 1024 : 0),
+                               objectY - (blockX ? 0 : 0x6800 + 1024), 512};
+        PlayerMotion motion(start);
+        motion.update(forward, 0, level, camera);
+        check(motion.pose().x == start.x + (blockX ? 0 : 1024) &&
+              motion.pose().y == start.y + (blockX ? 1024 : 0), "instance slide");
     }
     interior_tests(level,camera);
     const CameraPose contact{(3u<<16)-0x6400-1024,(1u<<16)+32768,512};

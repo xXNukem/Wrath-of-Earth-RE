@@ -1,6 +1,8 @@
-#include "game/viewport.h"
+#include <vortex/platform/sdl_presentation.h>
+#include "geometry/viewport.h"
 #include "app/play_input.h"
-#include "game/primary_walls.h"
+#include "render/level_renderer.h"
+#include "render/level_assets.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -41,14 +43,12 @@ int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned th
                                           SDL_LOGICAL_PRESENTATION_LETTERBOX))
         return fail("SDL_SetRenderLogicalPresentation");
 
-    std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)> texture(
-        SDL_CreateTexture(renderer.get(), gpu ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGBA8888,
-                          gpu ? SDL_TEXTUREACCESS_TARGET : SDL_TEXTUREACCESS_STATIC,
-                          view.width(), view.height()), SDL_DestroyTexture);
+    auto texture=vortex::presentation::createFrameTexture(renderer.get(),view.width(),view.height(),
+        gpu ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGBA8888,
+        gpu ? SDL_TEXTUREACCESS_TARGET : SDL_TEXTUREACCESS_STATIC, SDL_SCALEMODE_NEAREST,std::nullopt);
     if (!texture) return fail("SDL_CreateTexture");
-    LevelRenderer scene("original", threads,scale);
-    if (!SDL_SetTextureScaleMode(texture.get(), SDL_SCALEMODE_NEAREST))
-        return fail("Scene texture setup");
+    const auto assets = LevelAssets::load("original");
+    LevelRenderer scene(assets, threads,scale);
 
 #ifdef WOE_GPU
     SDL_GPUTexture* target=nullptr;
@@ -63,44 +63,14 @@ int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned th
     SDLInput input(window.get(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
                    SDL_SCANCODE_ESCAPE},0);
-    PlaySimulation simulation(pose.value_or(initial_camera_pose(scene.level())),scene.level(),scene.projection());
+    PlaySimulation simulation(pose.value_or(initial_camera_pose(assets.level)),assets.level,assets.camera);
     bool active=false;
     if (!single_frame) SDL_SetRenderVSync(renderer.get(),1);
     while (true) {
         if (!single_frame) {
-            SDL_Event event;
-            while (SDL_PollEvent(&event)) {
-                input.handleEvent(event,active);
-                if (event.type==SDL_EVENT_QUIT || event.type==SDL_EVENT_WINDOW_CLOSE_REQUESTED)
-                    return 0;
-                if (event.type==SDL_EVENT_WINDOW_FOCUS_LOST || event.type==SDL_EVENT_WINDOW_FOCUS_GAINED) {
-                    if (event.window.windowID==input.windowId()) active=false;
-                    continue;
-                }
-                if (event.type==SDL_EVENT_KEY_DOWN && event.key.windowID==input.windowId() &&
-                    event.key.scancode==SDL_SCANCODE_ESCAPE) return 0;
-                if (!active) continue;
-                if ((event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) &&
-                    event.key.windowID==input.windowId() && !event.key.repeat) {
-                    simulation.advance(event.key.timestamp);
-                    simulation.key(event.key.scancode,event.type==SDL_EVENT_KEY_DOWN);
-                } else if (event.type==SDL_EVENT_MOUSE_MOTION && event.motion.windowID==input.windowId()) {
-                    simulation.advance(event.motion.timestamp);
-                    simulation.mouse(event.motion.xrel);
-                }
-            }
-            const auto captureStatus=input.updateCapture(true);
-            if (captureStatus==SDLInput::CaptureStatus::Failed) return fail("Mouse capture");
-            const auto now=SDL_GetTicksNS();
-            if (captureStatus==SDLInput::CaptureStatus::Ready) {
-                if (!active) simulation.reset(now);
-                active=true;
-                simulation.advance(now);
-            } else {
-                active=false;
-                simulation.reset(now);
-                SDL_Delay(8);
-            }
+            const auto result = update_play_input(input, simulation, active);
+            if (result == InputResult::quit) return 0;
+            if (result == InputResult::capture_failed) return fail("Mouse capture");
             pose=simulation.pose();
         }
 #ifdef WOE_GPU
@@ -129,11 +99,11 @@ int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned th
                 if (!surface || !SDL_SaveBMP(surface.get(), capture)) return fail("Frame capture");
                 capture = nullptr;
             }
-            if (!SDL_UpdateTexture(texture.get(), nullptr, pixels.data(), view.width() * sizeof(pixels[0])))
+            if (!SDL_RenderClear(renderer.get()) || !vortex::presentation::drawFrame(renderer.get(),texture.get(),pixels.data(),view.width()*sizeof(pixels[0])))
                 return fail("Scene texture update");
         }
-        if (!SDL_RenderClear(renderer.get()) ||
-            !SDL_RenderTexture(renderer.get(), texture.get(), nullptr, nullptr) ||
+        if ((gpu && (!SDL_RenderClear(renderer.get()) ||
+            !SDL_RenderTexture(renderer.get(), texture.get(), nullptr, nullptr))) ||
             !SDL_RenderPresent(renderer.get()))
             return fail("Frame presentation");
         if (single_frame) return 0;

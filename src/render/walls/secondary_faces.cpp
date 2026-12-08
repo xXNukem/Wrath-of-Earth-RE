@@ -1,5 +1,6 @@
-#include "game/secondary_faces.h"
-#include "resources/level.h"
+#include <vortex/core/graphics/indexed_material.h>
+#include "render/walls/secondary_faces.h"
+#include "world/level.h"
 #include "resources/shade_tables.h"
 #include "resources/normal_palette.h"
 #include <vortex/core/graphics/color.h>
@@ -53,49 +54,50 @@ std::optional<first_person::VerticalSpan> secondary_span(int scale, int boundary
 }
 
 unsigned secondary_texel_offset(const Level& level,const SecondaryHit& h) {
-    const auto& data=level.decoded();
-    const int word=0x29000+8*level.attribute(h.cell%128,h.cell/128,8)+h.side;
-    const unsigned material=data.at(word) | data.at(word+1)<<8;
+    const unsigned material = level.secondary_material(level.attribute(h.cell%128,h.cell/128,8), h.side);
     return material*1024+h.column*16;
 }
 
-void compose_secondary(const Level& level, const TextureSlots& textures, const NormalPalette& palette,
+std::optional<SecondarySurface> resolve_secondary(const Level& level,const TextureSlots& textures,
+    const ShadeTables* shades,const SecondaryHit& hit,const WallHit& primary,Viewport view) {
+    if (hit.depth<=0) return {};
+    const int scale=hit.depth==primary.depth ? primary.scale : view.scale*0x5b0000/hit.depth;
+    auto span=secondary_span(scale,hit.boundary,0,view.scale);
+    if (!span) return {};
+    const unsigned offset=secondary_texel_offset(level,hit);
+    span->offset=offset%4096;
+    const auto table=shades ? shades->wall_table(hit.shade_attribute,scale/view.scale) : std::nullopt;
+    return SecondarySurface{*span,offset/4096,require_texture(textures,offset/4096),table};
+}
+
+void compose_secondary(const Level& level, const TextureSlots& textures, const std::array<std::uint32_t,256>& colors,
                        const std::vector<SecondaryColumn>& columns,
-                       first_person::RenderWorkers& workers, WallFrame& frame, const ShadeTables* shades) {
+                       first_person::RenderWorkers& workers, WallFrame& frame, const ShadeTables* shades,
+                       vortex::first_person::SpanBatch& batch,std::vector<std::uint32_t>& samples) {
     std::size_t count = 0;
     for (const auto& col : columns) count += col.count;
     const Viewport view(int(columns.size())/scene_width);
-    std::vector<first_person::ColumnSpans> ranges(view.width());
-    std::vector<first_person::VerticalSpan> spans;
-    std::vector<std::uint32_t> samples;
-    spans.reserve(count);
+    batch.reset();
+    samples.clear();
+    batch.spans.reserve(count);
     samples.reserve(16*count);
     for (int x=0;x<view.width();++x) {
-        auto& range = ranges[x];
-        range.first = unsigned(spans.size());
         for (unsigned i=0;i<columns[x].count;++i) {
-            const auto& h = columns[x].hits[i];
-            if (h.depth <= 0) continue;
-            const auto& primary = frame.hits[x];
-            const int scale = h.depth == primary.depth ? primary.scale : view.scale*0x5b0000/h.depth;
-            const auto span = secondary_span(scale,h.boundary,unsigned(samples.size()),view.scale);
-            if (!span) continue;
-            const auto offset=secondary_texel_offset(level,h);
-            const auto& texture=textures.at(offset/4096);
-            if (!texture) throw std::runtime_error("Missing secondary texture");
-            const int base=offset%4096;
-            const auto table = shades ? shades->wall_table(h.shade_attribute, scale / view.scale) : std::nullopt;
-            for (int v=0;v<16;++v) {
-                const auto index = texture->indices[base+v];
-                const auto rgb = palette.rgb8(table ? shades->translate(*table, index) : index);
-                samples.push_back(packOpaqueRgb(rgb[0],rgb[1],rgb[2]));
-            }
-            spans.push_back(*span);
-            ++range.count;
+            const auto surface=resolve_secondary(level,textures,shades,columns[x].hits[i],frame.hits[x],view);
+            if (!surface) continue;
+            auto span=surface->span;
+            const IndexedMaterial material{surface->texture.indices.data()+span.offset,16,1,colors.data(),
+                                           surface->shade ? shades->translation(*surface->shade) : nullptr};
+            span.offset=unsigned(samples.size());
+            const auto first=samples.size();
+            samples.resize(first+16);
+            material.write(samples.data()+first,16);
+            batch.spans.push_back(span);
         }
+        batch.endColumn();
     }
-    if (!workers.composeVerticalSpans(frame.pixels,view.width(),view.height(),ranges.data(),
-                                      spans.data(),spans.size(),samples.data(),samples.size()))
+    if (!workers.composeVerticalSpans(frame.pixels,view.width(),view.height(),batch.columns.data(),
+                                      batch.spans.data(),batch.spans.size(),samples.data(),samples.size()))
         throw std::logic_error("Invalid secondary face batch");
 }
 }

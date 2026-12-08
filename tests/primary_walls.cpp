@@ -1,5 +1,9 @@
-#include "game/primary_walls.h"
-#include "resources/level.h"
+#include "render/level_renderer.h"
+#include "render/level_assets.h"
+#include "render/walls/primary_walls.h"
+#include "render/walls/wall_pass.h"
+#include "render/sprites/sprite_raster.h"
+#include "world/level.h"
 #include "resources/rsc_archive.h"
 #include "resources/normal_palette.h"
 #include "resources/texture_library.h"
@@ -15,7 +19,10 @@ auto fields(const woe::WallHit& h) {
 
 int main(int argc, char** argv) {
     using namespace vortex;
-    using woe::primary_contact;
+    const auto primary_contact=[](int kind,const vortex::GridRay& ray,const vortex::RayCellInterval& cell) {
+        const auto shape=woe::cell_shape(kind);
+        return shape ? vortex::first_person::gridCellContact(*shape,ray,cell) : std::nullopt;
+    };
     const RayCellInterval cell{1,0,1,2,gridMinX,gridMaxX};
     const GridRay ray{{0,.5},{1,0}};
     if (primary_contact(0,ray,cell)) return 1;
@@ -35,6 +42,11 @@ int main(int argc, char** argv) {
     if (!corner || corner->face != gridMinY || corner->distance != 1.25 || corner->u != 0) return 14;
     // Check the 6501h accumulator across the 32-row transition and viewport clipping.
     for (int height = 32; height < 280; ++height) {
+        woe::WallHit hit{};
+        hit.scale = height - 1;
+        std::vector<first_person::VerticalSpan> spans;
+        woe::append_primary_spans(hit, woe::Viewport{}, {}, false, 0, spans);
+        const auto& lower = spans.at(1);
         int accumulator = 0;
         int source = 0;
         for (int row = 0; row < height && row < 82; ++row) {
@@ -43,12 +55,17 @@ int main(int argc, char** argv) {
                 accumulator -= height;
                 ++source;
             }
-            if (woe::wall_row_offset(height,row) != source) return 15;
+            if (first_person::spanNumerator(lower, 82 + row) / lower.divisor != source) return 15;
         }
     }
     if (argc == 1) return 0;
-    const auto serial = woe::render_level_zero(argv[1],1,std::nullopt,woe::Shading::unshaded);
-    const auto parallel = woe::render_level_zero(argv[1],4,std::nullopt,woe::Shading::unshaded);
+    const auto assets = woe::LevelAssets::load(argv[1]);
+    woe::LevelRenderer serial_scene(assets,1), pooled_scene(assets,4);
+    const vortex::sprites::Bank bank;
+    const std::vector<woe::WorldSprite> objects;
+    const woe::SpriteBatch pre_sprite{bank, objects};
+    const auto serial = serial_scene.render(std::nullopt,woe::Shading::unshaded,&pre_sprite);
+    const auto parallel = pooled_scene.render(std::nullopt,woe::Shading::unshaded,&pre_sprite);
     if (serial.pixels != parallel.pixels || serial.ceiling_zero != parallel.ceiling_zero) return 7;
     for (int i = 0; i < 256; ++i) {
         const auto& h = serial.hits[i];
@@ -69,17 +86,16 @@ int main(int argc, char** argv) {
         {woe::CameraPose{0x198000,0x138000,1024}, 0xf7cefc1dff703805ULL, 0xd6bf92a3805b82f7ULL, 0xf4b12ede89f51958ULL},
         {woe::CameraPose{0x398000,0x6d8000,512}, 0xafe9f87b26aaa945ULL, 0, 0}
     };
-    woe::LevelRenderer serial_scene(argv[1],1), pooled_scene(argv[1],4);
     for (const auto& reference : references) {
-        const auto frame = serial_scene.render(reference.pose,woe::Shading::unshaded);
-        const auto pooled = pooled_scene.render(reference.pose,woe::Shading::unshaded);
+        const auto frame = serial_scene.render(reference.pose,woe::Shading::unshaded,&pre_sprite);
+        const auto pooled = pooled_scene.render(reference.pose,woe::Shading::unshaded,&pre_sprite);
         if (frame.pixels != pooled.pixels || frame.ceiling_zero != pooled.ceiling_zero) return 17;
         std::uint64_t records = 14695981039346656037ULL, rgb = records;
         auto feed = [](std::uint64_t& hash, unsigned byte) {
             hash = (hash ^ (byte & 255)) * 1099511628211ULL;
         };
         if (reference.shaded_rgb) {
-            const auto shaded = pooled_scene.render(reference.pose);
+            const auto shaded = pooled_scene.render(reference.pose,woe::Shading::original_static,&pre_sprite);
             std::uint64_t shaded_hash = 14695981039346656037ULL;
             for (auto pixel : shaded.pixels)
                 for (int shift : {24,16,8}) feed(shaded_hash, pixel >> shift);
@@ -133,7 +149,7 @@ int main(int argc, char** argv) {
         if (h.x != r.x || h.y != r.y || h.face != unsigned(r.face) ||
             h.depth != r.dosDepth || h.scale != 0x5b0000 / h.depth) return 10;
         // Run the small-size row generator at WOE.EXE 1042:64C9 independently.
-        const auto texture = library.read(level,h.slot);
+        const auto texture = library.read(level.library_offset(h.slot));
         if (!texture) return 11;
         const int limit = h.scale + 2;
         int accumulator = limit - 32;
@@ -158,8 +174,8 @@ int main(int argc, char** argv) {
     struct PlaneSample { int row, x, floorSlot, ceilingSlot, offset; };
     for (auto sample : {PlaneSample{81,0,7,0,3190}, PlaneSample{81,254,7,0,1291},
                         PlaneSample{9,234,227,23,3040}, PlaneSample{8,234,12,22,3147}}) {
-        const auto floor = library.read(level,sample.floorSlot).value().indices[sample.offset];
-        const auto ceiling = library.read(level,sample.ceilingSlot).value().indices[sample.offset];
+        const auto floor = library.read(level.library_offset(sample.floorSlot)).value().indices[sample.offset];
+        const auto ceiling = library.read(level.library_offset(sample.ceilingSlot)).value().indices[sample.offset];
         auto color = [&](int index) {
             const auto rgb = palette.rgb8(index);
             return vortex::packOpaqueRgb(rgb[0],rgb[1],rgb[2]);

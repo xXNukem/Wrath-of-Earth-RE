@@ -1,5 +1,7 @@
-#include "game/secondary_faces.h"
-#include "resources/level.h"
+#include "render/walls/primary_walls.h"
+#include "render/level_renderer.h"
+#include "render/walls/secondary_faces.h"
+#include "world/level.h"
 #include "resources/rsc_archive.h"
 #include "resources/normal_palette.h"
 #include <vortex/core/graphics/color.h>
@@ -35,7 +37,19 @@ int main(int, char** argv) {
         const auto four = render_level_zero(dir,4,pose,Shading::unshaded);
         if (one.pixels!=four.pixels || one.ceiling_zero!=four.ceiling_zero) return 2;
         const unsigned selector = x==79 ? 913 : 712;
-        const auto tex = lib.read(level,selector/4).value();
+        const auto tex = lib.read(level.library_offset(selector/4)).value();
+        TextureSlots slots(256);
+        slots[selector/4] = tex;
+        const auto& near = col.hits[0];
+        const auto surface = resolve_secondary(level, slots, nullptr, near, {}, Viewport{});
+        if (!surface || surface->slot != selector/4 || &surface->texture != &*slots[selector/4] ||
+            surface->span.offset != (selector%4)*1024+32*16 || surface->shade) return 10;
+        // A primary at the same depth supplies the scale. This override makes
+        // the secondary too small to draw, independently of its material.
+        WallHit tied{};
+        tied.depth = near.depth;
+        tied.scale = 1;
+        if (resolve_secondary(level, slots, nullptr, near, tied, Viewport{})) return 11;
         auto pixel = [&](unsigned index) {
             const auto rgb = palette.rgb8(index);
             return packOpaqueRgb(rgb[0],rgb[1],rgb[2]);
@@ -50,9 +64,12 @@ int main(int, char** argv) {
         }
         const auto& wall=one.hits[128];
         if (wall.y!=far_y || wall.depth!=col.hits[1].depth) return 4;
-        const auto wall_tex=lib.read(level,wall.slot).value();
+        const auto wall_tex=lib.read(level.library_offset(wall.slot)).value();
         for (int r=0;r<=wall.scale;++r) {
-            const auto v=31-wall_row_offset(wall.scale+1,r);
+            const int height = wall.scale + 1;
+            const int displacement = height < 32 ? 32 * (r + 1) / (height + 1)
+                                                 : (32 * (r + 1) - 1) / height;
+            const auto v = 31 - displacement;
             if (one.pixels[(81-r)*256+128]!=pixel(wall_tex.wall(wall.column,v))) return 5;
         }
     }

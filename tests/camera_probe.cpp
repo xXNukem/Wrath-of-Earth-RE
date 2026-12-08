@@ -1,5 +1,5 @@
-#include "game/camera.h"
-#include "resources/level.h"
+#include "geometry/camera.h"
+#include "world/level.h"
 #include "resources/rsc_archive.h"
 #include <iostream>
 

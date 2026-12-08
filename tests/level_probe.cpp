@@ -1,4 +1,4 @@
-#include "resources/level.h"
+#include "world/level.h"
 #include "resources/rsc_archive.h"
 
 #include <iostream>

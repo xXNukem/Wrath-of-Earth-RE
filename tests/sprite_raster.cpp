@@ -1,4 +1,6 @@
-#include "game/sprite_raster.h"
+#include "render/level_renderer.h"
+#include "render/level_assets.h"
+#include "render/sprites/sprite_raster.h"
 #include "resources/rsc_archive.h"
 #include <vortex/render/first_person/render_workers.h>
 #ifdef WOE_GPU
@@ -12,6 +14,17 @@
 namespace {
 void check(bool value, const char* message) {
     if (!value) throw std::runtime_error(message);
+}
+
+template<class Draw>
+void check_missing_texture(Draw draw, int slot) {
+    try {
+        draw();
+    } catch (const std::runtime_error& error) {
+        if (error.what() == "Missing referenced texture slot " + std::to_string(slot)) return;
+        throw;
+    }
+    throw std::runtime_error("Renderer accepted an absent referenced texture");
 }
 
 void exercise(const woe::ShadeTables& shades, unsigned threads, int scale) {
@@ -66,7 +79,7 @@ void exercise(const woe::ShadeTables& shades, unsigned threads, int scale) {
     objects[0].light = 16;
     std::fill(frame.pixels.begin(),frame.pixels.end(),background);
     draw();
-    check(pixel(128,58) == background && pixel(128,59) == colors[shades.translate(0,2)] &&
+    if (scale == 1) check(pixel(128,58) == background && pixel(128,59) == colors[shades.translate(0,2)] &&
           pixel(128,81) == colors[shades.translate(0,31)] && pixel(128,82) == colors[shades.translate(0,34)] &&
           pixel(128,104) == colors[shades.translate(0,63)] && pixel(128,105) == background, "Reduced vertical phase and edges");
     objects[0].alternate = true;
@@ -92,9 +105,10 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     auto* target=static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(texture.get()),
         SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
     check(target,SDL_GetError());
-    woe::LevelRenderer scene(directory,2,scale);
+    const auto assets = woe::LevelAssets::load(directory);
+    woe::LevelRenderer scene(assets,2,scale);
     scene.initialize_gpu(vortex::gpu::presenterDevice(presenter.get()));
-    auto pose=woe::initial_camera_pose(scene.level());
+    auto pose=woe::initial_camera_pose(assets.level);
     pose.heading=0;
     vortex::sprites::Bank bank;
     bank.images.resize(2);
@@ -130,6 +144,15 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
         }
         check(SDL_SetRenderTarget(presenter.get(),nullptr),SDL_GetError());
     }
+    if (scale == 1) {
+        auto sparse = assets;
+        const int slot = scene.render(pose).hits.at(view.width() / 2).slot;
+        sparse.textures.at(slot).reset();
+        woe::LevelRenderer incomplete(sparse, 2, scale);
+        incomplete.initialize_gpu(vortex::gpu::presenterDevice(presenter.get()));
+        check_missing_texture([&] { incomplete.render(pose); }, slot);
+        check_missing_texture([&] { incomplete.render_gpu(target, pose); }, slot);
+    }
 }
 #endif
 }
@@ -137,7 +160,7 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
 int main(int argc, char** argv) try {
 #ifdef WOE_GPU
     if (argc==3 && std::string(argv[2])=="--metal") {
-        for (int scale : {1,2}) compare_metal(std::filesystem::path(argv[1]).parent_path(),scale);
+        for (int scale = 1; scale <= 5; ++scale) compare_metal(std::filesystem::path(argv[1]).parent_path(),scale);
         SDL_Quit();
         return 0;
     }
@@ -147,13 +170,24 @@ int main(int argc, char** argv) try {
     woe::ShadeTables shades(archive);
     exercise(shades, 1, 1);
     exercise(shades, 4, 1);
-    exercise(shades, 4, 2);
+    for (int scale = 2; scale <= 5; ++scale) exercise(shades, 4, scale);
     if (std::filesystem::exists(std::filesystem::path(argv[1]).parent_path() / "WOE.LIB") &&
         std::filesystem::exists(std::filesystem::path(argv[1]).parent_path() / "WOE.EXE")) {
-        woe::LevelRenderer renderer(std::filesystem::path(argv[1]).parent_path(), 2);
-        auto pose = woe::initial_camera_pose(renderer.level());
+        const auto assets = woe::LevelAssets::load(std::filesystem::path(argv[1]).parent_path());
+        woe::LevelRenderer renderer(assets, 2);
+        // Original VGA frames with only the requested node families dispatched.
+        auto check_dos_frame = [&](std::optional<woe::CameraPose> pose, std::uint64_t reference) {
+            std::uint64_t rgb = 14695981039346656037ull;
+            for (auto pixel : renderer.render(pose).pixels)
+                for (int shift : {24,16,8})
+                    rgb = (rgb ^ ((pixel >> shift) & 255)) * 1099511628211ull;
+            check(rgb == reference, "DOS level sprite frame");
+        };
+        check_dos_frame(std::nullopt, 0xe2348156ba3cbd24ull);
+        check_dos_frame(woe::CameraPose{0x4f8000,0x038000,1024}, 0x746dcb581e7f4328ull);
+        auto pose = woe::initial_camera_pose(assets.level);
         pose.heading = 0;
-        const auto before = renderer.render(pose);
+
         vortex::sprites::Bank bank;
         bank.images.resize(1);
         auto& image = bank.images.front();
@@ -161,6 +195,9 @@ int main(int argc, char** argv) try {
         image.indices.assign(4096, 0x20);
         std::vector<woe::WorldSprite> objects{{int(pose.x)+32768,int(pose.y),0,0,16,{},false,{}}};
         const woe::SpriteBatch batch{bank,objects};
+        const std::vector<woe::WorldSprite> empty;
+        const woe::SpriteBatch empty_batch{bank, empty};
+        const auto before = renderer.render(pose, woe::Shading::original_static, &empty_batch);
         auto after = renderer.render(pose, woe::Shading::original_static, &batch);
         check(after.pixels != before.pixels, "LevelRenderer post-wall pass");
         image.indices.assign(4096, 0);

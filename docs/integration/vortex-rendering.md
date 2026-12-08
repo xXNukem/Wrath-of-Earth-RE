@@ -1,5 +1,38 @@
 # RE-009 — Level 000 normal-view integration
 
+The production resource readers for level descriptors and driver tables are in
+`src/resources/level_data.cpp`, `plane_tables.cpp` and `projection_tables.cpp`.
+`src/world/level.cpp` builds the spatial index and `src/player` applies movement rules.
+The camera supplies original tables to Vortex tabulated projection. LevelRenderer
+retains projection scratch across frames. Planes, primary and secondary walls
+select indexed materials in `src/render`. Both backends use resolve_primary
+and resolve_secondary. Sprite preparation selects image, placement and lighting
+before Vortex projects, clips and prepares the indexed spans. GpuScene orders
+the resulting spans for PreparedSpanScene, which owns atlas residency and submission.
+
+
+## Prepared world rendering (ARCH-017)
+
+`LevelRenderer` borrows immutable `LevelAssets`. Each renderer owns the worker pool, frame visibility, plane scratch, sprite preparation and optional GPU scene. Trace the primary and secondary walls first. Resolve cell materials for the planes, compose secondary faces, then primary walls, then visible sprites. Secondary faces do not contribute to sprite depth. Equal primary depth hides a sprite. At equal sprite depth a later submitted opaque sample wins.
+
+| Responsibility | Production entry points |
+|---|---|
+| Decode the level stream, instances, LIB and driver tables | `resources/level_stream.cpp`, `resources/instances.{h,cpp}`, `resources/texture_library.cpp`, `resources/plane_tables.cpp`, `resources/projection_tables.cpp` and `resources/level_data.cpp` |
+| Interpret the world and move the player | `world/level.cpp` resolves cell attributes, material words, initial pose and occupancy. `player/player_motion.cpp` and `player/collision.cpp` apply the movement and contact rules. |
+| Select sprite appearances | `render/sprites/level_sprites.cpp` filters placements in original tie order. `sprite_preparation.cpp` resolves directional groups and shade/effect policy. Each image supplies a 64 × 64 row-major index plane. |
+| Project and trace walls | Vortex `tableColumns`, `projectGridColumns` and `visitProjectedCells` execute the fixed arithmetic and grid traversal. WoE's wall visitor interprets the cell shape and records hits and visibility. Wall span descriptors retain the original scale, side, clipping threshold and material phase. |
+| Prepare and draw planes | `render/planes/horizontal_planes.cpp` supplies the per-cell material, source-zero ceiling key, panorama, distances and primary visibility to `renderGridPlanes`. The engine computes physical rows and coverage, preserves native pairs and adjusts UV for clipping. |
+| Prepare and draw sprites | Vortex `prepareIndexedBillboards` and `prepareIndexedSpriteSpans` produce the same ordered palette-index spans for CPU and GPU. `composeIndexedSpriteColumns` writes CPU pixels. The palette and translations remain owned by WoE. |
+| Execute the GPU scene | `integration/gpu_scene.cpp` selects semantic handles and layers. `Vortex::GPU` packs and uploads the catalog in `PreparedSpanScene::replaceMaterials` and prepares, records and submits through `submit`. The application supplies the target. |
+
+`render/visited_cells.h` describes per-frame ray visibility. `resources/texture_library.h` describes the sparse material slots. Both renderers call `require_texture` for selected LIB slots. An unvisited cell has an explicit fill material. Palette, image or shade-table edits require replacing the GPU catalog before drawing.
+
+WoE fetches Vortex revision `da31a9459618b1aa13149102e6edba7ba417cd04` through the `GIT_TAG` in `cmake/Vortex.cmake`. Extremis pins the same revision in its `external/Vortex-Engine` submodule.
+
+**Verification.** `primary_reference` checks original per-column records and shaded and unshaded pre-sprite fingerprints. `sprite_raster` checks the family-isolated DOS sprite frames. `gpu_level_reference` compares the four RGBA channels for the three poses at 1× through 5× in both shading modes. The 30 CPU captures also matched the pre-migration BMPs by SHA-256. In pose order initial, (79.5, 3.5), (25.5, 19.5), the shaded 1× file hashes are `ff34f6ccb9eb9565df673210fcd881f91c61033d00f7760d5d23e315810be124`, `0b6d54da026bdc9ec3cbd8e506d219cd750873ceb2932d069cef60729500ee02` and `66364e1ac28b610c6c3bc2e49a9ec6b567990f314ad7610705e4ecf2542e38fb`. The complete initial DOS frame includes 204 differing panel pixels tracked by IM-017.
+
+## RE-009 design record
+
 **Design decision.** Use the existing Vortex::CPU renderer and add optional low-level operations in its current raycast, plane and wall modules. The first target is a fixed-pose world view of level 000 at full detail. Gameplay, HUD and the infrared driver are separate milestones.
 
 **Evidence.** Original requirements and reproduction procedures are in [RE-008](../systems/normal-renderer.md), [RSC-006](../original/woe-rsc.md#rsc-006--level-resources-and-spatial-data) and [LIB-004/005](../original/woe-lib.md). Engine findings below refer to Vortex commit `9492fc83032d3ea43a4abebd19d123c9b9e9dcc` under VORTEX-ARCH-001. To reproduce the source audit, inspect the named symbols at that revision with `git show <revision>:<path>`. Renderer source paths below are relative to `src/vortex/render/first_person/`, with public headers in the corresponding include tree.
@@ -69,3 +102,5 @@ walk increasing Y at the listed X, check A6 bit 0 and previous A2=0 at the
 face, then continue to the first nonzero A4. The secondary_faces test also checks both centre-ray records, all visible
 rows of the near face, primary overlap and serial/four-worker frame equality.
 Matched DOS captures and fixed-point corner tie comparisons remain open.
+
+Apply the ownership review in VORTEX-ARCH-001 before implementation and verify every equivalent production path afterwards. Record the selected Vortex source or package, Git revision, local changes and any divergence from the pinned contract.

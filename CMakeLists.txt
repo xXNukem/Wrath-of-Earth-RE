@@ -13,17 +13,35 @@ add_library(woe_resources STATIC
     src/resources/rsc_archive.cpp
     src/resources/shade_tables.cpp
     src/resources/panorama.cpp
+    src/resources/projection_tables.cpp
+    src/resources/plane_tables.cpp
+    src/resources/instances.cpp
     src/resources/sprites.cpp
+    src/resources/level_data.cpp
     src/resources/level_stream.cpp
-    src/resources/level.cpp
     src/resources/texture_library.cpp
     src/resources/normal_palette.cpp)
 target_include_directories(woe_resources PUBLIC src)
+target_link_libraries(woe_resources PRIVATE Vortex::Core)
 
-add_library(woe_camera STATIC src/game/camera.cpp src/game/player_motion.cpp)
-target_link_libraries(woe_camera PUBLIC woe_resources)
+add_library(woe_world STATIC src/world/level.cpp)
+target_link_libraries(woe_world PUBLIC woe_resources)
 
-add_library(woe_scene STATIC src/game/sprite_raster.cpp src/game/sprite_preparation.cpp src/integration/scene_frame.cpp src/game/primary_walls.cpp src/game/grid_projection.cpp src/game/horizontal_planes.cpp src/game/secondary_faces.cpp)
+add_library(woe_camera STATIC src/geometry/camera.cpp)
+target_link_libraries(woe_camera PUBLIC woe_world Vortex::CPU)
+
+add_library(woe_player STATIC src/player/player_motion.cpp src/player/collision.cpp)
+target_link_libraries(woe_player PUBLIC woe_camera PRIVATE Vortex::Core)
+
+add_library(woe_scene STATIC
+    src/render/sprites/level_sprites.cpp
+    src/render/sprites/sprite_raster.cpp
+    src/render/sprites/sprite_preparation.cpp
+    src/render/level_assets.cpp
+    src/render/level_renderer.cpp
+    src/render/walls/primary_walls.cpp
+    src/render/planes/horizontal_planes.cpp
+    src/render/walls/secondary_faces.cpp)
 target_include_directories(woe_scene PUBLIC src)
 target_link_libraries(woe_scene PUBLIC Vortex::CPU woe_camera)
 
@@ -34,7 +52,7 @@ if(TARGET Vortex::GPU)
 endif()
 
 add_executable(WrathOfEarthRE src/app/main.cpp src/app/play_input.cpp)
-target_link_libraries(WrathOfEarthRE PRIVATE woe_scene woe_camera Vortex::InputSDL SDL3::SDL3)
+target_link_libraries(WrathOfEarthRE PRIVATE woe_scene woe_player Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
 if(WIN32 AND TARGET SDL3::SDL3-shared)
     add_custom_command(TARGET WrathOfEarthRE POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -61,17 +79,17 @@ if(BUILD_TESTING)
         add_test(NAME shade_tables_reference COMMAND shade_tables_test "${rsc_original}")
     endif()
     add_executable(level_test tests/level.cpp)
-    target_link_libraries(level_test PRIVATE woe_resources)
+    target_link_libraries(level_test PRIVATE woe_world)
     add_test(NAME level_synthetic COMMAND level_test)
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
     add_executable(graphics_probe tests/graphics_probe.cpp)
-    target_link_libraries(graphics_probe PRIVATE woe_resources)
+    target_link_libraries(graphics_probe PRIVATE woe_world)
     add_test(NAME graphics_synthetic COMMAND Python3::Interpreter -B
         "${PROJECT_SOURCE_DIR}/tests/graphics_synthetic.py" $<TARGET_FILE:graphics_probe>)
 
     add_executable(player_motion_test tests/player_motion.cpp)
-    target_link_libraries(player_motion_test PRIVATE woe_camera)
+    target_link_libraries(player_motion_test PRIVATE woe_player)
     add_test(NAME player_motion_time COMMAND player_motion_test time)
 
     add_executable(camera_probe tests/camera_probe.cpp)
@@ -80,12 +98,15 @@ if(BUILD_TESTING)
         "${PROJECT_SOURCE_DIR}/tests/camera_reference.py" $<TARGET_FILE:camera_probe>)
     set(woe_library "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
     if(EXISTS "${rsc_original}" AND EXISTS "${woe_library}")
+        add_executable(instances_test tests/instances.cpp)
+        target_link_libraries(instances_test PRIVATE woe_world)
+        add_test(NAME instances_000 COMMAND instances_test "${rsc_original}" "${woe_library}")
         add_executable(sprite_probe tests/sprite_probe.cpp)
-        target_link_libraries(sprite_probe PRIVATE woe_resources)
+        target_link_libraries(sprite_probe PRIVATE woe_world)
         add_test(NAME sprites_000 COMMAND Python3::Interpreter -B
             "${PROJECT_SOURCE_DIR}/tests/sprites_000.py" $<TARGET_FILE:sprite_probe> "${rsc_original}" "${woe_library}")
         add_executable(play_input_test tests/play_input.cpp src/app/play_input.cpp)
-        target_link_libraries(play_input_test PRIVATE woe_camera Vortex::InputSDL)
+        target_link_libraries(play_input_test PRIVATE woe_player Vortex::InputSDL)
         add_test(NAME play_input COMMAND play_input_test "${PROJECT_SOURCE_DIR}/original")
         foreach(check IN ITEMS displacement rotation acceleration collision)
             add_test(NAME player_motion_${check} COMMAND player_motion_test ${check} "${PROJECT_SOURCE_DIR}/original")
@@ -100,7 +121,7 @@ if(BUILD_TESTING)
                 "${sample_tools}")
         endif()
         add_executable(level_probe tests/level_probe.cpp)
-        target_link_libraries(level_probe PRIVATE woe_resources)
+        target_link_libraries(level_probe PRIVATE woe_world)
         add_test(NAME level_reference COMMAND Python3::Interpreter -B
             "${PROJECT_SOURCE_DIR}/tests/level_reference.py" $<TARGET_FILE:level_probe>
             "${rsc_original}" "${woe_library}")

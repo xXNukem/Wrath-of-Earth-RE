@@ -46,3 +46,27 @@ Verify using the existing `Re004Host.java` at C744 (through C7E2), 36C3, 383E, 3
 **Implementation boundary.** The budget counts steps, not cells or a normalized diagonal vector. In particular a nonzero speed still yields one step request when the product rounds to zero. The 80h clamp at 3967 onward is later than the movement integrator and does not establish a cap on GS:98F6 for turning or translation. Alternate input paths remain unverified here. No dynamic trajectory comparison was made.
 
 To reproduce, use the existing read-only Re004Host.java disassembler on the named instruction ranges. The private extracts are in `research/dumps/im013a-motion.log` and `im013a-timing.log`. Ghidra can display near-call targets normalized to segment 1000; subtract 0420h from those offsets to express them in segment 1042.
+
+
+## IM-016F.2 — DOS instance contact, level 000
+
+In DOSBox-X use the IM-016D drive, control and pose helpers on the private
+game copy. At 0866:1555 select the area of entity 24. Hold forward and
+set heading 0800h. At the X-only step entry 0866:3994, once EBP=0 and
+GS:9828h is −0400h, set X=7DF000h and Y=058000h. The instance centre
+at GS:5FAE7h remained (7D8000h,058000h) throughout the trace.
+
+| X before probe | Candidate X at 0866:39BD | Carry after occupancy | X after step |
+|---|---|---|---|
+| 7DF000h | 7DEC00h | 0 | 7DEC00h |
+| 7DEC00h | 7DE800h | 1 | 7DEC00h |
+
+Y stayed at 058000h. Read EDI, ESI and EFLAGS at 39BDh and the committed
+pair at GS:98B2h. Repeating the boundary probe and stopping at its taken
+branch target 0866:3AFCh verified the retained X before further simulation.
+The Release PlayerMotion entry point produced the same two positions with
+the same initial pose and two single-step forward updates (zero ticks).
+This comparison covers the axial contact. In the uninterrupted DOS trace,
+the next simulation update began a step at (7DEE00h,058200h). The cause
+of that subsequent displacement and full-frame trajectory equivalence
+remain unresolved.

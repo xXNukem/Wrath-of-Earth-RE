@@ -321,3 +321,34 @@ The frame exercises reduced-scale projection, sampling, transparency and
 full and partial primary occlusion. Its four footprints are disjoint.
 DOS comparisons for magnification, overlapping sprites, equal primary
 depth, alternate parity and independent image selection remain open.
+
+## IM-016F.1 — Type-2 textured panels
+
+**Confirmed origin and function.** N_NORM.DRV (IM-015D revision, IP equals
+file offset) reads the first instance-list descriptor at 0FC9h–0FDAh.
+Level 000 has 225 nine-byte records starting at GS:5EFCEh. At 0FE0h–1000h
+the driver tests the record's cell against the visible grid and skips
+records with bit 5 of +08h set. At 1005h it saves the record offset in
+node +22h. The projection branches on record +02h at 1018h. For example,
+1025h–10CBh transforms an endpoint at integer X and cell-centred Y.
+At 2848h–2854h it assigns type 2 and inserts the 2Ah-byte node.
+2858h advances the source by nine bytes. Dispatch word 29D5h selects
+2BE4h, which recovers the source offset and uses record word +04h
+to select a 64×64 surface texture at GS:135D1Eh + slot × 1000h (through
+2C04h). These nodes draw oriented textured panels in the world.
+
+**DOS cross-check.** In IM-016D complete.gs follow GS:1462Eh and node
+link +06h. For type 2, read the dword at +22h relative to GS:5EFCEh.
+The initial offsets in draw order are 3BAh, 3A8h and 3E7h, selecting
+slots 95h, 19h and 95h. The corresponding textures show window panels.
+The north capture gives 573h, 64Bh, 627h, 5E8h and 5FAh in the same list.
+Compare initial-after planes against isolated/initial-after using the
+IM-015H viewport addressing and initial DAC. The per-plane RGB difference
+counts are 56, 53, 54 and 41, totalling 204.
+
+**Gameplay attribution.** The host has a state-changing path for this
+list. WOE.EXE 1042:2F14–2F48 searches by cell for records with the low
+nibble of +03h below six. At 2FB1h–2FBFh it can set +08h to four.
+All three initial panel records have +03h = 88h and fall outside that
+search. The static-sprite pass therefore does not account for the 204
+pixels. A door interaction for the captured panels remains unverified.
