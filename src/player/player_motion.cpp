@@ -42,14 +42,20 @@ void PlayerMotion::Stepper::prepare(const CameraProjection& projection,int angle
     }
 }
 
-void PlayerMotion::Stepper::advance(CameraPose& p,const Level& level,bool reverse) {
+void PlayerMotion::Stepper::advance(CameraPose& p,const Level& level,bool reverse,unsigned& remaining) {
     const unsigned quadrant=((heading+(reverse ? 2048 : 0))&4095)/1024;
     const int dx=(quadrant==1 || quadrant==2) ? -1024 : 1024;
     const int dy=quadrant>=2 ? -1024 : 1024;
-    move_player_axis(level,p,yFirst,yFirst ? dy : dx);
-    if (!minor) return;
+    auto& first = yFirst ? p.y : p.x;
+    auto& second = yFirst ? p.x : p.y;
+    const auto attempted = move_player_axis(level,yFirst,first,second,yFirst ? dy : dx);
+    --remaining;
+    if (!minor) {
+        if (first != attempted) remaining = 0; // 3AFC ends this axial channel's budget.
+        return;
+    }
     if (error>=0) {
-        move_player_axis(level,p,!yFirst,yFirst ? dx : dy);
+        move_player_axis(level,!yFirst,second,attempted,yFirst ? dx : dy);
         error-=2*major;
     }
     error+=2*minor;
@@ -74,13 +80,11 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
     auto f=budget(speed,ticks), l=budget(lateral,ticks);
     while (f || l) {
         if (f) {
-            next.forward_.advance(p,level,speed>0);
-            --f;
+            next.forward_.advance(p,level,speed>0,f);
         }
         if (l) {
             // The DOS lateral direction adjustment preserves the sign in this range.
-            next.lateral_.advance(p,level,lateral>0);
-            --l;
+            next.lateral_.advance(p,level,lateral>0,l);
         }
     }
     if (speed) {

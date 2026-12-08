@@ -10,6 +10,7 @@ namespace woe {
 struct SpriteBatch {
     const vortex::sprites::Bank& bank;
     const std::vector<WorldSprite>& objects;
+    std::size_t cell_count{}; // Leading type-1 placements in a level batch.
 };
 
 using SpriteColumns = vortex::sprites::IndexedSpriteColumns;

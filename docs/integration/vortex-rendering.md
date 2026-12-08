@@ -13,7 +13,7 @@ the resulting spans for PreparedSpanScene, which owns atlas residency and submis
 
 ## Prepared world rendering (ARCH-017)
 
-`LevelRenderer` borrows immutable `LevelAssets`. Each renderer owns the worker pool, frame visibility, plane scratch, sprite preparation and optional GPU scene. Trace the primary and secondary walls first. Resolve cell materials for the planes, compose secondary faces, then primary walls, then visible sprites. Secondary faces do not contribute to sprite depth. Equal primary depth hides a sprite. At equal sprite depth a later submitted opaque sample wins.
+`LevelRenderer` borrows immutable `LevelAssets`. Each renderer owns the worker pool, frame visibility, plane scratch, sprite preparation and optional GPU scene. Trace the primary and secondary walls first. Resolve cell materials for the planes, compose secondary faces, then primary walls, then the mixed panel and sprite list. Secondary faces do not contribute to sprite depth. Equal primary depth hides a sprite. At equal sprite depth a later submitted opaque sample wins.
 
 | Responsibility | Production entry points |
 |---|---|
@@ -27,9 +27,14 @@ the resulting spans for PreparedSpanScene, which owns atlas residency and submis
 
 `render/visited_cells.h` describes per-frame ray visibility. `resources/texture_library.h` describes the sparse material slots. Both renderers call `require_texture` for selected LIB slots. An unvisited cell has an explicit fill material. Palette, image or shade-table edits require replacing the GPU catalog before drawing.
 
-WoE fetches Vortex revision `da31a9459618b1aa13149102e6edba7ba417cd04` through the `GIT_TAG` in `cmake/Vortex.cmake`. Extremis pins the same revision in its `external/Vortex-Engine` submodule.
+WoE pins Vortex revision `da31a9459618b1aa13149102e6edba7ba417cd04` through the `GIT_TAG` in `cmake/Vortex.cmake`. IM-017 requires the local extension on this base. Configure WoE with
+`-DFETCHCONTENT_SOURCE_DIR_VORTEX=../VortexEngine` (or its absolute path).
+`src/render/panels/level_panels.cpp` selects fixed segment endpoints and
+orders level objects. Vortex projects both segment faces, prepares indexed
+columns and appends billboards into the same ordered palette spans. Metal
+submits these spans using the resident palette in PreparedSpanScene.
 
-**Verification.** `primary_reference` checks original per-column records and shaded and unshaded pre-sprite fingerprints. `sprite_raster` checks the family-isolated DOS sprite frames. `gpu_level_reference` compares the four RGBA channels for the three poses at 1× through 5× in both shading modes. The 30 CPU captures also matched the pre-migration BMPs by SHA-256. In pose order initial, (79.5, 3.5), (25.5, 19.5), the shaded 1× file hashes are `ff34f6ccb9eb9565df673210fcd881f91c61033d00f7760d5d23e315810be124`, `0b6d54da026bdc9ec3cbd8e506d219cd750873ceb2932d069cef60729500ee02` and `66364e1ac28b610c6c3bc2e49a9ec6b567990f314ad7610705e4ecf2542e38fb`. The complete initial DOS frame includes 204 differing panel pixels tracked by IM-017.
+**Verification.** `primary_reference` checks original per-column records and shaded and unshaded pre-sprite fingerprints. `sprite_raster` checks the family-isolated DOS sprite frames. `gpu_level_reference` compares the four RGBA channels for the three poses at 1× through 5× in both shading modes. The 30 CPU captures also matched the pre-migration BMPs by SHA-256. In pose order initial, (79.5, 3.5), (25.5, 19.5), the shaded 1× file hashes are `ff34f6ccb9eb9565df673210fcd881f91c61033d00f7760d5d23e315810be124`, `0b6d54da026bdc9ec3cbd8e506d219cd750873ceb2932d069cef60729500ee02` and `66364e1ac28b610c6c3bc2e49a9ec6b567990f314ad7610705e4ecf2542e38fb`. The complete initial frame check in `panels_reference` includes the 204 RGB pixels contributed by panels.
 
 ## RE-009 design record
 

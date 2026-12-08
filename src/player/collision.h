@@ -1,9 +1,9 @@
 #pragma once
+#include <cstdint>
 
 namespace woe {
 class Level;
-struct CameraPose;
-
-// Commit one axial displacement if the swept footprint and destination are clear.
-void move_player_axis(const Level& level, CameraPose& pose, bool alongY, int delta);
+// Commit a clear step and return the attempted coordinate for the other axis's DOS probe.
+std::int64_t move_player_axis(const Level& level, bool alongY, std::uint32_t& axis,
+                              std::int64_t cross, int delta);
 }

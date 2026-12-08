@@ -10,7 +10,7 @@ vortex::sprites::IndexedProjection sprite_projection(const CameraPose& pose, con
 void prepare_sprites(const vortex::sprites::Bank& bank,
     const std::vector<WorldSprite>& sprites, const CameraPose& pose, const ColumnRay& forward,
     const std::vector<std::uint32_t>& primary_depth, const ShadeTables& shades, Viewport view,
-    bool unshaded, SpriteScratch& scratch) {
+    bool unshaded, SpriteScratch& scratch,bool retainEmpty) {
     auto& placements = scratch.placements;
     placements.clear();
     placements.reserve(sprites.size());
@@ -35,6 +35,6 @@ void prepare_sprites(const vortex::sprites::Bank& bank,
         return style;
     };
     vortex::sprites::prepareIndexedBillboards(sprite_projection(pose, forward, view), bank,
-                                             placements, primary_depth, resolve_style, scratch.sprites);
+                                             placements, primary_depth, resolve_style, scratch.sprites,retainEmpty);
 }
 }

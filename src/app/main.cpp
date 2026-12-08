@@ -47,7 +47,7 @@ int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned th
         gpu ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGBA8888,
         gpu ? SDL_TEXTUREACCESS_TARGET : SDL_TEXTUREACCESS_STATIC, SDL_SCALEMODE_NEAREST,std::nullopt);
     if (!texture) return fail("SDL_CreateTexture");
-    const auto assets = LevelAssets::load("original");
+    auto assets = LevelAssets::load("original");
     LevelRenderer scene(assets, threads,scale);
 
 #ifdef WOE_GPU
@@ -62,12 +62,13 @@ int run(int scale,bool gpu, woe::Shading shading, bool single_frame, unsigned th
     using vortex::input::SDLInput;
     SDLInput input(window.get(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
-                   SDL_SCANCODE_ESCAPE},0);
+                   SDL_SCANCODE_ESCAPE,SDL_SCANCODE_SPACE},0);
     PlaySimulation simulation(pose.value_or(initial_camera_pose(assets.level)),assets.level,assets.camera);
     bool active=false;
     if (!single_frame) SDL_SetRenderVSync(renderer.get(),1);
     while (true) {
         if (!single_frame) {
+            simulation.set_door_target(scene.door_target());
             const auto result = update_play_input(input, simulation, active);
             if (result == InputResult::quit) return 0;
             if (result == InputResult::capture_failed) return fail("Mouse capture");
@@ -139,12 +140,14 @@ int main(int argc, char** argv)
         else if (arg == "--pose" && i + 1 < argc) {
             const std::string_view name(argv[++i]);
             if (name == "initial") pose.reset();
+            else if (name == "door-vertical") pose = woe::CameraPose{0x128000,0x378000,0x400};
+            else if (name == "door-lateral") pose = woe::CameraPose{0x128000,0x418000,0xc00};
             else if (name == "79.5,3.5") pose = woe::CameraPose{0x4f8000,0x038000,1024};
             else if (name == "25.5,19.5") pose = woe::CameraPose{0x198000,0x138000,1024};
             else { SDL_Log("Unknown level-000 pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|79.5,3.5|25.5,19.5] [--scale 1..5] [--serial] [--unshaded] [--gpu] [--smoke-test] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|79.5,3.5|25.5,19.5|door-vertical|door-lateral] [--scale 1..5] [--serial] [--unshaded] [--gpu] [--smoke-test] [--capture file.bmp]"); return 1; }
     }
     int result = 1;
     try { result = run(scale,gpu, shading, single, threads, capture, pose); }

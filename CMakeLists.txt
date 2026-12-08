@@ -24,8 +24,8 @@ add_library(woe_resources STATIC
 target_include_directories(woe_resources PUBLIC src)
 target_link_libraries(woe_resources PRIVATE Vortex::Core)
 
-add_library(woe_world STATIC src/world/level.cpp)
-target_link_libraries(woe_world PUBLIC woe_resources)
+add_library(woe_world STATIC src/world/level.cpp src/world/doors.cpp)
+target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 
 add_library(woe_camera STATIC src/geometry/camera.cpp)
 target_link_libraries(woe_camera PUBLIC woe_world Vortex::CPU)
@@ -34,6 +34,7 @@ add_library(woe_player STATIC src/player/player_motion.cpp src/player/collision.
 target_link_libraries(woe_player PUBLIC woe_camera PRIVATE Vortex::Core)
 
 add_library(woe_scene STATIC
+    src/render/panels/level_panels.cpp
     src/render/sprites/level_sprites.cpp
     src/render/sprites/sprite_raster.cpp
     src/render/sprites/sprite_preparation.cpp
@@ -135,6 +136,14 @@ if(BUILD_TESTING)
             "${rsc_original}" "${rsc_manifest}")
     endif()
 
+    add_executable(doors_test tests/doors.cpp src/app/play_input.cpp)
+    target_link_libraries(doors_test PRIVATE woe_player woe_scene Vortex::InputSDL)
+    add_test(NAME doors_synthetic COMMAND doors_test)
+    if(EXISTS "${rsc_original}" AND EXISTS "${woe_library}" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+        add_test(NAME doors_dos_50_51 COMMAND doors_test "${PROJECT_SOURCE_DIR}/original")
+        add_test(NAME doors_dos_collision COMMAND doors_test "${PROJECT_SOURCE_DIR}/original" collision)
+    endif()
+
     add_executable(primary_walls_test tests/primary_walls.cpp)
     target_link_libraries(primary_walls_test PRIVATE woe_scene)
     add_test(NAME primary_contacts COMMAND primary_walls_test)
@@ -142,6 +151,9 @@ if(BUILD_TESTING)
         add_executable(secondary_faces_test tests/secondary_faces.cpp)
         target_link_libraries(secondary_faces_test PRIVATE woe_scene)
         add_test(NAME secondary_faces COMMAND secondary_faces_test "${PROJECT_SOURCE_DIR}/original")
+        add_executable(panels_test tests/panels.cpp)
+        target_link_libraries(panels_test PRIVATE woe_scene)
+        add_test(NAME panels_reference COMMAND panels_test "${PROJECT_SOURCE_DIR}/original")
         add_executable(panorama_test tests/panorama.cpp)
         target_link_libraries(panorama_test PRIVATE woe_scene)
         add_test(NAME panorama_reference COMMAND panorama_test "${PROJECT_SOURCE_DIR}/original")

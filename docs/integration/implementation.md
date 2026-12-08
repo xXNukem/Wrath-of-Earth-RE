@@ -20,12 +20,12 @@ The historical RE-001 through RE-009 investigations remain indexed in the [resea
 
 ## Building the reconstruction
 
-Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 historically used Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. CMake fetches the published Vortex revision pinned in `cmake/Vortex.cmake`.
+Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 historically used Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. IM-017 currently requires a local Vortex checkout containing the projected-segment extension on top of the published pin.
 
 From the repository root on macOS or Linux with a single-configuration generator:
 
 ```sh
-cmake -S . -B build/Debug -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build/Debug -DCMAKE_BUILD_TYPE=Debug -DFETCHCONTENT_SOURCE_DIR_VORTEX=../VortexEngine
 cmake --build build/Debug --parallel
 ctest --test-dir build/Debug --output-on-failure
 ./build/Debug/WrathOfEarthRE
@@ -34,7 +34,7 @@ ctest --test-dir build/Debug --output-on-failure
 Replace Debug with Release throughout for the optimized build. With Visual Studio on Windows:
 
 ```powershell
-cmake -S . -B build/vs
+cmake -S . -B build/vs -DFETCHCONTENT_SOURCE_DIR_VORTEX=../VortexEngine
 cmake --build build/vs --config Debug
 ctest --test-dir build/vs -C Debug --output-on-failure
 .\build\vs\Debug\WrathOfEarthRE.exe
@@ -278,7 +278,7 @@ The interactive scheduler consumes four PIT ticks per update (about 64 updates/s
 
 ## IM-013D and IM-013E.2 player collision
 
-Each axial request tests the candidate leading edge at transverse offset −0x6400 with a positive extent of up to 51 units. If the first sample passes and the extent is below 51, the opposite end (+0x6400) uses the remaining extent negated. Each axis uses the last accepted pose in octant order. Classes 1, 3, 4, 9 and A use the [IM-013E.1 interior tests](../original/woe-rsc.md#basic-movement-collision-re-006). Unconditional terrain and map bounds retain their IM-013D behavior. The runtime border override and occupancy veto remain pending.
+IM-013 introduced per-axis A9 terrain checks in octant order. IM-017E corrected the leading offset, single-cell sampling endpoint and handling of a veto within the movement budget. Classes 1, 3, 4, 9 and A use the [interior tests](../original/woe-rsc.md#basic-movement-collision-re-006).
 
 Run `ctest --test-dir build/Release -C Release -R '^player_motion_' --output-on-failure`. The collision case covers both axes and movement signs, class 1 fractional boundaries, both diagonal orientations, split probes, wall sliding, octant order and map edges.
 
@@ -404,7 +404,7 @@ before accepting each terrain-cleared axis step. See the
 [original registration and contact rules](../original/woe-rsc.md#im-016e1--player-collision-with-level-instances).
 Release tests cover the 278 level-000 placements, same-cell replacement,
 inactive records, inclusive corners across cell boundaries, one-unit misses
-and sliding along both faces of an instance on open terrain.
+and ordered oblique contact on both faces of an instance on open terrain.
 
 
 ## IM-016F.2 — Stored instance phase closure
@@ -425,10 +425,55 @@ DOS simulation displacement remain outside this closure.
 
 ## IM-017 — Type-2 textured panels
 
-Carry forward the [nine-byte panel list and drawing evidence](../systems/normal-renderer.md#im-016f1--type-2-textured-panels).
-The full initial DOS frame retains a 204-pixel difference when these panels
-are omitted. Panel rendering and interaction remain pending. Door behaviour
-for the captured window panels is unverified.
+The playable CPU and Metal paths draw the initial level-000 panels from the
+first instance descriptor. Level 000 contains 225 records; the initial view
+includes the three window nodes. The complete native frame agrees with the
+DOS pre-HUD reference in both palette indices and RGB. See the
+[panel projection and draw order](../systems/normal-renderer.md#im-017--initial-textured-panel-rendering).
+At scales 2–5 the renderer samples the oriented face at physical pixel centers.
+
+### IM-017C — Level 000 doors
+
+Vortex Core owns bounded integral travel, reversal and leaf translation through
+`SlidingOpening::aim`, `advance` and `displacement` (using `segmentPoint`).
+Render exposes `ProjectedSegment::crossesCenter` from the existing clipped endpoints.
+CPU and GPU use the same ordered panel list. The last centered, closed candidate
+within 0x18000 first-endpoint depth supplies the next use target, including locked doors.
+
+WoE binds original panel indices to one motion per +06/+07 chain. `LevelDoors::use`
+handles Space. `activate_cell` implements cell-based requests, including reversal
+from the current closing phase. `MotionClock` uses Core's `elapsedTicks`;
+the WoE byte accumulator resets at 30 PIT ticks and advances once per qualifying
+update. WoE selects vertical or lateral half travel, proximity and A9 deltas.
+`Level::attribute` supplies live A9 to movement. Source records and decoded
+level bytes retain their stored values. IM-017D added visual animation. Door sounds belong to IM-028.
+
+Release tests cover synthetic groups and the captured DOS 50–51 phase and A9
+sequence, including Space selection and movement collision. Other levels retain
+their existing loader. The selected Vortex checkout at `da31a94` includes the
+local IM-017 projection and indexed-rendering changes plus the IM-017C Core
+primitive, projected-center result and tests.
+
+### IM-017D — Door rendering during play
+
+WoE passes each visible leaf's live `SlidingOpening` displacement and the DOS center-column convention to Vortex Render. The original segment, primary-depth test and mixed panel/sprite draw order also apply during travel. A fully open leaf leaves the draw list. `appendSplitIndexedColumn64` translates the source halves before the existing indexed sampler applies projection-dependent row selection, clipping, transparent index zero and shade translation. Both backends consume the same spans and reuse the resident textures and palette. The selected Vortex checkout is `da31a94` with the local IM-017A/C extensions and this indexed sampler.
+
+The Release executable accepts `--pose door-vertical` and `--pose door-lateral`. Space opens the centered door. Move at least two cells away from every linked leaf to see it close. The DOS phase fingerprints are in `tests/panels.cpp`. The Metal readback exercises both complete cycles at all five scales with original and neutral shading.
+
+### IM-017E — Level 000 door collision
+
+`doors_dos_collision` exercises both door modes through PlayerMotion, the live A9 accessor and the instance veto. WoE owns the DOS probe order, terrain decisions and closure policy. The build uses the same Vortex checkout and local Core and Render extensions as IM-017D. The DOS observations include crossings, linked-leaf proximity, oblique jamb contact and both diagonal A9 classes. [DOS capture and reproduction](../systems/player-motion.md#im-017e--level-000-door-contact)
+
+### IM-017F — Level 000 closure
+
+| Owner | Verified integration |
+|---|---|
+| WoE | `decode_instances` reads 225 panels. `LevelDoors` owns Space activation, linked leaves, proximity and A9. `PlayerMotion` checks passage at 20h and renewed blocking at 9Ch through its terrain and occupancy probes. |
+| Vortex | Core supplies bounded travel and displacement. Render projects segments and samples split indexed columns. CPU and Metal consume the same spans in the DOS order selected by WoE. |
+
+WoE passed 32/32 tests each in Debug and Release. The local Vortex checkout at `da31a94` with the IM-017 extensions passed 26/26 in Release. Extremis RE `f1dd755` passed 75/75 against that checkout, including its CPU and GPU frame references.
+
+Both 17-frame cycles match DOS at 1×. CPU and Metal agree at 1–5× in both shading modes. At (18.5, 57.5) the background differs. Every door phase matches over the captured open-door background. Selector 6 uses the initial stipple phase. IM-028 owns sounds and IM-018 owns additional interactions, including cards and switches. [Phase references](../systems/normal-renderer.md#im-017d--phase-references)
 
 ### IM-016G.2B physical sprite sampling
 
@@ -479,7 +524,7 @@ Paired names below cover both the header and implementation unless an extension 
 
 WoE started from c352388 with local IM-016 changes. Both the development checkout and the WoE dependency declaration identify Vortex 655b300. Building this state also requires the local public sprite sampling header. Extremis 297c948 bundles 5ec4fe7. The two intervening Vortex commits add CPU span composition and GPU prepared spans. The local sampling work predates this review.
 
-The pre-change WoE Release suite passed 28/28. Final Debug and Release builds with Metal each passed 28/28, including CPU/Metal RGBA equality at three poses, five scales and both shading settings. The reorganized Release CPU-only build passed 26/26. The three 1× Release CPU pose captures matched the pre-change images byte for byte. The sprite test checked the two family-isolated DOS frame hashes. The private IM-015H replay matched all indices, including 266 changed pixels. The existing tests cover player motion, collision, original resource inventories and fractional sprite sampling. The full initial DOS scene still differs by the 204 pixels documented under IM-017.
+The pre-change WoE Release suite passed 28/28. Final Debug and Release builds with Metal each passed 28/28, including CPU/Metal RGBA equality at three poses, five scales and both shading settings. The reorganized Release CPU-only build passed 26/26. The three 1× Release CPU pose captures matched the pre-change images byte for byte. The sprite test checked the two family-isolated DOS frame hashes. The private IM-015H replay matched all indices, including 266 changed pixels. The existing tests cover player motion, collision, original resource inventories and fractional sprite sampling. At this milestone the initial frame still differed at 204 RGB pixels. IM-017 subsequently reproduced them with the three window panels.
 
 Extremis passed 44/44 tests in Debug and Release against separate installations of the local engine. A Debug run with SDL_AUDIO_DRIVER forced to dummy failed the unavailable-driver test. The complete suite passed in its normal environment. The raycast check found 2,469,600 equivalent hits over 30 levels. Vortex passed 16/16 tests per configuration with GPU enabled and 14/14 in the portable Release build with SDL disabled. The six Release Metal demo checks passed for walls, planes, sprites, materials, effects and fisheye within their existing tolerances.
 
@@ -496,7 +541,7 @@ To reproduce, build Vortex in each configuration with VORTEX_ENABLE_GPU and VORT
 
 ### ARCH-005
 
-The pinned Vortex revision includes sprite sampling. Primary walls share prepared spans, including the original zero-index mask. The host selects shade tables and texture columns. Vortex composes the resolved samples on CPU and GPU. Type-2 panels remain pending.
+The pinned Vortex revision includes sprite sampling. Primary walls share prepared spans, including the original zero-index mask. The host selects shade tables and texture columns. Vortex composes the resolved samples on CPU and GPU. IM-017 subsequently added type-2 panels.
 
 ### ARCH-007
 

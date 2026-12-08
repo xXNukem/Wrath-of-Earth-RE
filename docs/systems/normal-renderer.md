@@ -352,3 +352,61 @@ nibble of +03h below six. At 2FB1h–2FBFh it can set +08h to four.
 All three initial panel records have +03h = 88h and fall outside that
 search. The static-sprite pass therefore does not account for the 204
 pixels. A door interaction for the captured panels remains unverified.
+
+### IM-017 — Initial textured panel rendering
+
+At 1018h–1B8Ah a record spans one cell along X at Y+½ or along Y at
+X+½. Bit 6 of +03h selects a corner-to-corner segment (1B8Bh–2854h).
+The second diagonal starts at X+1,Y. Both sides retain the record's
+endpoint order. GS:98CA/98CE supply the fixed camera basis. Each signed
+product is floored before addition. The clipped endpoints carry projected
+X, integer half-height and texture phase. The middle screen ray supplies
+the third phase sample. Native coverage starts at the integer first X
+and walks 1+floor(abs(delta X)) columns toward the second endpoint.
+
+The dispatch at 2BE4h–2E23h steps height by integer error and advances
+texture phase by first and second differences; the selected column is
+reversed. Depth starts at the *unclipped* first endpoint and advances
+linearly by the endpoint depth difference over that column count.
+3966h–39EEh rejects primary depth less than or equal to this signed
+column depth. The ordinary initial texture dispatch uses the generated
+paired vertical sampler, cell A0 and the column's integer scale.
+Source index zero preserves the underlying pixel before translation.
+The +03h low-six-bit selector 6 instead paints the slot byte on
+alternating rows/columns (4062h–41E3h, initial display phase).
+
+After secondary and primary walls, the driver inserts type 1, then type 2,
+then type 4 into the same draw list. At 37A0h a new panel precedes another
+panel when its two clipped endpoint heights have a smaller sum. Against
+a sprite it precedes a smaller first depth. At 3746h a new sprite uses
+strictly greater depth against either kind. Equal comparisons retain
+insertion order. This pair-dependent insertion cannot be replaced with
+a single depth sort. The initial GS list interleaves all three windows
+among the 14 type-1 nodes.
+
+The four IM-016D initial-after planes, sampled at 256y+floor(x/4)
+in plane x mod 4, give 41,984 pre-HUD indices. The complete and
+type-2-disabled frames differ at 206 indices and 204 initial-DAC RGB
+pixels. The complete initial port frame matches both the original indices
+(FNV-1a 64 `b564b7318b394c95`) and RGB bytes (`cc22c48c6eb20dfa`).
+The family-isolated index fingerprint is `de911448ef0f5d3c`.
+
+### IM-017B — Puertas del nivel 000
+
+Registro `GS:5EFCEh+9i`. +00/+01 dan X/Y, +02 orienta el segmento, +04 selecciona textura. Según `+03&0Fh`, hay ocho puertas dobles verticales (0), 98 simples laterales (2), un panel tramado (6) y 110 paneles (8), incluidas las tres ventanas iniciales. Bit 6 indica diagonal.
+
+WOE.EXE 1042:2DC8–2EF9 acepta uso sobre un panel centrado, profundidad ≤1,5 celdas, selector ≤4 y +08=0. Bit 7 de +03 bloquea apertura directa. 2EFC–300F busca por celda y selector <6. Ambas rutas retroceden por +07 y propagan por +06 (FFh termina).
+
+DA39–DB41 actualiza +08 cuando GS:14634h acumula ≥30 ticks PIT y se reinicia (2D7A,D9E1). Apertura 04h…20h, paso 4. N_NORM.DRV 39B8–4059 separa las mitades desde el centro, verticalmente (0) u horizontalmente (2), `+08&1Fh` texeles por mitad sobre segmento fijo. 20h oculta el panel (0FF7) y resta 30h a A9. Cuando todas las hojas quedan a distancia Chebyshev >1 celda, restaura A9, inicia 9Ch y reduce la fase hasta cero.
+
+DOSBox-X, registros 50–51, (18,56)/(19,56): Espacio abrió ambas. A9 recorrió 80h→50h→80h (bloqueo→paso→bloqueo). El cierre comenzó al recolocar al jugador de (18,57) a (18,59) con el depurador.
+
+VORTEX-ARCH-001 permite reutilizar `projectTexturedSegment`, `segmentPoint` y `dynamicSurfaces`. WoE conserva activación, enlaces, reloj, textura y colisión A9.
+
+### IM-017D — Phase references
+
+At 3A10h–3FDAh, the vertical sampler places the remaining source rows at the two ends of a 64-byte column and clears its middle. At 4004h–4059h, a lateral column below 32 samples U+travel through column 32 inclusive. The opposite half samples U−travel down to column 32 inclusive. The full-open test at 0FF7h takes precedence over both.
+
+DOSBox-X level 000 captures use the IM-017B phase bytes. The vertical view is (18.5,55.5), heading 0400h, records 50–51. The lateral view is (18.5,65.5), heading 0C00h, record 78. At 0866:1555h set the pose. At N_NORM:0015h set +08h on the selected records and replay from 0009h on the same host frame. Read the four VGA planes at 0015h with the IM-016D addressing. This holds the background fixed through the opening and closing sequence.
+
+SHA-256 of the concatenated 17 pre-HUD index frames, including both closed endpoints, is `3225a019f22db8ce8b320312c0c3a6e0d17a302bf3c0e69c5041bd3de0ec353a` (vertical) and `15e0c101c3c2d25de30cd16cc83682b67eae12c1fc892762d68b7fdd1b913bff` (lateral). All 41,984 indices match per frame in both views. The private IM-017D debugger log has SHA-256 `137c0654ab7afc65215f776a2cd2a730331b025a82578ca069757dc6e7ea7a10`, with driver replays from line 5204 (lateral) and 5359 (vertical). In the additional IM-017B view at (18.5,57.5), full scene backgrounds differed. Composing the door spans over the captured open-door background matched all phases there.

@@ -1,5 +1,5 @@
 #include "render/level_renderer.h"
-#include "render/level_assets.h"
+#include "door_render_cycle.h"
 #include "render/sprites/sprite_raster.h"
 #include "resources/rsc_archive.h"
 #include <vortex/render/first_person/render_workers.h>
@@ -105,7 +105,7 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     auto* target=static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(texture.get()),
         SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
     check(target,SDL_GetError());
-    const auto assets = woe::LevelAssets::load(directory);
+    auto assets = woe::LevelAssets::load(directory);
     woe::LevelRenderer scene(assets,2,scale);
     scene.initialize_gpu(vortex::gpu::presenterDevice(presenter.get()));
     auto pose=woe::initial_camera_pose(assets.level);
@@ -127,10 +127,11 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     tied.alternate=true;
     std::vector<woe::WorldSprite> objects{near,far,tied};
     const woe::SpriteBatch batch{bank,objects};
-    for (auto shading : {woe::Shading::original_static,woe::Shading::unshaded}) {
-        auto expected=scene.render(pose,shading,&batch).pixels;
-        check(expected!=scene.render(pose,shading).pixels,"Synthetic sprites must be visible");
-        scene.render_gpu(target,pose,shading,&batch);
+    auto compare = [&](woe::CameraPose camera, woe::Shading shading, const woe::SpriteBatch* override) {
+        const auto expected = scene.render(camera, shading, override).pixels;
+        if (override)
+            check(expected != scene.render(camera, shading).pixels, "Synthetic sprites must be visible");
+        scene.render_gpu(target, camera, shading, override);
         check(SDL_SetRenderTarget(presenter.get(),texture.get()),SDL_GetError());
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> raw(
             SDL_RenderReadPixels(presenter.get(),nullptr),SDL_DestroySurface);
@@ -143,7 +144,17 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
             check(std::equal(row,row+view.width(),expected.begin()+y*view.width()),"CPU/Metal RGBA mismatch");
         }
         check(SDL_SetRenderTarget(presenter.get(),nullptr),SDL_GetError());
-    }
+    };
+    for (auto shading : {woe::Shading::original_static, woe::Shading::unshaded})
+        compare(pose, shading, &batch);
+
+    // Reuse the same resident scene through both full opening and closing cycles.
+    auto compare_phase = [&](woe::CameraPose camera, int) {
+        for (auto shading : {woe::Shading::original_static, woe::Shading::unshaded})
+            compare(camera, shading, nullptr);
+    };
+    door_test::cycle(assets, scene, door_test::vertical, 50, compare_phase);
+    door_test::cycle(assets, scene, door_test::lateral, 78, compare_phase);
     if (scale == 1) {
         auto sparse = assets;
         const int slot = scene.render(pose).hits.at(view.width() / 2).slot;
@@ -178,7 +189,7 @@ int main(int argc, char** argv) try {
         // Original VGA frames with only the requested node families dispatched.
         auto check_dos_frame = [&](std::optional<woe::CameraPose> pose, std::uint64_t reference) {
             std::uint64_t rgb = 14695981039346656037ull;
-            for (auto pixel : renderer.render(pose).pixels)
+            for (auto pixel : renderer.render(pose,woe::Shading::original_static,nullptr,woe::LevelObjects::sprites_only).pixels)
                 for (int shift : {24,16,8})
                     rgb = (rgb ^ ((pixel >> shift) & 255)) * 1099511628211ull;
             check(rgb == reference, "DOS level sprite frame");

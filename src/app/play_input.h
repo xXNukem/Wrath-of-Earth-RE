@@ -8,17 +8,20 @@ namespace woe {
 // order so late presentation cannot apply a new key state to earlier steps.
 class PlaySimulation {
 public:
-    PlaySimulation(CameraPose pose,const Level& level,const CameraProjection& camera)
+    PlaySimulation(CameraPose pose,Level& level,const CameraProjection& camera)
         : player_(pose),level_(level),camera_(camera) {}
     void reset(std::uint64_t now);
     void advance(std::uint64_t now);
     void key(SDL_Scancode code,bool down);
     void mouse(float dx);
+    void set_door_target(std::optional<std::size_t> target) { doorTarget_ = target; }
     CameraPose pose() const { return player_.pose(); }
 private:
     PlayerMotion player_;
-    const Level& level_;
+    Level& level_;
     const CameraProjection& camera_;
+    std::optional<std::size_t> doorTarget_;
+    bool useHeld_{};
     MotionClock clock_;
     std::uint64_t last_{};
     unsigned pendingTicks_{};

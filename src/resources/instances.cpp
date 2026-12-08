@@ -46,6 +46,6 @@ std::int32_t EntitySpriteInstance::y() const { return coordinate(raw.data() + 4)
 LevelInstances decode_instances(const std::vector<std::uint8_t>& decoded) {
     if (decoded.size() < payload + payload_size)
         throw std::runtime_error("Truncated level instance block");
-    return {read_list<CellSpriteInstance>(decoded, 2), read_list<EntitySpriteInstance>(decoded, 1)};
+    return {read_list<PanelInstance>(decoded, 0), read_list<CellSpriteInstance>(decoded, 2), read_list<EntitySpriteInstance>(decoded, 1)};
 }
 }

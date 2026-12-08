@@ -31,7 +31,7 @@ private:
         int heading=-1, major{}, minor{}, error{};
         bool yFirst{};
         void prepare(const CameraProjection&,int angle);
-        void advance(CameraPose&,const Level&,bool reverse);
+        void advance(CameraPose&,const Level&,bool reverse,unsigned& remaining);
     };
     CameraPose pose_;
     int longitudinal_{};

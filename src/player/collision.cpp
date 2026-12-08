@@ -1,11 +1,11 @@
 #include "player/collision.h"
 #include "world/level.h"
-#include "geometry/camera.h"
 #include <algorithm>
 
 namespace woe {
 namespace {
-constexpr int footprint = 0x6400;
+constexpr int transverseRadius = 0x6400;
+constexpr int leadingOffset = 0x6800;
 
 bool passable(const Level& level, bool alongY, std::int64_t edge,
               std::int64_t side, int span) {
@@ -36,18 +36,20 @@ bool passable(const Level& level, bool alongY, std::int64_t edge,
 
 }
 
-void move_player_axis(const Level& level, CameraPose& pose, bool alongY, int delta) {
-    auto& axis = alongY ? pose.y : pose.x;
-    const std::int64_t cross = alongY ? pose.x : pose.y;
+std::int64_t move_player_axis(const Level& level, bool alongY, std::uint32_t& axis,
+                              std::int64_t cross, int delta) {
     const auto candidate = std::int64_t(axis) + delta;
-    const auto edge = candidate + (delta > 0 ? footprint : -footprint);
-    const auto first = cross - footprint;
-    // The original counts 51 transverse units, including the first endpoint.
+    const auto edge = candidate + (delta > 0 ? leadingOffset : -leadingOffset);
+    const auto first = cross - transverseRadius;
+    const auto last = cross + transverseRadius;
     constexpr int width = 51;
-    const int span = std::min(width, 64 - (static_cast<std::uint16_t>(first) >> 10));
-    if (!passable(level, alongY, edge, first, span)) return;
-    if (span < width && !passable(level, alongY, edge, cross + footprint, span - width)) return;
-    if (level.occupied(alongY ? cross : candidate, alongY ? candidate : cross)) return;
-    axis = static_cast<std::uint32_t>(candidate);
+    const int available = 64 - (static_cast<std::uint16_t>(first) >> 10);
+    const bool split = available < width;
+    // C9CD/CA9D dispatch a single-cell probe from the positive endpoint with CX = -51.
+    if ((!split || passable(level, alongY, edge, first, available)) &&
+        passable(level, alongY, edge, last, split ? available - width : -width) &&
+        !level.occupied(alongY ? cross : candidate, alongY ? candidate : cross))
+        axis = static_cast<std::uint32_t>(candidate);
+    return candidate;
 }
 }

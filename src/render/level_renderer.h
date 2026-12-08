@@ -12,6 +12,7 @@ struct SDL_GPUTexture;
 namespace woe {
 struct LevelAssets;
 struct SpriteBatch;
+enum class LevelObjects { all, sprites_only };
 
 class LevelRenderer {
 public:
@@ -19,13 +20,14 @@ public:
     LevelRenderer(const LevelAssets& assets, unsigned threads, int scale=1);
     LevelRenderer(const LevelAssets&&, unsigned, int = 1) = delete;
     ~LevelRenderer();
+    std::optional<std::size_t> door_target() const;
 #ifdef WOE_GPU
     void initialize_gpu(SDL_GPUDevice* device);
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
                     Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr);
 #endif
     WallFrame render(std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static,
-                     const SpriteBatch* sprites = nullptr);
+                     const SpriteBatch* sprites = nullptr, LevelObjects objects = LevelObjects::all);
 
 private:
     struct State;

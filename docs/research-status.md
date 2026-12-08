@@ -2,9 +2,11 @@
 
 ## Current milestone
 
-The functional roadmap is paused before IM-017. The [architecture review](integration/implementation.md#arch-001-to-arch-003--current-module-ownership) records module ownership and cross-consumer validation. WoE performance remains scheduled for IM-034.
+IM-017 is closed for level-000 panels and doors. IM-018 covers additional interactions and IM-028 covers door sounds. [Validation results and remaining graphical limitation](integration/implementation.md#im-017f--level-000-closure)
 
-[IM-013 closed](integration/implementation.md#im-013f-movement-and-collision-phase-closure) for digital movement and static terrain collision. Debug and Release each passed 21/21 WoE tests, including graphics references and frame-cadence independence. Dynamic collision and DOS trajectory validation remain pending.
+The [architecture review](integration/implementation.md#arch-001-to-arch-003--current-module-ownership) records module ownership and cross-consumer validation. WoE performance remains scheduled for IM-034.
+
+[IM-013 closed](integration/implementation.md#im-013f-movement-and-collision-phase-closure) for digital movement and static terrain collision. Debug and Release each passed 21/21 WoE tests, including graphics references and frame-cadence independence.
 
 IM-013A confirmed the live timer, digital speed limits, turn integration and translation step budgets. IM-013A.2 verified all 16 longitudinal acceleration and decay coefficients and their selection by the A5 high nibble. IM-013A.3 confirmed the signed error recurrence, octant dispatch and longitudinal-first interleaving for unobstructed oblique motion. See [player motion](systems/player-motion.md).
 

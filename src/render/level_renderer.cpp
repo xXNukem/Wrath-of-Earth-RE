@@ -2,6 +2,7 @@
 #include "render/walls/wall_pass.h"
 #include "render/planes/horizontal_planes.h"
 #include "render/level_assets.h"
+#include "render/panels/level_panels.h"
 #include "render/sprites/level_sprites.h"
 #ifdef WOE_GPU
 #include "integration/gpu_scene.h"
@@ -18,6 +19,7 @@ using namespace vortex;
 struct LevelRenderer::State {
     const LevelAssets& assets;
     LevelSprites level_sprites;
+    LevelPanels panels;
     CameraPose initial_pose;
     first_person::RenderWorkers workers;
 
@@ -41,16 +43,25 @@ struct LevelRenderer::State {
         : assets(data), level_sprites(data.level), initial_pose(initial_camera_pose(data.level)),
           workers(threads), view(viewport) {}
 
-    WallFrame render(CameraPose pose, Shading shading, const SpriteBatch* sprites);
+    const SpriteColumns& objects(CameraPose pose,ColumnRay forward,Shading shading,
+                                 const std::vector<WallHit>& hits,const SpriteBatch* override) {
+        panels.useTarget.reset();
+        if(override) return sprite_spans(*override,pose,forward,assets.shade_tables,view,shading,hits,sprite_scratch);
+        return panels.prepare(assets,visited,level_sprites.visible(visited),pose,forward,view,shading,hits,sprite_scratch);
+    }
+
+    WallFrame render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families);
 };
 
 LevelRenderer::LevelRenderer(const LevelAssets& assets, unsigned threads, int scale)
     : state_(std::make_unique<State>(assets, threads, Viewport(scale))) {}
 
+std::optional<std::size_t> LevelRenderer::door_target() const { return state_->panels.useTarget; }
+
 LevelRenderer::~LevelRenderer() = default;
 
-WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites) {
-    return state_->render(view.value_or(state_->initial_pose), shading, sprites);
+WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,LevelObjects families) {
+    return state_->render(view.value_or(state_->initial_pose), shading, sprites,families);
 }
 
 WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
@@ -74,13 +85,12 @@ void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> 
     render_horizontal_planes(s.assets.planes,s.assets.level,s.assets.textures,s.assets.sky,pose,forward,s.visited,
                              s.workers,s.geometry,GpuScene::plane_interval,s.gpu.get(),
                              shading == Shading::original_static ? &s.assets.shade_tables : nullptr, &s.planeScratch);
-    const auto batch = sprites ? *sprites : s.level_sprites.visible(s.visited);
     s.gpu->draw(target,s.assets.level,s.geometry.hits,s.secondary,shading,
-                sprite_spans(batch,pose,forward,s.assets.shade_tables,s.view,shading,s.geometry.hits,s.sprite_scratch));
+                s.objects(pose,forward,shading,s.geometry.hits,sprites));
 }
 #endif
 
-WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const SpriteBatch* sprites) {
+WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families) {
     const auto* shades = shading == Shading::original_static ? &assets.shade_tables : nullptr;
     WallFrame frame{std::vector<std::uint32_t>(view.width()*view.height(),packOpaqueRgb(0,0,0)), std::vector<WallHit>(view.width()),
                     std::vector<std::uint8_t>(view.width()*view.horizon())};
@@ -88,9 +98,12 @@ WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const S
     render_horizontal_planes(assets.planes, assets.level, assets.textures, assets.sky, pose, forward, visited, workers, frame, nullptr, nullptr, shades, &planeScratch);
     compose_secondary(assets.level,assets.textures,assets.planes.colors,secondary,workers,frame,shades,spans,samples);
     draw_primary_walls(assets.textures, assets.planes, view, shades, workers, frame,spans,samples);
-    const auto batch = sprites ? *sprites : level_sprites.visible(visited);
-    if (!batch.objects.empty())
-        draw_sprites(batch, pose, forward, assets.shade_tables, assets.planes.colors, workers, view, shading, frame,&spans,&sprite_scratch);
+    std::optional<SpriteBatch> isolated;
+    if(families==LevelObjects::sprites_only && !sprites) { isolated.emplace(level_sprites.visible(visited)); sprites=&*isolated; }
+    const auto& columns=objects(pose,forward,shading,frame.hits,sprites);
+    if(!vortex::sprites::composeIndexedSpriteColumns(columns,assets.planes.colors,workers,spans,
+                                                     view.width(),view.height(),frame.pixels))
+        throw std::logic_error("Invalid object span batch");
     return frame;
 }
 }

@@ -100,7 +100,7 @@ void interior_tests(const Level& level,const CameraProjection& camera) {
             }
             check(found,"missing isolated conditional terrain fixture");
             for (int sign : {-1,1}) {
-                const unsigned axis=((alongY ? y : x)<<16)+u-sign*(0x6400+1024);
+                const unsigned axis=((alongY ? y : x)<<16)+u-sign*(0x6800+1024);
                 const unsigned cross=((alongY ? x : y)<<16)+v+(second ? -0x6400 : 0x6400);
                 CameraPose start{alongY ? cross : axis,alongY ? axis : cross,
                                  static_cast<std::uint16_t>(alongY ? 1024 : 0)};
@@ -128,11 +128,11 @@ void interior_tests(const Level& level,const CameraProjection& camera) {
             const int u=(kind==4 || kind==10) ? 63-target : target;
             probe(kind,(u<<10)+1023,side<<10,second,blocked);
         };
-        // One sample from 8 to 59. A split ending at 20 spans 20 to -1.
-        diagonal(7,8,false,false);
-        diagonal(8,8,false,true);
-        diagonal(59,8,false,true);
-        diagonal(60,8,false,false);
+        // Single-cell probe from 58 back to 7. A split ending at 20 spans 20 to -1.
+        diagonal(6,8,false,false);
+        diagonal(7,8,false,true);
+        diagonal(58,8,false,true);
+        diagonal(59,8,false,false);
         diagonal(0,20,true,true);
         diagonal(20,20,true,true);
         diagonal(21,20,true,false);
@@ -145,7 +145,7 @@ void collision_test(const Level& level,const CameraProjection& camera) {
     struct Example { unsigned x,y,kind; };
     for (const Example e : {Example{9,1,0}, {2,1,2}, {17,1,8}}) {
         check((level.attribute(e.x+1,e.y,9)>>4)==e.kind,"collision fixture");
-        const CameraPose start{((e.x+1)<<16)-0x6400-2048,(e.y<<16)+32768,0};
+        const CameraPose start{((e.x+1)<<16)-0x6800-2048,(e.y<<16)+32768,0};
         PlayerMotion motion(start);
         motion.update(forward,256,level,camera);
         if (e.kind==0) check(motion.pose().x>=start.x+2048,"allowed leading edge");
@@ -159,8 +159,8 @@ void collision_test(const Level& level,const CameraProjection& camera) {
                                objectY - (blockX ? 0 : 0x6800 + 1024), 512};
         PlayerMotion motion(start);
         motion.update(forward, 0, level, camera);
-        check(motion.pose().x == start.x + (blockX ? 0 : 1024) &&
-              motion.pose().y == start.y + (blockX ? 1024 : 0), "instance slide");
+        check(motion.pose().x == start.x &&
+              motion.pose().y == start.y + (blockX ? 1024 : 0), "ordered instance contact");
     }
     interior_tests(level,camera);
     const CameraPose contact{(3u<<16)-0x6400-1024,(1u<<16)+32768,512};

@@ -3,7 +3,7 @@
 #include <cstdlib>
 namespace woe {
 Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize) {
-    Level level(LevelData::load(archive,number,librarySize));
+    Level level(LevelData::load(archive,number,librarySize),number);
     level.occupants_.assign(128 * 128, -1);
     for (std::size_t i = 0; i < level.instances().entities.size(); ++i) {
         const auto& record = level.instances().entities[i];
@@ -12,6 +12,11 @@ Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize)
             level.occupants_[y * 128 + x] = static_cast<int>(i);
     }
     return level;
+}
+
+std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
+    const auto stored = LevelData::attribute(x, y, plane);
+    return plane == 9 ? doors.passage(x, y, stored) : stored;
 }
 
 bool Level::occupied(std::int64_t x, std::int64_t y) const {

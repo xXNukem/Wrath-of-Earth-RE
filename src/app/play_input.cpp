@@ -1,4 +1,5 @@
 #include "app/play_input.h"
+#include "world/level.h"
 #include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <cmath>
@@ -10,6 +11,7 @@ void PlaySimulation::reset(std::uint64_t now) {
     pendingTicks_=0;
     mouseRemainder_=0;
     actions_={};
+    useHeld_=false;
     shiftLeft_=shiftRight_=false;
     player_=PlayerMotion(player_.pose());
 }
@@ -24,7 +26,10 @@ void PlaySimulation::advance(std::uint64_t now) {
         while (pendingTicks_>=ticksPerUpdate) {
             actions_.mouseTurn=int(std::trunc(mouseRemainder_));
             mouseRemainder_-=actions_.mouseTurn;
+            if (useHeld_ && doorTarget_) level_.doors.use(*doorTarget_);
             player_.update(actions_,ticksPerUpdate,level_,camera_);
+            const auto pose = player_.pose();
+            level_.doors.update(ticksPerUpdate, pose.x >> 16, pose.y >> 16);
             pendingTicks_-=ticksPerUpdate;
         }
     }
@@ -32,6 +37,7 @@ void PlaySimulation::advance(std::uint64_t now) {
 
 void PlaySimulation::key(SDL_Scancode code,bool down) {
     switch (code) {
+        case SDL_SCANCODE_SPACE: useHeld_=down; break;
         case SDL_SCANCODE_W: actions_.forward=down; break;
         case SDL_SCANCODE_S: actions_.backward=down; break;
         case SDL_SCANCODE_A: actions_.strafeLeft=down; break;

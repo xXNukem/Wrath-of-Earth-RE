@@ -13,7 +13,7 @@ void check(bool valid,const char* why) { if (!valid) throw std::runtime_error(wh
 bool same(CameraPose a,CameraPose b) {
     return a.heading==b.heading && a.x==b.x && a.y==b.y;
 }
-CameraPose replay(const Level& level,const CameraProjection& projection,unsigned frameMS) {
+CameraPose replay(Level& level,const CameraProjection& projection,unsigned frameMS) {
     PlaySimulation sim({64u<<16,64u<<16,0},level,projection);
     sim.reset(0);
     for (unsigned t=0;t<=1000;++t) {

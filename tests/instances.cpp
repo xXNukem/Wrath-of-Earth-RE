@@ -33,6 +33,8 @@ int main(int argc, char** argv) {
     woe::RscArchive archive(argv[1]);
     const auto level = woe::Level::load(archive, 0, std::filesystem::file_size(argv[2]));
     const auto instances = level.instances();
+    require(instances.panels.size()==225 && instances.panels.at(0x3ba/9).slot()==0x95 &&
+            instances.panels.at(0x3a8/9).slot()==0x19, "Panel descriptors");
     const auto bank = level.sprites();
     require(instances.cells.size() == 721 && instances.entities.size() == 278, "List counts");
     require(fingerprint(instances.entities) == 0x9bdf06a540a3a065ull, "Type 4 record contents");
@@ -73,6 +75,9 @@ int main(int argc, char** argv) {
     }
 
     auto damaged = level.decoded();
+    damaged[0x29c04] ^= 1;
+    expect_invalid(damaged);
+    damaged=level.decoded();
     damaged[0x29c10] ^= 1; // Type 1 count disagrees with the following descriptor.
     expect_invalid(damaged);
     damaged = level.decoded();

@@ -31,7 +31,13 @@ struct EntitySpriteInstance {
     std::uint8_t orientation() const { return raw[18]; }
 };
 
+struct PanelInstance {
+    std::array<std::uint8_t,9> raw;
+    unsigned slot() const { return raw[4] | (unsigned(raw[5]) << 8); }
+};
+
 struct LevelInstances {
+    std::vector<PanelInstance> panels;
     std::vector<CellSpriteInstance> cells;
     std::vector<EntitySpriteInstance> entities;
 };

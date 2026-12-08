@@ -70,3 +70,20 @@ This comparison covers the axial contact. In the uninterrupted DOS trace,
 the next simulation update began a step at (7DEE00h,058200h). The cause
 of that subsequent displacement and full-frame trajectory equivalence
 remain unresolved.
+
+## IM-017E — Level 000 door contact
+
+DOSBox-X, reference WOE.EXE identified above. At 0866:1555h set the pose,
+seed the IM-017B use phase 04h and run DA39h to DB43h for each door tick.
+Read +08h and A9 after the tick. Prepare a forward step at C6F6h with
+EBP=0, SI=heading and DX=1. Read GS:98B2h/98B6h at the selected step's
+return. The private capture `research/validation/im017e/collision.log`
+has SHA-256 `ef275c53e4c695e10addd30d8420c30b218ab432978bc6f0830d053d373a2f17`.
+
+| DOS probes (capture lines) | Result |
+|---|---|
+| Linked vertical leaves 50–51 and lateral leaf 78 (1–81) | Both block through 1Ch, admit movement at 20h and block again at 9Ch. The player's cell or a diagonal neighbour of the last leaf holds the entire group open. Returning during closure allows 9Ch to advance to 98h. |
+| Both approaches and full crossings (82–127) | GS:986Eh/987Eh supply signed leading offsets of 6800h. From X=128000h, the last accepted north-side Y is 379400h or 3F9400h. With A9=50h, 116 positive Y steps reach 396400h or 416400h. Relocating the player to the centre during closure leaves the next step blocked. |
+| Diagonal lateral leaves 105 and 139 (128–193) | Closed A9 is 90h or A0h, becoming 60h or 70h at 20h. With the transverse endpoint at 58, both axial probes reject diagonal targets 7 through 58 inclusive at contact and accept the adjacent targets 6 and 59. |
+| Oblique contact (1–5, 194–197) | The second probe uses the first attempted coordinate in EDI or ESI even after a veto (39FEh–3AFBh). At (128000h,379800h), heading 1FFh slides 400h along X and 200h holds position. Leaf 116 shows the rotated case. The same order applies to entity 24. |
+| Open jamb, 12 forward and 17 strafe steps (198–205) | From X=126000h at either north-side limit, a forward veto at 3AFCh clears that channel's remaining budget. The lateral channel reaches X=12A400h while Y holds. |

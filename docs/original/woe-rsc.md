@@ -278,8 +278,8 @@ The verification is static and uses the reference files.
 delta to the candidate coordinate. At 39E8 it calls C988. Carry set
 skips the write to GS:98B6 at 39F6. The X path at 3A26 calls CA58 and
 conditionally commits EDI to GS:98B2 at 3A30. Both paths apply a
-separate veto after the spatial test. The wrappers sample the footprint
-at offsets up to ±6400h in 16.16 coordinates. One blocking sample
+separate veto after the spatial test. IM-017E measured the signed leading
+offset at ±6800h and the transverse endpoints at ±6400h in 16.16 coordinates. One blocking sample
 suffices to veto that axis.
 
 When GS:9945 is zero, CB28 (Y) and CC08 (X) dispatch on the high nibble
@@ -317,10 +317,11 @@ condition. Every other sample clears carry.
 | 3, 9 | `U` lies between `V` and `V+d`, in either order | CBAE / CC8E |
 | 4, A | `63−U` lies between `V` and `V+d`, in either order | CBD6 / CCB6 |
 
-The normal wrapper starts at transverse coordinate minus 6400h with
-positive extent `min(51,64−V)`. If that extent is below 51 and the
-first sample passes, it tests the opposite end at plus 6400h with the
-remaining extent negated (C988–C9EC / CA58–CABC). The diagonal handlers
+IM-017E corrects the single-cell path. With V measured at the transverse
+coordinate minus 6400h, a split (64−V < 51) tests that endpoint with
+extent 64−V and then the positive endpoint with the remaining extent
+negated. A single-cell probe jumps directly to the positive endpoint at
+plus 6400h with CX = −51 (C988–C9EC / CA58–CABC). The diagonal handlers
 use signed byte comparisons. Both endpoints fit in a signed byte for
 these extents. Class 1 tests the sign of the 16-bit subtraction
 `u−4000h`, which excludes exactly the upper endpoint C000h.

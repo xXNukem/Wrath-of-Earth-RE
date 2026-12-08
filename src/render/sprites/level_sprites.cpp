@@ -39,6 +39,7 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited) {
     // N_NORM 0CA8 and 2895–28EA. Type 1 precedes type 4 on depth ties.
     for (const auto& cell : cells_)
         if (seen(cell.x >> 16, cell.y >> 16)) visible_.push_back(cell);
+    const auto cell_count=visible_.size();
     for (const auto& entity : entities_) {
         const int x = entity.x >> 16, y = entity.y >> 16;
         bool found = false;
@@ -46,6 +47,6 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited) {
             found = seen(x-1,y+dy) || seen(x,y+dy) || seen(x+1,y+dy);
         if (found) visible_.push_back(entity);
     }
-    return {bank_, visible_};
+    return {bank_, visible_, cell_count};
 }
 }

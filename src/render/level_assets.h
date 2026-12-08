@@ -10,7 +10,7 @@
 #include "world/level.h"
 
 namespace woe {
-// Immutable inputs shared by simulation and both render backends.
+// Shared level and rendering resources. Simulation updates runtime door state between frames.
 struct LevelAssets {
     static LevelAssets load(const std::filesystem::path& directory);
     Level level;

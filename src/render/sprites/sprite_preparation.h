@@ -29,5 +29,5 @@ vortex::sprites::IndexedProjection sprite_projection(const CameraPose&, const Co
 void prepare_sprites(const vortex::sprites::Bank& bank,
     const std::vector<WorldSprite>& sprites, const CameraPose& pose, const ColumnRay& forward,
     const std::vector<std::uint32_t>& primary_depth, const ShadeTables& shades, Viewport view,
-    bool unshaded, SpriteScratch& scratch);
+    bool unshaded, SpriteScratch& scratch,bool retainEmpty=false);
 }
