@@ -119,13 +119,16 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
     for (auto &col : output.columns)
         col.clear();
     useTarget.reset();
+    centeredPanels.clear();
     contact.reset();
     for (const auto &node : order_) {
         if (node.panel) {
             const auto &panel = panels_[node.index];
             const auto index = panel.index;
-            if (panel.segment.crossesCenter && node.depth <= 0x18000 && assets.level.doors.state(index) == 0u)
-                useTarget = index; // Last eligible node wins, including a locked door.
+            if (panel.segment.crossesCenter && node.depth <= 0x18000) {
+                centeredPanels.push_back(index);
+                if (assets.level.doors.state(index) == 0u) useTarget = index;
+            }
             append_panel(records[index], panel.segment, panel.split, assets, hits, view, shading, output.columns);
         } else {
             const auto& sprite = scratch.sprites[node.index];

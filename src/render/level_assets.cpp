@@ -1,20 +1,53 @@
 #include "render/level_assets.h"
-#include "resources/rsc_archive.h"
-#include <utility>
+#include <map>
 
 namespace woe {
-LevelAssets LevelAssets::load(const std::filesystem::path& directory, unsigned number) {
-    RscArchive archive(directory / "WOE.RSC");
-    TextureLibrary library(directory / "WOE.LIB");
-    auto level = Level::load(archive, number, library.size());
-    auto palette = NormalPalette::load(archive, directory / "WOE.EXE");
-    auto planes = load_plane_tables(archive, palette);
-    auto sky = Panorama::load(level.panorama_stream(), archive);
-    TextureSlots textures(256);
-    for (unsigned slot = 0; slot < textures.size(); ++slot)
-        textures[slot] = library.read(level.library_offset(slot));
-    return {std::move(level), std::move(palette), ShadeTables(archive),
-            CameraProjection::load(archive), load_grid_slopes(archive), std::move(planes),
-            std::move(textures), std::move(sky)};
+namespace {
+TextureSlots read_slots(TextureLibrary& library, const Level& next, const LevelAssets* previous = nullptr) {
+    TextureSlots slots(256);
+    std::map<std::uint32_t, const IndexedTexture*> blocks;
+    if (previous) {
+        for (unsigned i=0;i<previous->textures.size();++i)
+            if (const auto offset=previous->level.library_offset(i); offset && previous->textures[i])
+                blocks.emplace(*offset,&*previous->textures[i]);
+    }
+    for (unsigned i=0;i<slots.size();++i) {
+        const auto offset=next.library_offset(i);
+        if (!offset) continue;
+        const auto existing=blocks.find(*offset);
+        if (existing!=blocks.end()) slots[i]=*existing->second;
+        else {
+            slots[i]=library.read(offset);
+            blocks.emplace(*offset,&*slots[i]);
+        }
+    }
+    return slots;
+}
+}
+
+LevelAssets::LevelAssets(const std::filesystem::path& directory, unsigned number, std::shared_ptr<ScenarioState> session)
+    : archive_(directory/"WOE.RSC"), library_(directory/"WOE.LIB"),
+      session_(session ? std::move(session) : std::make_shared<ScenarioState>()),
+      level(Level::load(archive_,number,library_.size(),session_)),
+      palette(NormalPalette::load(archive_,directory/"WOE.EXE")), shade_tables(archive_),
+      camera(CameraProjection::load(archive_)), slopes(load_grid_slopes(archive_)),
+      planes(load_plane_tables(archive_,palette)), textures(read_slots(library_,level)),
+      sky(Panorama::load(level.panorama_stream(),archive_)) {}
+
+LevelAssets LevelAssets::load(const std::filesystem::path& directory, unsigned number, std::shared_ptr<ScenarioState> session) {
+    return LevelAssets(directory,number,std::move(session));
+}
+
+LevelContents LevelAssets::prepare_level(unsigned number) {
+    auto next=Level::load(archive_,number,library_.size(),session_);
+    auto nextSky=sky.with_image(next.panorama_stream());
+    auto nextTextures=read_slots(library_,next,this);
+    return {std::move(next),std::move(nextTextures),std::move(nextSky)};
+}
+
+void LevelAssets::install(LevelContents&& next) noexcept {
+    level=std::move(next.level);
+    textures=std::move(next.textures);
+    sky=std::move(next.sky);
 }
 }

@@ -21,6 +21,8 @@ struct MapLegend {
 
 class LevelData {
 public:
+    static constexpr unsigned level_count = 12;
+    unsigned number() const { return number_; }
     static LevelData load(RscArchive& archive, unsigned number, std::uint64_t library_size);
     std::uint8_t attribute(unsigned x, unsigned y, unsigned plane) const;
     std::optional<std::uint32_t> library_offset(unsigned slot) const;
@@ -38,6 +40,7 @@ public:
 private:
     LevelData() = default;
     LevelInstances instances_;
+    unsigned number_{};
     std::size_t first_end_ = 0;
     std::vector<std::uint8_t> resource_;
     std::vector<std::uint8_t> decoded_;

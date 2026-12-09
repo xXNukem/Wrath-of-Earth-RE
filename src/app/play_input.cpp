@@ -19,40 +19,85 @@ void PlaySimulation::reset(std::uint64_t now) {
     player_.stop();
 }
 
+void PlaySimulation::finish(unsigned result) {
+    result_=result;
+    if (result) session_.player.health=result==1 ? 0xffff : 0;
+}
+void PlaySimulation::submit(std::vector<HudCommand> commands) {
+    if (hud_) {
+        hud_->submit(std::move(commands));
+        if (hud_->result) finish(*hud_->result);
+    } else {
+        for (const auto& command:commands)
+            if (command.op==HudOpcode::finish) finish(command.args[0]);
+    }
+}
+bool PlaySimulation::ready_to_load() {
+    const auto next=level_.requested_level();
+    if (!next) return false;
+    if (!transitionStarted_) {
+        auto commands=level_.take_hud_commands();
+        if (*next==4) {
+            // 6BE0h fades the outgoing palette; 147Bh queues these before 54D3h.
+            commands.push_back({HudOpcode::transitionFade,{},0,{}});
+            commands.push_back({HudOpcode::movie,{0x3441,20},0,{}});
+            commands.push_back({HudOpcode::movie,{0x3941,120},0,{}});
+        }
+        submit(std::move(commands));
+        transitionStarted_=true;
+    }
+    return !modal();
+}
 void PlaySimulation::advance(std::uint64_t now) {
+    if ((result_ && !modal()) || ready_to_load()) return;
     constexpr unsigned ticksPerUpdate=4;
     while (now>last_) {
         // Keep elapsed counts within the width of the PIT counter.
         const auto elapsed=std::min<std::uint64_t>(now-last_,1000000000);
         last_+=elapsed;
         pendingTicks_+=clock_.ticks(std::chrono::nanoseconds(elapsed));
-        while (pendingTicks_>=ticksPerUpdate) {
-            pendingTicks_-=ticksPerUpdate;
-            if (modal()) { hud_->advance(ticksPerUpdate); continue; }
+        while (pendingTicks_) {
+            const bool paced=hud_ && hud_->campaign.display_paced();
+            if (paced && hud_->campaign.frame_pending()) return;
+            const unsigned step=paced ? 1 : ticksPerUpdate;
+            if (pendingTicks_<step) break;
+            pendingTicks_-=step;
+            if (modal()) {
+                hud_->advance(step);
+                if (hud_->result && !result_) finish(*hud_->result);
+                if (result_ && !modal()) return;
+                if (level_.requested_level() && !modal()) return;
+                continue;
+            }
             sonar.update(level_,pose(),session_.player,session_.random,sonarVisibility);
             if (hud_) hud_->advance_instruments(ticksPerUpdate,level_,pose());
             map_keys();
             actions_.mouseTurn=int(std::trunc(mouseRemainder_));
             mouseRemainder_-=actions_.mouseTurn;
-            level_.initialize_script();
+            level_.initialize_script(player_.pose());
             apply_reposition();
-            level_.update_use(ticksPerUpdate,useHeld_,targets_);
+            level_.update_use(ticksPerUpdate,useHeld_,targets_,player_.pose());
             const bool repositioned=apply_reposition();
             if (level_.requested_level()) return;
             elapsedTicks_ += ticksPerUpdate;
-            auto commands=level_.take_hud_commands();
+            submit(level_.take_hud_commands());
+            if (result_) return;
             if (hud_) {
-                hud_->submit(std::move(commands));
                 hud_->advance(ticksPerUpdate);
                 if (modal()) continue;
             }
-            player_.update(repositioned ? MotionInput{} : motion(),ticksPerUpdate,level_,camera_);
+            player_.update(repositioned ? MotionInput{} : motion(),ticksPerUpdate,level_,camera_,
+                           [this](CameraPose p){ return level_.update_cell(p); });
+            apply_reposition();
+            if (level_.requested_level()) return;
             const auto pose = player_.pose();
             level_.doors.update(ticksPerUpdate,pose.x>>16,pose.y>>16);
-            level_.update_periodic(ticksPerUpdate);
+            level_.update_periodic(ticksPerUpdate,pose);
             apply_reposition();
             auto periodic=level_.take_hud_commands();
-            if (hud_ && !periodic.empty()) hud_->submit(std::move(periodic));
+            if (!periodic.empty()) submit(std::move(periodic));
+            if (result_) return;
+            if (modal()) continue;
             const unsigned x=player_.pose().x>>16, y=player_.pose().y>>16;
             if (x<128 && y<128)
                 session_.player.update(ticksPerUpdate,level_.attribute(x,y,0),level_.attribute(x,y,5),session_.random);
@@ -70,9 +115,9 @@ bool PlaySimulation::apply_reposition() {
 
 void PlaySimulation::attach_hud(HudSession& hud) {
     hud_=&hud;
-    level_.initialize_script();
+    level_.initialize_script(player_.pose());
     apply_reposition();
-    hud_->submit(level_.take_hud_commands());
+    submit(level_.take_hud_commands());
 }
 
 void PlaySimulation::map_keys() {
@@ -109,13 +154,14 @@ MotionInput PlaySimulation::motion() const {
 }
 
 void PlaySimulation::button(unsigned event) {
-    if (hud_) hud_->button(event,pose(),[&]{
-        level_.use_from_pointer(targets_);
+    if (hud_ && !result_) hud_->button(event,pose(),[&]{
+        level_.use_from_pointer(targets_,pose());
         apply_reposition();
-        hud_->submit(level_.take_hud_commands());
+        submit(level_.take_hud_commands());
     });
 }
 void PlaySimulation::pointer(float dx,float dy) {
+    if (result_) return;
     if (hud_) hud_->move(dx,dy); else mouse(dx);
 }
 
@@ -124,6 +170,7 @@ void PlaySimulation::key(SDL_Scancode code,bool down) {
         hud_->dismiss();
         return;
     }
+    if (result_) return;
     constexpr SDL_Scancode keys[]={SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN};
     for (unsigned i=0;i<4;++i) if (code==keys[i]) arrows_[i]=down;
     if (hud_) {
@@ -173,6 +220,18 @@ void PlaySimulation::key(SDL_Scancode code,bool down) {
 void PlaySimulation::mouse(float dx) {
     // Relative device units, independent of logical presentation and viewport.
     mouseRemainder_=std::fmod(mouseRemainder_-dx,4096.0);
+}
+
+void PlaySimulation::enter_level(std::uint64_t now) {
+    transitionStarted_=false;
+    last_=now;
+    pendingTicks_=0;
+    targets_={};
+    player_.arrive(level_.start_pose());
+    if (hud_) hud_->change_level();
+    level_.initialize_script(pose());
+    apply_reposition();
+    submit(level_.take_hud_commands());
 }
 
 void PlaySimulation::relocate(CameraPose pose, std::uint64_t now) {

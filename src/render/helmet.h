@@ -13,12 +13,13 @@
 
 namespace woe {
 // Resident DOS resources and shared presentation cache across level loads.
+class CampaignPresentation;
 class Helmet {
 public:
     Helmet(const std::filesystem::path& directory, Viewport world);
-    void reset() { instruments_.reset(); pageGeneration_.reset(); showingPage_=false; }
+    void reset() { instruments_.reset(); pageGeneration_.reset(); showingPage_=false; campaignPixels_=nullptr; channels_=nullptr; }
     const HudResources& resources() const { return *resources_; }
-    void present(const HudPage& page);
+    void present(const HudPage& page,CampaignPresentation* campaign=nullptr);
     bool set_contrast(const HudReadouts&,NormalPalette& worldPalette,std::array<std::uint32_t,256>& worldColors);
     void update(const Level& level,CameraPose pose,ColumnRay direction,unsigned stride,
                 std::uint64_t ticks,const HudReadouts& inputs);
@@ -41,7 +42,9 @@ private:
     std::array<int,3> face_{-1,0,0};
     unsigned light_{};
     bool showingPage_{}, fadingOut_{};
-    const auto& overlay() const { return showingPage_ ? pagePixels_ : layer_; }
+    const std::vector<std::uint32_t>* campaignPixels_{};
+    const vortex::ChannelTables* channels_{};
+    const auto& overlay() const { return campaignPixels_ ? *campaignPixels_ : showingPage_ ? pagePixels_ : layer_; }
     vortex::OverlayLayout layout_;
     vortex::OverlayCoordinates coordinates_;
     std::unique_ptr<HudResources> resources_;

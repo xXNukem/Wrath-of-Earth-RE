@@ -588,6 +588,10 @@ Debug and Release each passed all 48 WoE tests. CPU and Metal matched pixel for 
 | IM-025 · Combat, damage and death | Apply combat damage to the existing health, shield and suit values and handle death. |
 | IM-027 · Infrared vision | Connect the infrared request and existing system condition to view activation and palette selection. |
 
+### IM-021E — Phase two closure
+
+The campaign validation covers eleven scripted exits, twelve destination loads, player and script state, resource replacement and the special presentations. The closure records the remaining progression dependencies and the IM-034 Metal memory measurement. [Phase two validation and dependencies](../systems/level-progression.md#cierre-de-la-segunda-fase)
+
 ### IM-016G.2B physical sprite sampling
 
 At 2×–5×, sprite preparation projects the camera-relative center and half-size with fractional precision. The horizontal origin retains the split between DOS columns 128 and 129, and the vertical half-extent retains the extra logical row. Vortex coverageEdge clips the projected edges and sourceTexel selects source columns and rows at physical pixel centers. CPU and Metal consume the same indexed spans. Wall comparisons and sprite ordering use the existing integer depth, shading uses the logical scale selector, and alternate transparency retains logical checkerboard coordinates. At 1× the paired DOS column and row samplers remain active.
@@ -599,6 +603,8 @@ Release validation uses sprite_preparation for lateral and forward camera trajec
 Manual inspection confirmed the visual improvement from physical sprite sampling at higher scales. The existing Release tests passed for lateral and forward camera movement, both reference frame hashes at 1×, and CPU/Metal pixel agreement in both shading modes at 1× through 5×.
 
 IM-034 owns the pending performance comparison. WoE currently has no end-to-end benchmark that times scene preparation and rendering separately. Compare the previous and current samplers in Release on CPU and Metal at 1×, 3× and 5× using identical scenes and conditions. Record the median and P95 for each phase.
+
+IM-034 also owns the Metal memory measurement from IM-021C. Across five consecutive twelve-level campaigns, the Metal process reached 1,521,408 KiB peak RSS on pass three and held that peak through pass five. The CPU process reached 34,768 KiB. These figures measure resident process memory. Attribution to individual GPU allocations remains open. [Transition lifetime test and conditions](../systems/level-progression.md#im-021c--estado-y-recursos-durante-la-carga)
 
 ## ARCH-001 to ARCH-003 — Current module ownership
 

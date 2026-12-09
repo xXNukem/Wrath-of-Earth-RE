@@ -1,0 +1,231 @@
+#include "app/campaign_replay.h"
+#include "app/play_level.h"
+#include <fstream>
+#include <iostream>
+#ifdef WOE_GPU
+#include "metal_frames.h"
+#endif
+
+namespace {
+using namespace woe;
+void require(bool ok,const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+void crc_byte(std::uint32_t& value,std::uint8_t byte) {
+    value^=byte;
+    for (int bit=0;bit<8;++bit) value=(value>>1)^((value&1)?0xedb88320:0);
+}
+std::uint32_t page_crc(const std::vector<std::uint32_t>& image) {
+    std::uint32_t value=0xffffffff;
+    for (auto pixel:image)
+        for (auto shift:{24,16,8}) crc_byte(value,pixel>>shift);
+    return ~value;
+}
+std::uint32_t crc(const CampaignStrip& strip) {
+    std::uint32_t value=0xffffffff;
+    for (unsigned y=0;y<240;++y) for (unsigned x=0;x<320;++x) {
+        crc_byte(value,strip.indices()[320*((y+strip.first_row())%240)+x]);
+    }
+    return ~value;
+}
+void strips(RscArchive& archive) {
+    struct Reference { const char* name; unsigned count; std::uint32_t first,seventeenth,last; };
+    for (const auto& r:std::initializer_list<Reference>{
+        {"A3",34,0x27f14819,0x30c906f3,0x27f14819},{"A4",236,0x5cbfcae4,0xa87a772f,0xb8836a2d},
+        {"A9",44,0x58a66016,0x3ca2286e,0xf1b786ec},{"A8",60,0x5c83fbcc,0x367f72e4,0xa3db72aa},
+        {"ENDGAME.BIN",686,0x5d1cb85a,0x4481329a,0x35b9ef0c},{"CREDITS.BIN",2354,0x35b9ef0c,0x56a8e159,0x35b9ef0c}}) {
+        CampaignStrip strip(archive.read(r.name),r.name[0]!='A',{});
+        unsigned count=0;
+        while (strip.next()) {
+            ++count;
+            if (count==1) require(crc(strip)==r.first,"First indexed frame");
+            if (count==17) require(crc(strip)==r.seventeenth,"Delta or scroll frame");
+        }
+        require(count==r.count && crc(strip)==r.last && !strip.next(),"End of campaign resource");
+    }
+}
+void gates(const std::filesystem::path& dir) {
+    PlaySession session(dir);
+    auto assets=LevelAssets::load(dir,11,session.scenario);
+    const auto arrival=assets.level.start_pose();
+    assets.level.initialize_script(arrival);
+    for (unsigned missing=8;missing<=11;++missing) {
+        session.scenario->entityDispatch=[missing](const LevelData& level,unsigned id) -> unsigned {
+            const unsigned flags=level.instances().entities.at(id).dispatch()&0xf8;
+            return flags|(id==missing ? 4 : 5);
+        };
+        assets.level.update_periodic(64,arrival);
+        require(assets.level.take_hud_commands().empty(),"Premature 00B ending");
+    }
+    auto mine=LevelAssets::load(dir,3,session.scenario);
+    const auto pose=mine.level.start_pose();
+    mine.level.initialize_script(pose);
+    mine.level.take_hud_commands();
+    for (unsigned blocked:{7,509,510}) {
+        auto& v=session.scenario->variables;
+        v[7]=blocked==7 ? 15 : 16;
+        v[509]=blocked==509;
+        v[510]=blocked==510;
+        mine.level.update_periodic(64,pose);
+        for (const auto& cmd:mine.level.take_hud_commands())
+            require(cmd.op!=HudOpcode::whiteFlash && cmd.op!=HudOpcode::finish,"Premature 003 ending");
+    }
+}
+void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool metal,std::istream* dosPages=nullptr) {
+    PlaySession session(dir);
+    Helmet helmet(dir,Viewport{});
+#ifdef WOE_GPU
+    std::optional<MetalFrames> gpu;
+    if (metal) gpu.emplace(helmet);
+#endif
+    PlayLevel play(dir,replay_level(replay),{},1,1,session);
+    auto& sim=play.simulation;
+    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
+    sim.attach_hud(hud);
+    auto& level=play.assets.level;
+    std::uint64_t now=0;
+    sim.reset(now);
+    session.player.health=0xa000;
+    prepare_replay(replay,session,sim,level,now);
+    auto world=play.scene.render().pixels;
+#ifdef WOE_GPU
+    if (gpu) {
+        play.scene.initialize_gpu(gpu->device.get());
+        play.scene.render_gpu(gpu->world.colorTarget());
+    }
+#endif
+    std::vector<std::string> movies;
+    unsigned portraits=0,steps=0;
+    bool hadPortrait=false,sawWhite=false,presentedBlack=false;
+    std::vector<unsigned> flash;
+    std::vector<std::uint32_t> defeatFrames;
+    unsigned firstBlack=0,firstDefeat=0;
+    for (;steps<18000;++steps) {
+        // A slow display must still present every DAC step of 2Ah.
+        now+=skip && replay==CampaignReplay::alternate003 ? 91000000 : 15620000;
+        sim.advance(now);
+        if (sim.ready_to_load()) {
+            require(level.number()==3 && level.requested_level()==4,"Unexpected campaign destination");
+            play.change_level(4,&helmet);
+            now=SDL_GetTicksNS();
+            world=play.scene.render().pixels;
+#ifdef WOE_GPU
+            if (gpu) play.scene.render_gpu(gpu->world.colorTarget());
+#endif
+        }
+        if (hud.campaign.active() && !hud.campaign.resource_name().empty() &&
+            (movies.empty() || movies.back()!=hud.campaign.resource_name()))
+            movies.push_back(hud.campaign.resource_name());
+        if (hud.page.screen==9 && hud.page.portrait && !hadPortrait) ++portraits;
+        hadPortrait=hud.page.screen==9 && hud.page.portrait.has_value();
+        if (hud.page.portrait) require(*hud.page.portrait==5,"H9 speaker bank");
+        if (skip && !hud.campaign.frame_pending() && ((hud.campaign.active() && steps%37==0) || hadPortrait))
+            sim.key(SDL_SCANCODE_SPACE,true);
+        const auto* lut=hud.campaign.transform();
+        if (lut && (*lut)[0][0]==0xff000000 && (*lut)[0][255]==0xff000000) sawWhite=true;
+        const bool pending=hud.campaign.frame_pending();
+        bool defeatPage=false;
+        if (pending && replay==CampaignReplay::alternate003) {
+            if (!sim.game_result()) {
+                require(session.player.health==0xa000,"Health changed before 29h(2)");
+                if (lut) flash.push_back((*lut)[0][0]>>26);
+                else {
+                    const auto& page=hud.campaign.image();
+                    require(std::all_of(page.begin(),page.end(),[](auto p){return p==255;}),"Black endpoint");
+                    presentedBlack=true;
+                }
+            } else {
+                require(presentedBlack && session.player.health==0 && hud.campaign.has_image(),"Health at 1D5Ch");
+                if (!firstBlack) firstBlack=steps;
+                if (!lut && hud.campaign.active() && steps!=firstBlack) {
+                    if (!firstDefeat) firstDefeat=steps;
+                    defeatFrames.push_back(page_crc(hud.campaign.image()));
+                    defeatPage=true;
+                }
+            }
+        }
+        if (!(steps%239) || pending || hadPortrait) {
+            helmet.present(hud.page,&hud.campaign);
+            if (defeatPage && dosPages) {
+                const auto& pixels=helmet.compose(world);
+                std::vector<std::uint8_t> rgb(3*pixels.size());
+                require(bool(dosPages->read(reinterpret_cast<char*>(rgb.data()),rgb.size())),"Incomplete DOS scanout");
+                for (std::size_t i=0;i<pixels.size();++i) {
+                    if ((pixels[i]>>8)!=((unsigned(rgb[3*i])<<16)|(unsigned(rgb[3*i+1])<<8)|rgb[3*i+2]))
+                        throw std::runtime_error("DOS defeat frame "+std::to_string(defeatFrames.size()-1)+
+                            " differs at "+std::to_string(i%helmet.width())+","+std::to_string(i/helmet.width()));
+                }
+            }
+#ifdef WOE_GPU
+            if (gpu && (!hadPortrait || !(steps%239))) {
+                require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
+                gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),helmet.compose(world));
+            }
+#endif
+        }
+        hud.campaign.presented();
+        if ((sim.game_result() && !hud.modal()) || (level.number()==4 && !hud.modal())) break;
+    }
+    std::cout<<"Replay "<<int(replay)<<" steps "<<steps<<" level "<<level.number()<<" result "<<sim.game_result().value_or(99)
+             <<" page "<<hud.page.screen<<" portraits "<<portraits<<" resources";
+    for (const auto& name:movies) std::cout<<" "<<name;
+    std::cout<<"\n";
+    require(steps<18000,"Sequence failed to finish");
+    if (replay==CampaignReplay::exit003) {
+        require(level.number()==4 && !sim.game_result() && hud.page.screen<0 && portraits==2,"H9 pages and restoration");
+        require(movies==std::vector<std::string>{"A3","A4","A9"},"003 movie order");
+        Helmet clean(dir,Viewport{});
+        helmet.present(hud.page,&hud.campaign);
+        const auto pose=sim.pose();
+        for (auto* view:{&helmet,&clean})
+            view->update(level,pose,play.assets.camera.direction(pose.heading),sim.stride_phase(),sim.elapsed_ticks(),hud.state);
+        require(helmet.compose(world)==clean.compose(world),"H4 pixels after the H9 briefing");
+    } else if (replay==CampaignReplay::alternate003) {
+        require(sim.game_result()==2 && !session.player.health && sawWhite && movies.empty(),"003 alternate result");
+        const std::vector<unsigned> white={0,2,4,7,9,12,14,17,19,22,24,27,29,32,35,37,40,42,45,47,50,52,55,57,60};
+        auto expected=white;
+        for (auto dac:white) expected.push_back(63-dac);
+        require(flash==expected,"Skipped DOS fade step");
+        if (!skip) {
+            require(defeatFrames==std::vector<std::uint32_t>{0xc5e76f41,0x9d009aa2,0x4a7ec04e,0xdb783a98,
+                    0x90692a21,0x22f556e5,0xd0e9eb8a,0x8b0882de,0x67e65289,0xa2bdbdd8},
+                    "WO/DE pages differ from DOS VGA");
+            require(firstDefeat-firstBlack>=75 && firstDefeat-firstBlack<=82,"Defeat lead-in duration");
+            require(steps-firstDefeat>=334 && steps-firstDefeat<=343,"Nine frames, 1025-tick wait and final fade");
+        }
+    } else {
+        require(sim.game_result()==1 && session.player.health==0xffff,"Campaign victory");
+        require(movies==std::vector<std::string>{"A8","ENDGAME.BIN","CREDITS.BIN"},"Final resource order");
+    }
+    if (skip) require(steps<1000,"Presentation key did not shorten playback");
+    if (!skip && replay==CampaignReplay::exit003)
+        require(steps>4450 && steps<4470,"003/004 movie and briefing timing");
+    if (!skip && replay==CampaignReplay::finale00b)
+        require(steps>4650 && steps<4900,"Movie and scroll timing");
+}
+}
+int main(int argc,char** argv) try {
+    if (argc<2 || argc>4) return 2;
+    const bool metal=argc>=3 && std::string_view(argv[2])=="--metal";
+#ifdef WOE_GPU
+    if (metal) require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());
+#endif
+    if (argc==4) {
+        std::ifstream references(argv[3],std::ios::binary);
+        run(argv[1],CampaignReplay::alternate003,false,metal,&references);
+        require(references.peek()==std::char_traits<char>::eof(),"Unexpected extra DOS frames");
+    } else {
+        woe::RscArchive archive(std::filesystem::path(argv[1])/"WOE.RSC");
+        strips(archive);
+        gates(argv[1]);
+        for (auto replay:{CampaignReplay::exit003,CampaignReplay::alternate003,CampaignReplay::finale00b})
+            run(argv[1],replay,false,metal);
+        run(argv[1],CampaignReplay::exit003,true,metal);
+        run(argv[1],CampaignReplay::alternate003,true,metal);
+        run(argv[1],CampaignReplay::finale00b,true,metal);
+    }
+#ifdef WOE_GPU
+    if (metal) SDL_Quit();
+#endif
+    return 0;
+} catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

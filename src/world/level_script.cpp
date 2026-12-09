@@ -1,10 +1,14 @@
 #include "world/level_script.h"
 #include <stdexcept>
+#include <algorithm>
 #include <string>
 #include <utility>
 
 namespace woe {
 namespace {
+// Missing game services defer the event. Invalid bytecode remains an error.
+struct PendingScriptOperation {};
+
 std::size_t cell(unsigned x, unsigned y) {
     if (x >= 128 || y >= 128) throw std::out_of_range("Script cell outside level");
     return 128 * y + x;
@@ -27,8 +31,9 @@ std::uint8_t LevelScript::attribute(unsigned x, unsigned y, unsigned plane) cons
 
 class LevelScript::Execution {
 public:
-    Execution(LevelScript& script, std::optional<WallTarget> wall, std::vector<PanelInstance>& panels)
-        : script_(script), wall_(wall), panels_(panels) {}
+    Execution(LevelScript& script, const UseTargets& targets, CameraPose pose, const LevelData& level,
+              std::vector<PanelInstance>& panels, ScenarioState& session)
+        : script_(script), targets_(targets), pose_(pose), level_(level), panels_(panels), session_(session) {}
 
     ScriptEffects run(ScriptEvent event) {
         pc_ = static_cast<unsigned>(event);
@@ -48,8 +53,11 @@ public:
 
 private:
     LevelScript& script_;
-    std::optional<WallTarget> wall_;
+    const UseTargets& targets_;
+    CameraPose pose_;
+    const LevelData& level_;
     std::vector<PanelInstance>& panels_;
+    ScenarioState& session_;
     ScriptEffects effects_;
     std::size_t pc_{};
     unsigned steps_{};
@@ -78,24 +86,80 @@ private:
             const auto left = expr(depth+1);
             return left == expr(depth+1);
         }
-        case 0x02: { // The second offset bypasses the rest of a false conjunction (7FDFh).
+        case 0x02: case 0x03: { // Short-circuit AND / OR use an absolute continuation.
             word();
             const auto end = word();
             const auto left = expr(depth+1);
-            if (left) return left & expr(depth+1);
+            if (op==0x02 && left) return left & expr(depth+1);
+            if (op==0x03 && !left) return left | expr(depth+1);
             pc_ = end;
-            return 0;
+            return left;
+        }
+        case 0x04: case 0x05: case 0x06: case 0x07: case 0x08: case 0x09: {
+            const unsigned left=expr(depth+1), right=expr(depth+1);
+            switch (op) {
+            case 4: return left & right;
+            case 5: return left | right;
+            case 6: return left ^ right;
+            case 7: return left != right;
+            case 8: return std::uint16_t(left+right);
+            default: return std::uint16_t(left-right);
+            }
+        }
+        case 0x0a: {
+            const auto x=expr(depth+1), y=expr(depth+1);
+            return (pose_.x>>16)==(x&255) && (pose_.y>>16)==(y&255);
         }
         case 0x0b: {
             const auto x = expr(depth+1), y = expr(depth+1), side = expr(depth+1);
-            return wall_ && x == unsigned(wall_->x) && y == unsigned(wall_->y) && side == wall_->face;
+            const auto& wall=targets_.wall;
+            return wall && (x&255)==unsigned(wall->x) && (y&255)==unsigned(wall->y) && (side&255)==wall->face;
         }
         case 0x0c: {
             const auto x = expr(depth+1), y = expr(depth+1);
             return script_.appearance_[cell(x,y)];
         }
-        case 0x0e: return script_.variables_[expr(depth+1) & 0x3ff];
-        default: throw std::runtime_error("Unsupported level script expression " + std::to_string(op));
+        case 0x0e: return session_.variables[expr(depth+1) & 0x3ff];
+        case 0x0f: {
+            const auto x1=expr(depth+1), y1=expr(depth+1), x2=expr(depth+1), y2=expr(depth+1);
+            const auto x=pose_.x>>16, y=pose_.y>>16;
+            return x>=(std::min(x1,x2)&255) && x<=(std::max(x1,x2)&255) &&
+                   y>=(std::min(y1,y2)&255) && y<=(std::max(y1,y2)&255);
+        }
+        case 0x13: return pose_.x>>16;
+        case 0x14: return pose_.y>>16;
+        case 0x15: case 0x1b: {
+            const auto x=expr(depth+1), y=expr(depth+1);
+            return level_.attribute(x,y,op==0x15 ? 0 : 2);
+        }
+        case 0x16: {
+            const auto id=expr(depth+1)&255;
+            if (!session_.inventory) throw PendingScriptOperation{};
+            unsigned count=session_.inventory->count(id);
+            for (const auto& r:effects_.removals)
+                if (r.id==id && count) count=r.all ? 0 : count-1;
+            return count;
+        }
+        case 0x17: {
+            const auto index=expr(depth+1);
+            const auto& hits=targets_.centeredPanels;
+            return std::find(hits.begin(),hits.end(),index)!=hits.end() ? 0xffff : 0;
+        }
+        case 0x18: {
+            const auto x=expr(depth+1), y=expr(depth+1);
+            for (const auto& panel:panels_)
+                if (panel.raw[0]==x && panel.raw[1]==y) return panel.slot();
+            return 0;
+        }
+        case 0x1c: {
+            const auto id=expr(depth+1);
+            const auto value=session_.entityDispatch ? session_.entityDispatch(level_,id) : level_.instances().entities.at(id).dispatch();
+            return (value&7)==5 ? 0xffff : 0;
+        }
+        case 0x19: return panels_.at(expr(depth+1)).slot();
+        default:
+            if (op<=0x1d) throw PendingScriptOperation{};
+            throw std::runtime_error("Invalid level script expression " + std::to_string(op));
         }
     }
 
@@ -145,10 +209,12 @@ private:
                 pc_ = next;
                 break;
             }
-            case 0x02: { // 6A23h writes AL to the cell byte and 8000h to its fraction.
-                const auto x=expr(0), y=expr(0), heading=expr(0);
+            case 0x02: case 0x18: { // 751Eh keeps the heading on a two-coordinate relocation.
+                const auto x=expr(0), y=expr(0);
+                const auto heading=op==0x02 ? expr(0) : pose_.heading;
                 effects_.reposition=CameraPose{((x&255u)<<16)|0x8000,((y&255u)<<16)|0x8000,
                                                static_cast<std::uint16_t>(heading)};
+                pose_=*effects_.reposition;
                 break;
             }
             case 0x03: {
@@ -162,6 +228,8 @@ private:
                 break;
             case 0x09: // 6C11h evaluates the operand, then replaces AX with current level + 1.
                 expr(0);
+                if (level_.number()+1 >= LevelData::level_count)
+                    throw std::out_of_range("Level script requested a successor beyond the campaign");
                 effects_.nextLevel = true;
                 break;
             case 0x06:
@@ -172,7 +240,7 @@ private:
             }
             case 0x07: {
                 const auto index = expr(0), value = expr(0);
-                write(script_.variables_[index & 0x3ff], value);
+                write(session_.variables[index & 0x3ff], value);
                 break;
             }
             case 0x08: {
@@ -187,16 +255,24 @@ private:
             case 0x24: case 0x25: case 0x26:
                 hudCommand(static_cast<HudOpcode>(op));
                 break;
+            case 0x1d: case 0x27:
+                effects_.removals.push_back({expr(0)&255,op==0x27});
+                break;
+            case 0x29: case 0x2a: case 0x2b: case 0x38:
+                hudCommand(static_cast<HudOpcode>(op));
+                break;
             case 0x37: expr(0); break; // Audio host.
             case 0x2c: discard(4); break;
-            default: throw std::runtime_error("Unsupported level script action " + std::to_string(op));
+            default:
+                if (op<=0x38) throw PendingScriptOperation{};
+                throw std::runtime_error("Invalid level script action " + std::to_string(op));
             }
         }
     }
     void hudCommand(HudOpcode op) {
         HudCommand command{op,{},0,{}};
-        const unsigned count = op == HudOpcode::line ? 5 : op == HudOpcode::message ? 3 :
-            (op == HudOpcode::redraw || op == HudOpcode::restore) ? 0 : 1;
+        const unsigned count = op==HudOpcode::movie ? 2 : op == HudOpcode::line ? 5 : op == HudOpcode::message ? 3 :
+            (op == HudOpcode::redraw || op == HudOpcode::restore || op==HudOpcode::whiteFlash || op==HudOpcode::finale) ? 0 : 1;
         for (unsigned i=0; i<count; ++i) command.args[i]=expr(0);
         if (op==HudOpcode::text || op==HudOpcode::message) {
             const auto next=pc_;
@@ -218,7 +294,12 @@ private:
     }
 };
 
-ScriptEffects LevelScript::run(ScriptEvent event, std::optional<WallTarget> target, std::vector<PanelInstance>& panels) {
-    return Execution(*this, target, panels).run(event);
+ScriptEffects LevelScript::run(ScriptEvent event, const UseTargets& targets, CameraPose pose,
+                               const LevelData& level, std::vector<PanelInstance>& panels, ScenarioState& session) {
+    try {
+        return Execution(*this,targets,pose,level,panels,session).run(event);
+    } catch (const PendingScriptOperation&) {
+        return {};
+    }
 }
 }

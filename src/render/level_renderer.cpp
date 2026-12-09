@@ -62,6 +62,7 @@ struct LevelRenderer::State {
     const SpriteColumns& objects(CameraPose pose,ColumnRay forward,Shading shading,
                                  const std::vector<WallHit>& hits,const SpriteBatch* override) {
         panels.useTarget.reset();
+        panels.centeredPanels.clear();
         if(override) return sprite_spans(*override,pose,forward,assets.shade_tables,view,shading,hits,sprite_scratch);
         return panels.prepare(assets,visited,level_sprites.visible(visited),pose,forward,view,shading,hits,sprite_scratch);
     }
@@ -89,9 +90,24 @@ const SonarCells& LevelRenderer::sonar_visibility(CameraPose pose) {
 
 std::optional<HudContact> LevelRenderer::hud_contact() const { return state_->panels.contact; }
 
-UseTargets LevelRenderer::use_targets() const { return {door_target(), state_->wallTarget}; }
+UseTargets LevelRenderer::use_targets() const { return {door_target(), state_->wallTarget, state_->panels.centeredPanels}; }
 
 LevelRenderer::~LevelRenderer() = default;
+
+void LevelRenderer::prepare_level(const LevelContents& next) {
+    auto& s=*state_;
+    LevelSprites sprites(next.level);
+    const auto arrival=next.level.start_pose();
+#ifdef WOE_GPU
+    if (s.gpu) s.gpu->replace_materials(next.textures,s.assets.planes,next.sky);
+#endif
+    s.sprite_scratch={};
+    s.panels={};
+    s.wallTarget.reset();
+    s.sonarCells.reset();
+    s.level_sprites=std::move(sprites);
+    s.initial_pose=arrival;
+}
 
 WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,LevelObjects families) {
     return state_->render(view.value_or(state_->initial_pose), shading, sprites,families);
@@ -110,7 +126,7 @@ void LevelRenderer::initialize_gpu(SDL_GPUDevice* device) {
 }
 
 void LevelRenderer::refresh_gpu_palette() {
-    if (state_->gpu) state_->gpu->refresh_palette(state_->assets.planes,state_->assets.sky);
+    if (state_->gpu) state_->gpu->replace_materials(state_->assets.textures,state_->assets.planes,state_->assets.sky);
 }
 
 void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites) {

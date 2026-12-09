@@ -174,7 +174,7 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     compare(fieldControl, woe::Shading::original_static, nullptr);
     compare(fieldPanel, woe::Shading::original_static, nullptr);
     if (scale == 1) {
-        auto sparse = assets;
+        auto sparse = woe::LevelAssets::load(directory);
         const int slot = scene.render(pose).hits.at(view.width() / 2).slot;
         sparse.textures.at(slot).reset();
         woe::LevelRenderer incomplete(sparse, 2, scale);

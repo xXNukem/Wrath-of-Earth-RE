@@ -1,0 +1,37 @@
+#pragma once
+#include "app/play_input.h"
+#include "render/helmet.h"
+#include "render/level_assets.h"
+#include "render/level_renderer.h"
+#include <SDL3/SDL_timer.h>
+
+namespace woe {
+struct PlayLevel {
+    LevelAssets assets;
+    LevelRenderer scene;
+    PlaySimulation simulation;
+    std::optional<HudSession> hud;
+    WallFrame frame;
+    bool worldPrepared{};
+
+    PlayLevel(const std::filesystem::path& directory, unsigned number, std::optional<CameraPose> start,
+              unsigned threads, int scale, PlaySession& session)
+        : assets(LevelAssets::load(directory, number, session.scenario)), scene(assets, threads, scale),
+          simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera, session) {
+        simulation.sonarVisibility=[this](CameraPose p)->const SonarCells& { return scene.sonar_visibility(p); };
+    }
+
+    // Keep borrowed Level, camera and sonar addresses stable for the whole game.
+    PlayLevel(const PlayLevel&)=delete;
+    PlayLevel& operator=(const PlayLevel&)=delete;
+    void change_level(unsigned number, Helmet* helmet) {
+        auto next=assets.prepare_level(number);
+        scene.prepare_level(next);
+        assets.install(std::move(next));
+        frame={};
+        worldPrepared=false;
+        if (helmet) helmet->reset();
+        simulation.enter_level(SDL_GetTicksNS());
+    }
+};
+}

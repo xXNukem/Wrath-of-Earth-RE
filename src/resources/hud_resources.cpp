@@ -59,6 +59,21 @@ void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources&
     // FS segment in the reference MZ image. Strings contain glyph IDs, FDh
     // spacing and an FFh terminator. Keep the coordinate templates intact.
     constexpr unsigned fs = 0xf9c0;
+    exe.seekg(fs+0x181d);
+    for (auto& offset:hud.defeat.frames) {
+        const int lo=exe.get(),hi=exe.get();
+        if (hi<0) throw std::runtime_error("Incomplete DE frame directory");
+        offset=lo+(hi<<8);
+    }
+    // 0910h and 092Eh install the WO and DE colors in one VGA palette.
+    auto* defeatPalette=reinterpret_cast<char*>(&hud.defeat.palette);
+    exe.seekg(fs+0x184f);
+    exe.read(defeatPalette+0x180,0x180);
+    exe.seekg(fs+0x1bdc);
+    if (!exe.read(defeatPalette+0x33,0xa0)) throw std::runtime_error("Incomplete DE palette");
+    exe.seekg(fs+0xa1); // DAC uploaded by 4D2Ch before each scroll.
+    if (!exe.read(reinterpret_cast<char*>(hud.scrollPalette.data()),768))
+        throw std::runtime_error("Incomplete campaign scroll palette");
     for (unsigned i=0;i<hud.contrastRamps.size();++i) {
         exe.seekg(fs + 0x1dce + 2*i);
         const int lo=exe.get(),hi=exe.get();

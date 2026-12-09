@@ -10,6 +10,8 @@ include(cmake/Vortex.cmake)
 find_package(SDL3 CONFIG REQUIRED)
 
 add_library(woe_resources STATIC
+    src/resources/defeat_page.cpp
+    src/resources/campaign_strip.cpp
     src/resources/rsc_archive.cpp
     src/resources/shade_tables.cpp
     src/resources/game_random.cpp
@@ -34,7 +36,7 @@ target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 add_library(woe_camera STATIC src/geometry/camera.cpp)
 target_link_libraries(woe_camera PUBLIC woe_world Vortex::CPU)
 
-add_library(woe_player STATIC src/player/sonar.cpp src/player/player_state.cpp src/player/player_motion.cpp src/player/collision.cpp src/app/hud_session.cpp)
+add_library(woe_player STATIC src/player/sonar.cpp src/player/player_state.cpp src/player/player_motion.cpp src/player/collision.cpp src/app/hud_session.cpp src/app/campaign_presentation.cpp)
 target_link_libraries(woe_player PUBLIC woe_camera PRIVATE Vortex::Core)
 
 add_library(woe_scene STATIC
@@ -98,6 +100,41 @@ if(BUILD_TESTING)
         add_executable(player_state_test tests/player_state.cpp)
         target_link_libraries(player_state_test PRIVATE woe_player)
         add_test(NAME player_state_dos COMMAND player_state_test "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+        if(EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
+            add_executable(level_progression_test tests/level_progression.cpp src/app/play_input.cpp)
+            target_link_libraries(level_progression_test PRIVATE woe_scene Vortex::InputSDL)
+            add_executable(level_transition_lifetime_test tests/level_transition_lifetime.cpp src/app/play_input.cpp)
+            target_link_libraries(level_transition_lifetime_test PRIVATE woe_scene Vortex::InputSDL)
+            add_executable(campaign_endings_test tests/campaign_endings.cpp src/app/play_input.cpp)
+            target_link_libraries(campaign_endings_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME campaign_endings COMMAND campaign_endings_test "${PROJECT_SOURCE_DIR}/original")
+            add_test(NAME level_transition_lifetime COMMAND level_transition_lifetime_test "${PROJECT_SOURCE_DIR}/original")
+            if(APPLE AND TARGET Vortex::GPU)
+                add_test(NAME campaign_endings_metal COMMAND campaign_endings_test "${PROJECT_SOURCE_DIR}/original" --metal)
+                add_test(NAME level_transition_lifetime_metal COMMAND level_transition_lifetime_test "${PROJECT_SOURCE_DIR}/original" --metal)
+            endif()
+            set(scanout_refs "${PROJECT_SOURCE_DIR}/research/validation")
+            set(scanout_backends cpu)
+            if(APPLE AND TARGET Vortex::GPU)
+                list(APPEND scanout_backends metal)
+            endif()
+            foreach(backend IN LISTS scanout_backends)
+                if(EXISTS "${scanout_refs}/im021d2/captures/woe_009.raw1.png")
+                    add_test(NAME defeat_scanout_${backend} COMMAND Python3::Interpreter -B
+                        "${PROJECT_SOURCE_DIR}/tests/dos_scanout.py" defeat ${backend} $<TARGET_FILE:campaign_endings_test>
+                        "${scanout_refs}" "${PROJECT_SOURCE_DIR}/original")
+                endif()
+                if(EXISTS "${scanout_refs}/im011/presentation/captures/woe_007.raw1.png" AND
+                   EXISTS "${scanout_refs}/im011/north25-dos.png" AND EXISTS "${scanout_refs}/im011/north79-dos.png"
+                   AND EXISTS "${scanout_refs}/im011/initial-dos.png")
+                    add_test(NAME sky_scanout_${backend} COMMAND Python3::Interpreter -B
+                        "${PROJECT_SOURCE_DIR}/tests/dos_scanout.py" sky ${backend} $<TARGET_FILE:WrathOfEarthRE>
+                        "${scanout_refs}" "${PROJECT_SOURCE_DIR}/original")
+                    set_tests_properties(sky_scanout_${backend} PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+                endif()
+            endforeach()
+            add_test(NAME level_progression_dos COMMAND level_progression_test "${PROJECT_SOURCE_DIR}/original")
+        endif()
         add_executable(hud_session_test tests/hud_session.cpp src/app/play_input.cpp)
         target_link_libraries(hud_session_test PRIVATE woe_scene Vortex::InputSDL)
         add_test(NAME hud_script_session COMMAND hud_session_test "${PROJECT_SOURCE_DIR}/original")

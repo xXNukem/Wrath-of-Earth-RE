@@ -12,6 +12,7 @@ struct PlaySession {
         : player(directory/"WOE.EXE"),random(directory/"WOE.RSC") {}
     PlayerState player;
     GameRandom random;
+    std::shared_ptr<ScenarioState> scenario = std::make_shared<ScenarioState>();
 };
 
 // SDL timestamps and SDL_GetTicksNS share a time base. Process transitions in
@@ -28,6 +29,11 @@ public:
     void button(unsigned event);
     void attach_hud(HudSession&);
     bool modal() const { return hud_ && hud_->modal(); }
+    // Publish outgoing presentation before the application replaces the current level.
+    bool ready_to_load();
+    std::optional<unsigned> game_result() const { return result_; }
+    void enter_level(std::uint64_t now);
+    const PlayerMotion& movement() const { return player_; }
     void relocate(CameraPose pose, std::uint64_t now);
     Sonar sonar;
     Sonar::Visibility sonarVisibility;
@@ -39,6 +45,10 @@ public:
     CameraPose pose() const { return player_.pose(); }
 private:
     HudSession* hud_{};
+    bool transitionStarted_{};
+    std::optional<unsigned> result_;
+    void submit(std::vector<HudCommand>);
+    void finish(unsigned result);
     bool hudControl_{}, radiusControl_{};
     std::array<bool,4> arrows_{};
     void map_keys();

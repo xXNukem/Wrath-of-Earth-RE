@@ -9,6 +9,7 @@ class GameRandom {
 public:
     explicit GameRandom(const std::filesystem::path& archive);
     GameRandom(std::array<std::uint8_t,1024> table, unsigned seed) : table_(table), index_(seed) {}
+    unsigned position() const { return index_; }
     std::uint8_t next() {
         index_=(index_+1)&1023;
         return table_[index_];

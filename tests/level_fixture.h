@@ -22,7 +22,7 @@ private:
 };
 
 inline woe::Level load_fixture(const Bytes& decoded, std::uint64_t library_size, const Bytes& tail = {0xcc},
-                        const char* path = "im003-synthetic.rsc") {
+                        const char* path = "im003-synthetic.rsc", unsigned number = 0) {
     Codes codes;
     for (auto byte : decoded) codes.put(byte);
     codes.put(256);
@@ -31,14 +31,15 @@ inline woe::Level load_fixture(const Bytes& decoded, std::uint64_t library_size,
     directory[0] = 1;
     for (unsigned i = 0; i < 4; ++i) directory[2 + i] = codes.bytes.size() >> (8 * i);
     directory[10] = 27;
-    directory[14] = directory[15] = directory[16] = '0';
+    directory[14] = directory[15] = '0';
+    directory[16] = std::string("0123456789AB").at(number);
     std::ofstream out(path, std::ios::binary);
     out.write(reinterpret_cast<const char*>(directory.data()), directory.size());
     out.write(reinterpret_cast<const char*>(codes.bytes.data()), codes.bytes.size());
     out.close();
     if (!out) throw std::runtime_error("Could not write level fixture");
     woe::RscArchive archive(path);
-    return woe::Level::load(archive, 0, library_size);
+    return woe::Level::load(archive, number, library_size);
 }
 
 inline Bytes scenario_tail(const Bytes& script) {

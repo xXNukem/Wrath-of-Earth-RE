@@ -19,6 +19,7 @@ public:
     std::uint16_t condition(SuitSystem system) const { return systems_.at(static_cast<unsigned>(system)); }
     InstrumentStatus hud_status() const;
     InstrumentStatus radar_status() const;
+    std::uint16_t exposure_ticks() const { return exposureTicks_; }
     std::uint8_t radiation_flash() const { return radiationFlash_; }
     std::uint8_t temperature_flash() const { return temperatureFlash_; }
 private:

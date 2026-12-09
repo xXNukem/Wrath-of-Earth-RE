@@ -19,7 +19,7 @@ int main(int argc,char** argv) try {
     PlaySession session(assets);
     const auto pose=world.level.start_pose();
     PlaySimulation sim(pose,world.level,world.camera,session);
-    HudSession hud(helmet.resources(),session.random,session.player,sim.sonar);
+    HudSession hud(helmet.resources(),session.random,session.player,sim.sonar,world.archive());
     const std::vector<std::uint32_t> backdrop(256*164,0x123456ff);
     const auto normal=helmet.compose(backdrop);
     sim.attach_hud(hud);

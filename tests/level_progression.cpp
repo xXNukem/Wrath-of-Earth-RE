@@ -1,0 +1,162 @@
+#include "app/play_input.h"
+#include "render/level_assets.h"
+#include "render/level_renderer.h"
+#include "level_fixture.h"
+#include <algorithm>
+#include <iostream>
+
+namespace {
+using namespace woe;
+void require(bool ok, const char* message) {
+    if (!ok) throw std::runtime_error(message);
+}
+
+// Controlled input to the interpreter boundary, as in the IM-021A probes.
+struct InventoryProbe : ScriptInventory {
+    unsigned held{};
+    unsigned count(unsigned id) const override { return id==46 ? held : 0; }
+    void remove(unsigned id, bool) noexcept override { if (id==46) held=0; }
+};
+
+CameraPose center(unsigned x, unsigned y) {
+    return {(x<<16)+0x8000,(y<<16)+0x8000,0};
+}
+
+void progression_limits() {
+    using namespace level_fixture;
+    Bytes decoded(0x31422);
+    std::fill_n(decoded.begin()+0x29800,0x400,0xff);
+    Bytes script(0x18);
+    script[6]=0x18;
+    const auto attempt=[&](unsigned number, const Bytes& instructions) {
+        auto program=script;
+        program.insert(program.end(),instructions.begin(),instructions.end());
+        return load_fixture(decoded,0,scenario_tail(program),"im021b-limits.rsc",number);
+    };
+    // 09h evaluates even an operand whose value would subsequently be discarded.
+    auto invalid=attempt(0,{9,0xff,4});
+    bool rejected=false;
+    try { invalid.update_interaction(4,true,{}); }
+    catch (const std::runtime_error&) { rejected=true; }
+    require(rejected && !invalid.requested_level(),"Invalid operand accepted");
+    auto last=attempt(11,{3,0,1,0,2,0,42,9,0,0,4});
+    rejected=false;
+    try { last.update_interaction(4,true,{}); }
+    catch (const std::out_of_range&) { rejected=true; }
+    require(rejected && !last.requested_level() && last.attribute(1,2,3)==0,"Transition beyond 00B");
+    std::filesystem::remove("im021b-limits.rsc");
+}
+
+void campaign(const char* root) {
+    const CameraPose arrivals[] = {
+        {0x218200,0x7b8200,0xee8},{0x068200,0x7e8200,0xe1a},{0x726600,0x7c8e00,0x81c},
+        {0x087600,0x7b9600,0xc2f},{0x116a00,0x787e00,0x130},{0x038a00,0x786a00,0xbf0},
+        {0x028200,0x778200,0x18c},{0x489600,0x706e00,0x810},{0x746a00,0x1a9600,0xfa4},
+        {0x406200,0x025a00,0x48c},{0x7e5200,0x219600,0x98c},{0x429600,0x0c6a00,0x7f0}
+    };
+    PlaySession play(root);
+    const auto& session=play.scenario;
+    InventoryProbe inventory;
+    unsigned next=0;
+    for (unsigned i=0;i<LevelData::level_count;++i) {
+        require(next==i,"Wrong successor");
+        auto assets=LevelAssets::load(root,next,session);
+        auto& level=assets.level;
+        const auto p=level.start_pose();
+        require(p.x==arrivals[i].x && p.y==arrivals[i].y && p.heading==arrivals[i].heading,"Arrival pose");
+        LevelRenderer scene(assets,1);
+        scene.render(p);
+        if (i==6) require(session->variables[2]==5 && play.player.health==0xb321,"005 state on arrival");
+        level.initialize_script(p);
+        const auto entry=level.take_hud_commands();
+        if (i==0 || i==4) {
+            const auto page=std::find_if(entry.begin(),entry.end(),[](const auto& cmd){return cmd.op==HudOpcode::screen;});
+            require(page!=entry.end() && page->args[0]==(i==0?0:9) && entry.back().op==HudOpcode::restore,"Entry briefing");
+        } else if (i==1 || i==3 || i==5) {
+            require(entry.size()==1 && entry[0].op==HudOpcode::message && !entry[0].glyphs.empty(),"Entry message");
+        }
+        level.initialize_script(p);
+        require(level.take_hud_commands().empty(),"Repeated entry");
+        level.update_cell(p);
+        level.update_periodic(64,p);
+        require(!level.requested_level(),"Arrival triggered an exit");
+        const auto use=[&](int x,int y,unsigned face) {
+            level.update_use(256,true,{{},WallTarget{x,y,face},{}},p);
+        };
+        const auto blocked=[&]{ require(!level.requested_level(),"Exit without required condition"); };
+        switch(i) {
+        case 0: use(4,0,2); blocked(); use(4,0,1); break;
+        case 1: use(114,2,3); break;
+        case 2: use(20,0,1); break;
+        case 3:
+            level.update_cell(center(8,113)); blocked();
+            session->variables[7]=16;
+            level.update_cell(center(8,113)); blocked(); // unchanged cell
+            level.update_cell(center(8,114)); break;
+        case 4: {
+            const auto aim=center(126,13);
+            auto view=aim; view.heading=0xc00;
+            scene.render(view);
+            const auto target=scene.use_targets();
+            require(std::find(target.centeredPanels.begin(),target.centeredPanels.end(),5)!=target.centeredPanels.end(),"Panel 5 outside use targets");
+            level.update_use(256,true,target,view); blocked();
+            session->variables[0]=5;
+            level.update_use(256,true,{},view); blocked();
+            level.update_use(256,true,target,view); break;
+        }
+        case 5: {
+            require(!session->variables[2],"005 initialization");
+            use(90,26,2); blocked();
+            session->variables[2]=5;
+            play.player.health=0xb321;
+            PlaySimulation sim(p,level,assets.camera,play);
+            sim.reset(0);
+            sim.set_use_targets({{},WallTarget{90,26,2},{}});
+            // The previous unsuccessful use started the original 100h-tick cooldown.
+            level.update_use(256,false,{},p);
+            sim.key(SDL_SCANCODE_SPACE,true);
+            sim.advance(16000000);
+            break;
+        }
+        case 6: {
+            require(!session->variables[2] && session->variables[4]==5,"006 initialization after 005");
+            level.update_cell(center(55,114)); blocked();
+            PlaySimulation sim(center(56,114),level,assets.camera,play);
+            sim.reset(0);
+            sim.advance(16000000);
+            break;
+        }
+        case 7:
+            level.update_cell(center(61,112)); blocked();
+            session->variables[5]=7;
+            level.update_cell(center(60,112));
+            session->variables[3]=1; level.update_cell(center(61,112)); blocked();
+            require(level.take_reposition().has_value(),"007 alternate branch failed to relocate");
+            session->variables[3]=0; level.update_cell(center(60,112)); level.update_cell(center(61,112)); break;
+        case 8: {
+            auto other=LevelAssets::load(root,i);
+            other.level.update_use(4,true,{{},WallTarget{18,127,2},{}},p);
+            require(other.level.requested_level()==9,"008 alternate exit wall");
+            use(19,127,1); blocked(); use(19,127,2); break;
+        }
+        case 9: use(0,44,3); break;
+        case 10:
+            use(106,127,2); blocked();
+            session->inventory=&inventory; use(106,127,2); blocked();
+            inventory.held=1; use(106,127,2);
+            require(!inventory.held,"Item removal was not committed"); break;
+        case 11:
+            level.update_cell(p); level.update_periodic(64,p); blocked();
+            require(session->variables[257]==2,"Final entry script"); return;
+        }
+        if (!level.requested_level()) throw std::runtime_error("Missed exit from level "+std::to_string(i));
+        next=*level.requested_level();
+    }
+}
+}
+int main(int argc,char** argv) try {
+    if (argc!=2) return 2;
+    progression_limits();
+    campaign(argv[1]);
+    return 0;
+} catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

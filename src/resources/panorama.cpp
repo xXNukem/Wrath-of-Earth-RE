@@ -6,10 +6,6 @@
 
 namespace woe {
 Panorama Panorama::load(const std::vector<std::uint8_t>& pcx, RscArchive& archive) {
-    if (pcx.size() < 128 || pcx[0] != 10 || pcx[2] != 1 || pcx[3] != 8 ||
-        pcx[4] || pcx[5] || pcx[6] || pcx[7] || pcx[8] != 255 || pcx[9] != 1 ||
-        pcx[10] != 81 || pcx[11] || pcx[65] != 1 || pcx[66] || pcx[67] != 2)
-        throw std::runtime_error("Invalid level panorama header");
     Panorama result;
     // A negative row leaves EAX's high word FFFFh when the driver loads
     // the horizontal origin into AX. The effective address is 64 KiB lower.
@@ -19,6 +15,16 @@ Panorama Panorama::load(const std::vector<std::uint8_t>& pcx, RscArchive& archiv
     const auto prefix = archive.read("N_SETUP.DRV", source, prefix_size);
     if (prefix.size() != prefix_size) throw std::runtime_error("Incomplete panorama prefix");
     std::copy(prefix.begin(), prefix.end(), result.pixels_.begin());
+    return result.with_image(pcx);
+}
+
+Panorama Panorama::with_image(const std::vector<std::uint8_t>& pcx) const {
+    if (pcx.size() < 128 || pcx[0] != 10 || pcx[2] != 1 || pcx[3] != 8 ||
+        pcx[4] || pcx[5] || pcx[6] || pcx[7] || pcx[8] != 255 || pcx[9] != 1 ||
+        pcx[10] != 81 || pcx[11] || pcx[65] != 1 || pcx[66] || pcx[67] != 2)
+        throw std::runtime_error("Invalid level panorama header");
+    Panorama result;
+    std::copy_n(pixels_.begin(),lead_rows*stride,result.pixels_.begin());
     std::size_t pos = 128;
     for (int row = 0; row < 82; ++row) {
         auto dst = result.pixels_.begin() + (row + lead_rows) * stride;

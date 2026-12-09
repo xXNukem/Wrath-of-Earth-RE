@@ -102,6 +102,8 @@ The helmet's upper frame covers logical rows 0–2 across their full width,
 screen x = 64–575 and y = 14–19 inclusive. Private full-screen reference:
 `research/validation/im011/presentation/captures/woe_007.raw1.png`.
 
+**IM-021D.2.** Fresh DOSBox-X plane reads at N_NORM:0A48h reproduced the upper eight rows of the IM-011 level-000 references at all three poses. At the initial pose, CPU and Metal also match the complete upper visor band (screen x=64–575, y=14–37), including the first visible PCX row, at scales 1×–5×. The isolated world view exposes the signed fetches described above. At the level-008 drift pose, all 2048 pixels in the upper eight world rows matched the DOS DAC values on both backends. [Sky regression](../../tests/dos_scanout.py) · [Original helmet presentation](../../research/validation/im011/presentation/captures/woe_007.raw1.png)
+
 **Upper faces and A8.** On the +Y crossing with A6 bit 0 set, 599C
 checks the previous cell's A2 byte. Zero allows a secondary record,
 including depth, a saved boundary depth, face coordinate and side code.

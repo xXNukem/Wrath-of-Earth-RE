@@ -1,7 +1,9 @@
 #pragma once
 
 #include "geometry/camera.h"
+#include <array>
 #include <chrono>
+#include <functional>
 
 namespace woe {
 // Convert elapsed simulation time to the IRQ count consumed by a DOS update.
@@ -28,12 +30,15 @@ public:
 
     std::uint16_t stride_phase() const { return stridePhase_; }
     int scene_row_offset() const { return bobRows_+2; }
-    // 6A69h clears the speeds. Strafe and turn are transient input channels.
-    void reposition(CameraPose destination) { pose_=destination; longitudinal_=0; }
-    void stop() { longitudinal_=0; forward_={}; lateral_={}; }
+    std::array<int,3> speeds() const { return {longitudinal_,strafeSpeed_,turnSpeed_}; }
+    void arrive(CameraPose destination) { pose_=destination; }
+    // Scripted reposition (6A69h) clears all three movement words.
+    void reposition(CameraPose destination) { arrive(destination); longitudinal_=strafeSpeed_=turnSpeed_=0; }
+    void stop() { reposition(pose_); forward_={}; lateral_={}; }
 
     // Each axial step independently checks the leading edge of the player footprint.
-    void update(MotionInput input, std::uint16_t ticks, const Level&, const CameraProjection&);
+    void update(MotionInput input, std::uint16_t ticks, const Level&, const CameraProjection&,
+                const std::function<bool(CameraPose)>& continueAfterStep = {});
 private:
     struct Stepper {
         int heading=-1, major{}, minor{}, error{};
@@ -43,7 +48,7 @@ private:
     };
     CameraPose pose_;
     std::uint16_t stridePhase_{}; // GS:98BE, updated after longitudinal decay.
-    int longitudinal_{};
+    int longitudinal_{}, strafeSpeed_{}, turnSpeed_{};
     int bobRows_=-3;
     unsigned bobPhase_{},bobTicks_{};
     Stepper forward_, lateral_;

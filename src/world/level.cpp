@@ -2,8 +2,9 @@
 #include <algorithm>
 #include <cstdlib>
 namespace woe {
-Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize) {
-    Level level(LevelData::load(archive,number,librarySize),number);
+Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session) {
+    Level level(LevelData::load(archive,number,librarySize),
+                session ? std::move(session) : std::make_shared<ScenarioState>());
     level.exploration_.resize(128*128);
     for (unsigned y=0;y<128;++y) for (unsigned x=0;x<128;++x)
         level.exploration_[128*y+x]=level.LevelData::attribute(x,y,6);
@@ -31,51 +32,68 @@ void Level::reveal(unsigned x,unsigned y) {
 }
 
 bool Level::publish(ScriptEffects effects) {
+    if (session_->inventory)
+        for (const auto& removal : effects.removals) session_->inventory->remove(removal.id, removal.all);
     if (effects.reposition) reposition_=effects.reposition;
-    if (effects.nextLevel) requestedLevel_ = number_ + 1;
+    if (effects.nextLevel) requestedLevel_ = number() + 1;
     for (auto& command:effects.hud) hudCommands_.push_back(std::move(command));
     return effects.handledUse;
 }
 
-void Level::initialize_script() {
-    if (number_!=0 || script_) return;
+ScriptEffects Level::execute(ScriptEvent event, CameraPose pose, const UseTargets& targets) {
+    return script_->run(event,targets,pose,*this,doors.panels_,*session_);
+}
+
+void Level::initialize_script(CameraPose pose) {
+    if (script_) return;
     LevelScript script(*this);
-    publish(script.run(ScriptEvent::initialize, {}, doors.panels_));
+    publish(script.run(ScriptEvent::initialize,{},pose,*this,doors.panels_,*session_));
     script_.emplace(std::move(script));
 }
 
-bool Level::update_interaction(unsigned ticks, bool use, const UseTargets& targets) {
-    update_periodic(ticks);
-    return update_use(ticks,use,targets);
+bool Level::update_cell(CameraPose pose) {
+    if (requestedLevel_) return false;
+    initialize_script(pose);
+    const unsigned cell = (pose.x >> 16) | ((pose.y >> 16) << 8);
+    if (lastCell_ == cell) return true;
+    lastCell_ = cell;
+    publish(execute(ScriptEvent::enterCell,pose));
+    return !requestedLevel_ && !reposition_;
 }
 
-void Level::update_periodic(unsigned ticks) {
-    if (number_ != 0 || requestedLevel_) return;
-    initialize_script();
+bool Level::update_interaction(unsigned ticks, bool use, const UseTargets& targets) {
+    const auto pose=start_pose();
+    update_periodic(ticks,pose);
+    return update_use(ticks,use,targets,pose);
+}
+
+void Level::update_periodic(unsigned ticks, CameraPose pose) {
+    if (requestedLevel_) return;
+    initialize_script(pose);
     scriptTicks_ += ticks;
     if (!requestedLevel_ && scriptTicks_ >= 0x40) {
-        publish(script_->run(ScriptEvent::periodic, {}, doors.panels_));
+        publish(execute(ScriptEvent::periodic,pose));
         scriptTicks_ = 0;
     }
 }
 
-bool Level::update_use(unsigned ticks, bool use, const UseTargets& targets) {
-    if (number_ != 0 || requestedLevel_) return false;
-    initialize_script();
+bool Level::update_use(unsigned ticks, bool use, const UseTargets& targets, CameraPose pose) {
+    if (requestedLevel_) return false;
+    initialize_script(pose);
     useWait_ -= std::min(ticks,useWait_);
-    return use && !requestedLevel_ && interact(targets,true);
+    return use && !requestedLevel_ && interact(targets,true,pose);
 }
-bool Level::use_from_pointer(const UseTargets& targets) {
-    initialize_script();
-    return script_ && !requestedLevel_ && interact(targets,false);
+bool Level::use_from_pointer(const UseTargets& targets, CameraPose pose) {
+    initialize_script(pose);
+    return script_ && !requestedLevel_ && interact(targets,false,pose);
 }
-bool Level::interact(const UseTargets& targets,bool keyboard) {
+bool Level::interact(const UseTargets& targets,bool keyboard, CameraPose pose) {
     if (targets.door && doors.state(*targets.door) == 0u) {
         doors.use(*targets.door); // A closed locked leaf consumes the same key as an opening leaf.
         return true;
     }
     if (keyboard && useWait_) return false;
-    auto effects = script_->run(ScriptEvent::use, targets.wall, doors.panels_);
+    auto effects = execute(ScriptEvent::use, pose, targets);
     if (keyboard) useWait_ = 0x100;
     return publish(std::move(effects));
 }

@@ -15,10 +15,11 @@ constexpr unsigned block_size = 4096;
 }
 
 LevelData LevelData::load(RscArchive& archive, unsigned number, std::uint64_t library_size) {
-    if (number >= 12) throw std::out_of_range("Unknown level number");
+    if (number >= level_count) throw std::out_of_range("Unknown level number");
     std::string name = "000";
     name[2] = "0123456789AB"[number];
     LevelData level;
+    level.number_=number;
     level.resource_ = archive.read(name);
     // Native allocation guard, independent of the two identified DOS blocks.
     level.decoded_ = decode_level_stream(level.resource_, 16 * 1024 * 1024, level.first_end_);

@@ -1,5 +1,6 @@
 #pragma once
 #include "render/hud_panel_playback.h"
+#include "app/campaign_presentation.h"
 #include "resources/hud_resources.h"
 #include "resources/game_random.h"
 #include "render/hud_page.h"
@@ -11,17 +12,20 @@
 namespace woe {
 class HudSession {
 public:
-    HudSession(const HudResources&,GameRandom&,const PlayerState&,Sonar&);
+    HudSession(const HudResources&,GameRandom&,const PlayerState&,Sonar&,RscArchive&);
     void advance_instruments(unsigned ticks,const Level& level,CameraPose pose) { playback_.advance(resources_,state,ticks,level,pose,1); }
     HudSession(const HudSession&)=delete;
     HudSession& operator=(const HudSession&)=delete;
     HudReadouts state;
     HudPage page;
+    CampaignPresentation campaign;
+    std::optional<unsigned> result;
     void submit(std::vector<HudCommand>);
     void advance(unsigned ticks);
-    bool modal() const { return page.screen>=0 || phase_==Phase::wait; }
+    bool modal() const { return campaign.active() || page.screen>=0 || phase_==Phase::wait; }
     void dismiss();
     void select(HudMode);
+    void change_level();
     void previous_message();
     // 22C8h can dispatch both a world use and a map button at the same point.
     bool button(unsigned event,CameraPose,const std::function<void()>& useScenario={});

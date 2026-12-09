@@ -17,23 +17,24 @@ void check(bool valid) {
 
 GpuScene::GpuScene(SDL_GPUDevice* device,const TextureSlots& textures,const PlaneTables& tables,
                    const Panorama& sky,Viewport view,const ShadeTables& shades)
-    : textures_(textures),shades_(shades),view_(view),scene_(device),surfaces_(textures.size()) {
-    refresh_palette(tables,sky);
+    : textures_(textures),shades_(shades),view_(view),scene_(device) {
+    replace_materials(textures,tables,sky);
 }
 
-void GpuScene::refresh_palette(const PlaneTables& tables,const Panorama& sky) {
+void GpuScene::replace_materials(const TextureSlots& textures,const PlaneTables& tables,const Panorama& sky) {
     // Handle zero denotes a missing source. The engine rejects references to it.
+    decltype(surfaces_) nextSurfaces(textures.size());
     std::vector<gpu::SpanMaterial> catalog(1);
     auto add=[&](gpu::SpanMaterial source) {
         catalog.push_back(source);
         return catalog.size()-1;
     };
-    for (std::size_t slot=0;slot<textures_.size();++slot) {
-        if (!textures_[slot]) continue;
-        for (unsigned v=0;v<surfaces_[slot].size();++v) {
-            IndexedMaterial material{textures_[slot]->indices.data(),64,64,tables.colors.data(),
+    for (std::size_t slot=0;slot<textures.size();++slot) {
+        if (!textures[slot]) continue;
+        for (unsigned v=0;v<nextSurfaces[slot].size();++v) {
+            IndexedMaterial material{textures[slot]->indices.data(),64,64,tables.colors.data(),
                                      v ? shades_.translation(v-1) : nullptr};
-            auto& surfaces=surfaces_[slot][v];
+            auto& surfaces=nextSurfaces[slot][v];
             surfaces.wall=add(gpu::IndexedBlock{material});
             surfaces.floor=add(gpu::IndexedTile{material});
             material.key=0;
@@ -41,10 +42,14 @@ void GpuScene::refresh_palette(const PlaneTables& tables,const Panorama& sky) {
         }
     }
     const std::uint8_t fillIndex=255;
-    sky_=add(gpu::IndexedTile{{sky.pixels().data(),Panorama::stride,scene_height/2,tables.colors.data()}});
-    fill_=add(gpu::IndexedTile{{&fillIndex,1,1,tables.colors.data()}});
-    spritePalette_=add(gpu::ColorBlock{tables.colors.data(),tables.colors.size()});
+    const auto skyHandle=add(gpu::IndexedTile{{sky.pixels().data(),Panorama::stride,scene_height/2,tables.colors.data()}});
+    const auto fill=add(gpu::IndexedTile{{&fillIndex,1,1,tables.colors.data()}});
+    const auto spritePalette=add(gpu::ColorBlock{tables.colors.data(),tables.colors.size()});
     check(scene_.replaceMaterials(catalog));
+    surfaces_.swap(nextSurfaces);
+    sky_=skyHandle;
+    fill_=fill;
+    spritePalette_=spritePalette;
 }
 
 void GpuScene::begin() {

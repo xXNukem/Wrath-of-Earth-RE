@@ -4,15 +4,31 @@
 #include "geometry/camera.h"
 #include "resources/plane_tables.h"
 #include "resources/texture_library.h"
+#include "resources/rsc_archive.h"
 #include "resources/normal_palette.h"
 #include "resources/panorama.h"
 #include "resources/shade_tables.h"
 #include "world/level.h"
 
 namespace woe {
+struct LevelContents {
+    Level level;
+    TextureSlots textures;
+    Panorama sky;
+};
+
 // Shared level and rendering resources. Simulation updates runtime door state between frames.
 struct LevelAssets {
-    static LevelAssets load(const std::filesystem::path& directory, unsigned number = 0);
+private:
+    RscArchive archive_;
+    TextureLibrary library_;
+    std::shared_ptr<ScenarioState> session_;
+    LevelAssets(const std::filesystem::path&, unsigned, std::shared_ptr<ScenarioState>);
+public:
+    static LevelAssets load(const std::filesystem::path& directory, unsigned number = 0, std::shared_ptr<ScenarioState> session = {});
+    RscArchive& archive() { return archive_; }
+    LevelContents prepare_level(unsigned number);
+    void install(LevelContents&& next) noexcept;
     Level level;
     NormalPalette palette;
     ShadeTables shade_tables;

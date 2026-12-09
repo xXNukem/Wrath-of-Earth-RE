@@ -1,10 +1,8 @@
 #include <vortex/platform/sdl_presentation.h>
 #include "geometry/viewport.h"
-#include "app/play_input.h"
+#include "app/play_level.h"
+#include "app/campaign_replay.h"
 #include "app/test_poses.h"
-#include "render/level_renderer.h"
-#include "render/helmet.h"
-#include "render/level_assets.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
@@ -22,23 +20,7 @@ int fail(const char* operation)
     return 1;
 }
 
-// Renderer and simulation borrow from the same resident level until the next level request.
-struct PlayLevel {
-    woe::LevelAssets assets;
-    woe::LevelRenderer scene;
-    woe::PlaySimulation simulation;
-    std::optional<woe::HudSession> hud;
-    woe::WallFrame frame;
-    bool worldPrepared{};
-
-    PlayLevel(unsigned number, std::optional<woe::CameraPose> start, unsigned threads, int scale, woe::PlaySession& session)
-        : assets(woe::LevelAssets::load("original", number)), scene(assets, threads, scale),
-          simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera, session) {
-        simulation.sonarVisibility=[this](woe::CameraPose p)->const woe::SonarCells& { return scene.sonar_visibility(p); };
-    }
-};
-
-int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shading, bool single_frame, unsigned briefingPage, unsigned threads, const char* capture, unsigned startLevel, std::vector<woe::CameraPose> poses)
+int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shading, bool single_frame, unsigned briefingPage, unsigned threads, const char* capture, unsigned startLevel, std::vector<woe::CameraPose> poses, woe::CampaignReplay replay)
 {
     using namespace woe;
     const Viewport view(scale);
@@ -97,22 +79,19 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
                    SDL_SCANCODE_ESCAPE,SDL_SCANCODE_SPACE},0);
     PlaySession session("original");
-    const auto enterLevel = [&](unsigned number, std::optional<CameraPose> start) {
-        auto level = std::make_unique<PlayLevel>(number, start, threads, scale, session);
+    PlayLevel level("original",startLevel,poses.empty() ? std::optional<CameraPose>{} : poses.front(),threads,scale,session);
 #ifdef WOE_GPU
-        if (gpu) level->scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
+    if (gpu) level.scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
 #endif
-        if (helmet && (!single_frame || briefingPage)) {
-            level->hud.emplace(helmet->resources(),session.random,session.player,level->simulation.sonar);
-            level->hud->select(mode);
-            level->simulation.attach_hud(*level->hud);
-        }
-        return level;
-    };
-    std::size_t waypoint = 0;
-    auto level = enterLevel(startLevel, poses.empty() ? std::optional<CameraPose>{} : poses.front());
+    if (helmet && (!single_frame || briefingPage)) {
+        level.hud.emplace(helmet->resources(),session.random,session.player,level.simulation.sonar,level.assets.archive());
+        level.hud->select(mode);
+        level.simulation.attach_hud(*level.hud);
+    }
+    prepare_replay(replay,session,level.simulation,level.assets.level,SDL_GetTicksNS());
+    std::size_t waypoint=0;
     if (briefingPage) {
-        auto& hud=*level->hud;
+        auto& hud=*level.hud;
         // Sample the real initialization program at its first portrait update on each page.
         unsigned waits=0;
         for (unsigned tick=0;tick<8192 && waits<briefingPage;++tick) {
@@ -125,32 +104,32 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
     }
     HudReadouts still;
     still.player=&session.player;
-    still.sonar=&level->simulation.sonar;
+    still.sonar=&level.simulation.sonar;
     still.mode=mode;
     still.cursor=HudPoint{160,120};
     const auto prepareHud=[&](CameraPose pose) {
-        if (level->hud) {
-            helmet->present(level->hud->page);
-            if (level->hud->page.screen>=0) return;
+        if (level.hud) {
+            helmet->present(level.hud->page,&level.hud->campaign);
+            if (level.hud->page.screen>=0 || level.hud->campaign.active() || level.simulation.game_result()) return;
         }
-        auto& hud=level->hud?level->hud->state:still;
-        hud.contact=level->scene.hud_contact();
-        hud.sceneRowOffset=level->simulation.scene_row_offset();
+        auto& hud=level.hud?level.hud->state:still;
+        hud.contact=level.scene.hud_contact();
+        hud.sceneRowOffset=level.simulation.scene_row_offset();
         // A still capture samples the settled instruments at the unchanged pose.
         if (single_frame) {
             for (unsigned tick=0;tick<128;tick+=4)
-                helmet->update(level->assets.level,pose,level->assets.camera.direction(pose.heading),
+                helmet->update(level.assets.level,pose,level.assets.camera.direction(pose.heading),
                                0,tick,hud);
         }
-        helmet->update(level->assets.level,pose,level->assets.camera.direction(pose.heading),
-                       level->simulation.stride_phase(),single_frame?128:level->simulation.elapsed_ticks(),hud);
+        helmet->update(level.assets.level,pose,level.assets.camera.direction(pose.heading),
+                       level.simulation.stride_phase(),single_frame?128:level.simulation.elapsed_ticks(),hud);
     };
     bool active=false;
     if (!single_frame) SDL_SetRenderVSync(renderer.get(),1);
     while (true) {
         if (!single_frame) {
-            auto& simulation = level->simulation;
-            simulation.set_use_targets(level->scene.use_targets());
+            auto& simulation = level.simulation;
+            simulation.set_use_targets(level.scene.use_targets());
             float scaleX=1,scaleY=1,left,top,right,bottom;
             if (helmet && SDL_RenderCoordinatesFromWindow(renderer.get(),0,0,&left,&top) &&
                 SDL_RenderCoordinatesFromWindow(renderer.get(),1,1,&right,&bottom)) {
@@ -160,27 +139,25 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
             const auto result = update_play_input(input,simulation,active,poses.size()>1,scaleX,scaleY);
             if (result == InputResult::quit) return 0;
             if (result == InputResult::capture_failed) return fail("Mouse capture");
-            if (const auto next = level->assets.level.requested_level()) {
+            if (simulation.ready_to_load()) {
                 poses.clear();
-                level = enterLevel(*next, {});
-                if (helmet) helmet->reset();
-                active = false;
+                level.change_level(*level.assets.level.requested_level(),helmet ? &*helmet : nullptr);
             } else if (result == InputResult::next_pose) {
                 waypoint = (waypoint + 1) % poses.size();
                 simulation.relocate(poses[waypoint], SDL_GetTicksNS());
             }
         }
-        if (level->hud && helmet->set_contrast(level->hud->state,level->assets.palette,level->assets.planes.colors)) {
+        if (level.hud && helmet->set_contrast(level.hud->state,level.assets.palette,level.assets.planes.colors)) {
 #ifdef WOE_GPU
-            level->scene.refresh_gpu_palette();
+            level.scene.refresh_gpu_palette();
 #endif
         }
-        const auto pose = level->simulation.pose();
-        const bool redrawWorld=!level->worldPrepared || !level->simulation.modal();
+        const auto pose = level.simulation.pose();
+        const bool redrawWorld=!level.worldPrepared || (!level.simulation.modal() && !level.simulation.game_result());
 #ifdef WOE_GPU
         if (gpu) {
             if (!SDL_FlushRenderer(renderer.get())) return fail("GPU synchronization");
-            if (redrawWorld) level->scene.render_gpu(worldTarget,pose,shading);
+            if (redrawWorld) level.scene.render_gpu(worldTarget,pose,shading);
             if (helmet) prepareHud(pose);
             if (helmet && !helmet->compose(*overlay,worldTarget,target)) return fail("GPU helmet");
             if (capture) {
@@ -196,8 +173,8 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
         } else
 #endif
         {
-            if (redrawWorld) level->frame=level->scene.render(pose,shading);
-            const auto& frame=level->frame;
+            if (redrawWorld) level.frame=level.scene.render(pose,shading);
+            const auto& frame=level.frame;
             if (helmet) prepareHud(pose);
             const auto& pixels = helmet ? helmet->compose(frame.pixels) : frame.pixels;
             if (capture) {
@@ -211,12 +188,14 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
             if (!SDL_RenderClear(renderer.get()) || !vortex::presentation::drawFrame(renderer.get(),texture.get(),pixels.data(),width*sizeof(pixels[0])))
                 return fail("Scene texture update");
         }
-        level->worldPrepared=true;
+        level.worldPrepared=true;
         if ((gpu && (!SDL_RenderClear(renderer.get()) ||
             !SDL_RenderTexture(renderer.get(), texture.get(), nullptr, nullptr))) ||
             !SDL_RenderPresent(renderer.get()))
             return fail("Frame presentation");
-        if (single_frame) return 0;
+        if (level.hud) level.hud->campaign.presented();
+        const auto result=level.simulation.game_result();
+        if (single_frame || (result && (*result!=2 || !level.hud))) return 0;
 
     }
 }
@@ -226,6 +205,7 @@ int main(int argc, char** argv)
 {
     if (!SDL_Init(SDL_INIT_VIDEO)) return fail("SDL_Init");
     bool single = false, gpu = false, world_only = false;
+    auto replay=woe::CampaignReplay::none;
     auto mode=woe::HudMode::search;
     auto shading = woe::Shading::original_static;
     unsigned threads = 0, briefingPage=0, startLevel=0;
@@ -250,6 +230,10 @@ int main(int argc, char** argv)
             if (page!="1" && page!="2") { SDL_Log("Expected briefing page 1 or 2"); return 1; }
             briefingPage=page[0]-'0';
         }
+        else if (arg=="--replay" && i+1<argc) {
+            try { replay=woe::campaign_replay(argv[++i]); }
+            catch (const std::invalid_argument& e) { SDL_Log("%s",e.what()); return 1; }
+        }
         else if (arg == "--automap") mode=woe::HudMode::automap;
         else if (arg == "--world-only") world_only = true;
         else if (arg == "--unshaded") shading = woe::Shading::unshaded;
@@ -261,11 +245,15 @@ int main(int argc, char** argv)
             if (poses.empty() && name != "initial") { SDL_Log("Unknown test pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--replay 003-exit|003-alt|00B-final] [--pose initial|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
     }
     if (briefingPage && (!single || world_only || startLevel!=0)) { SDL_Log("--briefing-page requires a HUD smoke test"); return 1; }
+    if (replay!=woe::CampaignReplay::none) {
+        if (single || world_only || !poses.empty()) { SDL_Log("--replay requires live HUD play"); return 1; }
+        startLevel=woe::replay_level(replay);
+    }
     int result = 1;
-    try { result = run(scale,gpu,world_only,mode,shading, single, briefingPage, threads, capture, startLevel, poses); }
+    try { result = run(scale,gpu,world_only,mode,shading, single, briefingPage, threads, capture, startLevel, poses,replay); }
     catch (const std::exception& e) { SDL_Log("%s", e.what()); }
     SDL_Quit();
     return result;

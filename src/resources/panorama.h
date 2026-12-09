@@ -9,6 +9,7 @@ class RscArchive;
 class Panorama {
 public:
     static Panorama load(const std::vector<std::uint8_t>& pcx, RscArchive& archive);
+    Panorama with_image(const std::vector<std::uint8_t>& pcx) const;
     // Display coordinates within the 256 x 82 upper half, at resting camera height.
     std::uint8_t sample(unsigned heading, unsigned x, unsigned y) const;
 

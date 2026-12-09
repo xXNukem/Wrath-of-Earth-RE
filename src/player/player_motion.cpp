@@ -74,7 +74,8 @@ void PlayerMotion::Stepper::advance(CameraPose& p,const Level& level,bool revers
     error+=2*minor;
 }
 
-void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& level,const CameraProjection& projection) {
+void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& level,const CameraProjection& projection,
+                          const std::function<bool(CameraPose)>& continueAfterStep) {
     const int increment=terrain(level,pose_)>>3;
     const int factor=input.fast ? 2 : 1;
     auto next=*this;
@@ -84,11 +85,13 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
     if (input.forward) speed=std::max(speed-increment,-0x21c0*factor);
     // The second directional action overwrites the first if both are held.
     const int side=input.turnRight ? -1 : int(input.turnLeft);
-    int turn=input.visorTurn.value_or(0);
+    auto& turn=next.turnSpeed_;
+    turn=input.visorTurn.value_or(0);
     if (!input.strafe && side) turn=side*0x400*factor;
     const int strafe=input.strafe && side ? (input.turnLeft ? -1 : 1)
                                          : int(input.strafeRight)-int(input.strafeLeft);
-    int lateral=input.visorStrafe.value_or(0);
+    auto& lateral=next.strafeSpeed_;
+    lateral=input.visorStrafe.value_or(0);
     if (strafe) lateral=strafe*0x10e0*factor;
     auto& p=next.pose_;
     p.heading=(p.heading+unsigned(input.mouseTurn)+shifted_product(turn,ticks,8))&4095;
@@ -106,8 +109,9 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
         }
         if (drift) {
             --drift;
-            if (!environmental_step(level,p) && !f && !l) break;
+            if (!environmental_step(level,p) && !f && !l) drift=0;
         }
+        if (continueAfterStep && !continueAfterStep(p)) break;
     }
     // 3848h consumes elapsed IRQ ticks before longitudinal decay.
     if (speed || lateral) {

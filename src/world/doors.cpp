@@ -27,6 +27,9 @@ LevelDoors::LevelDoors(const std::vector<PanelInstance>& panels)
             groupIndex_[index] = group;
             groups_.back().leaves.push_back(index);
             if (leaf[6] == 0xff) break;
+            // Some door links lead into a different kind of scripted panel (00A).
+            // Its record stays available to the interpreter and has its own phase.
+            if (!door(panels.at(leaf[6]).raw[3])) break;
             previous = index;
             index = leaf[6];
         }

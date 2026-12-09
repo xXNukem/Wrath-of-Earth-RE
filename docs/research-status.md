@@ -2,6 +2,20 @@
 
 ## Current milestone
 
+IM-021E closed IM-021 and phase two. Debug and Release each passed all 57 WoE tests, including CPU and Metal presentation. IM-022 covers inventory and pickup, the next campaign dependency. [Phase two closure and outstanding work](systems/level-progression.md#cierre-de-la-segunda-fase)
+
+IM-021D.2 corrected the lower WO/DE image using direct DOSBox-X scanout. Pixel comparisons also cover the top of the panorama and the helmet opening. [Defeat screen](systems/level-progression.md#im-021d2--pantalla-de-derrota) · [Sky evidence](systems/normal-renderer.md#extensions-and-open-identifications)
+
+IM-021D.1 traced the health write and the WO/DE defeat presentation through the return to the DOS menu. CPU and Metal present the alternate ending before releasing the session. [DOS timings and current menu boundary](systems/level-progression.md#im-021d1--final-alternativo-de-003)
+
+IM-021D plays both outcomes of 003 and the 00B finale from the original campaign resources. The isolated replay commands exercise the same script conditions used in play. [Sequence timings, DOS evidence and manual controls](systems/level-progression.md#im-021d--secuencias-y-desenlaces)
+
+IM-021C preserves player and interpreter state across level loads. Five consecutive passes through all twelve levels exercised CPU and Metal resource replacement. [Transition state and resource lifetimes](systems/level-progression.md#im-021c--estado-y-recursos-durante-la-carga)
+
+IM-021B executes the twelve entry scripts and validates the eleven sequential exits against their original conditions. [Interpreter coverage and dependencies](systems/level-progression.md#im-021b--intérprete-y-dependencias)
+
+IM-021A traced the eleven campaign exits and the finale. DOSBox-X verified the 003→004 sequence, the 005→006 request and a controlled re-entry into 005. [Routes, arrival poses and persistence](systems/level-progression.md)
+
 IM-020 is closed for player state, special movement, environmental effects, HUD faults and sonar. [Final validation and outstanding dependencies](integration/implementation.md#im-020e--player-state-and-special-movement-closure)
 
 IM-019 is closed for the level 000 HUD. Manual acceptance and the remaining five-draw use acknowledgement are recorded with the [validation and milestone dependencies](integration/implementation.md#im-019f--hud-closure).

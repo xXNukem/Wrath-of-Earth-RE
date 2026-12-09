@@ -3,8 +3,8 @@
 #include <stdexcept>
 
 namespace woe {
-HudSession::HudSession(const HudResources& resources,GameRandom& random,const PlayerState& player,Sonar& sonar)
-    :resources_(resources),random_(random),sonar_(sonar) {
+HudSession::HudSession(const HudResources& resources,GameRandom& random,const PlayerState& player,Sonar& sonar,RscArchive& archive)
+    :campaign(archive,resources.scrollPalette,resources.defeat),resources_(resources),random_(random),sonar_(sonar) {
     state.player=&player;
     state.sonar=&sonar;
     state.playback=&playback_;
@@ -12,6 +12,25 @@ HudSession::HudSession(const HudResources& resources,GameRandom& random,const Pl
     state.cursor=HudPoint{160,120};
 
 }
+void HudSession::change_level() {
+    campaign.reset();
+    result.reset();
+    state.contact.reset();
+    state.mapOrigin.reset();
+    state.mapMarks={};
+    nextMark_=0;
+    focus_lost();
+    program_.clear();
+    phase_=Phase::ready;
+    page={};
+    messages_={};
+    head_=tail_=messagePhase_=0;
+    state.message.clear();
+    state.speaker.reset();
+    state.face.reset();
+    state.noise.reset();
+}
+
 void HudSession::change_page(int screen) {
     page.screen=screen;
     ++page.generation;
@@ -23,10 +42,23 @@ void HudSession::submit(std::vector<HudCommand> commands) {
     execute();
 }
 void HudSession::execute() {
-    while (phase_==Phase::ready && !program_.empty()) {
+    while (!result && !campaign.active() && phase_==Phase::ready && !program_.empty()) {
         auto cmd=std::move(program_.front());
         program_.pop_front();
         switch (cmd.op) {
+        case HudOpcode::movie: campaign.movie(cmd.args[0],cmd.args[1]); break;
+        case HudOpcode::whiteFlash: campaign.flash(); break;
+        case HudOpcode::transitionFade: campaign.fade_out(); break;
+        case HudOpcode::finale:
+            // 7EFDh calls the same scrolling routine twice with distinct retrace counts.
+            program_.push_front({HudOpcode::scroll,{},0,{}});
+            campaign.scroll(false);
+            break;
+        case HudOpcode::scroll: campaign.scroll(true); break;
+        case HudOpcode::finish:
+            result=cmd.args[0]&255;
+            if (*result==2) campaign.start_defeat();
+            break;
         case HudOpcode::message: {
             const auto slot=head_;
             messages_[slot]=std::move(cmd);
@@ -65,13 +97,18 @@ void HudSession::execute() {
         case HudOpcode::line: page.drawing.push_back(std::move(cmd)); break;
         }
     }
+    if (!campaign.active() && !result) campaign.reset();
 }
 void HudSession::dismiss() {
-    if (phase_==Phase::wait) { phase_=Phase::ready; execute(); }
+    if (campaign.active()) campaign.skip();
+    else if (phase_==Phase::wait) { phase_=Phase::ready; execute(); }
 }
 void HudSession::advance(unsigned ticks) {
     for (unsigned i=0;i<ticks && modal();++i) {
-        if (phase_==Phase::wait) {
+        if (campaign.active()) {
+            campaign.tick();
+            if (!campaign.active()) execute();
+        } else if (phase_==Phase::wait) {
             if (portraitInterval_.advance(1,25)) {
                 face_.next(resources_,state.randomByte);
                 page.mouth=face_.mouth;

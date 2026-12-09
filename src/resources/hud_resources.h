@@ -1,6 +1,7 @@
 #pragma once
 
 #include "resources/hud_bank.h"
+#include "resources/defeat_page.h"
 #include "resources/hud_screen.h"
 
 namespace woe {
@@ -47,6 +48,8 @@ struct HudResources {
     std::array<std::array<std::uint8_t,45>,4> contrastRamps;
     HudScreen helmet;
     NormalPalette palette;
+    std::array<Rgb,256> scrollPalette;
+    DefeatGraphics defeat;
     std::array<std::uint8_t, visor_width * visor_height> visor_open; // 1 exposes the world.
     HudBank bank;
     std::array<HudGlyph, 44> glyphs;

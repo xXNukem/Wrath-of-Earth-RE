@@ -9,7 +9,7 @@ class GpuScene {
 public:
     GpuScene(SDL_GPUDevice*,const TextureSlots&,const PlaneTables&,const Panorama&,Viewport,const ShadeTables&);
     void begin();
-    void refresh_palette(const PlaneTables&,const Panorama&);
+    void replace_materials(const TextureSlots&,const PlaneTables&,const Panorama&);
     static void plane_interval(void*,const PlaneInterval&);
     void draw(SDL_GPUTexture*,const Level&,const std::vector<WallHit>&,const std::vector<SecondaryColumn>&, Shading,const SpriteColumns&);
 private:

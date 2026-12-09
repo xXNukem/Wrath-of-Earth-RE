@@ -14,6 +14,7 @@ struct SDL_GPUTexture;
 
 namespace woe {
 struct LevelAssets;
+struct LevelContents;
 struct SpriteBatch;
 enum class LevelObjects { all, sprites_only };
 
@@ -23,6 +24,7 @@ public:
     LevelRenderer(const LevelAssets& assets, unsigned threads, int scale=1);
     LevelRenderer(const LevelAssets&&, unsigned, int = 1) = delete;
     ~LevelRenderer();
+    void prepare_level(const LevelContents& next);
     std::optional<HudContact> hud_contact() const;
     const SonarCells& sonar_visibility(CameraPose);
     UseTargets use_targets() const;

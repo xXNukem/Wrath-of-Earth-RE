@@ -94,7 +94,7 @@ int main() try {
     rejects<std::runtime_error>([&] { woe::require_texture(slots, 2); });
     Bytes decoded(0x29c00, 0xff); // The instance directory starts at 29C00h.
     decoded[0x27fff] = 27;
-    decoded.resize(0x31418, 0);
+    decoded.resize(0x31422, 0);
     // Three records in cell (0,0). The second replaces the first and the
     // third is inactive. The surviving centre lies next to cell (1,1).
     decoded[0x29c0a] = 3;

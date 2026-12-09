@@ -1,4 +1,6 @@
 #include "render/helmet.h"
+#include "app/campaign_presentation.h"
+#include "render/dac_fade.h"
 #include "render/hud_canvas.h"
 #include "resources/hud_resources.h"
 #include "resources/rsc_archive.h"
@@ -10,19 +12,7 @@ namespace {
 // 3B78h advances each DAC component on a 25-step integer line.
 // When the component is the major axis, DOS stops at the first pixel of the next column.
 unsigned fadeComponent(unsigned value,unsigned light,bool fadingOut) {
-    static const auto steps=[] {
-        std::array<std::array<unsigned,26>,64> table{};
-        for (int dac=0;dac<64;++dac) {
-            int previous=-1;
-            vortex::visitIntegerLine(0,0,25,dac,vortex::VerticalEndpoint::Include,[&](int x,int y){
-                if (previous!=x) table[dac][x]=y;
-                previous=x;
-            });
-            table[dac][25]=dac;
-        }
-        return table;
-    }();
-    return fadingOut ? value-steps[value][25-light] : steps[value][light];
+    return fadingOut ? value-dac_step<25>(value,25-light) : dac_step<25>(value,light);
 }
 vortex::OverlayLayout layout(Viewport world) {
     // At 1x DOS displays a 2x2 VGA block per sample. From 2x onward the
@@ -94,7 +84,14 @@ void Helmet::update(const Level& level,CameraPose pose,ColumnRay direction,unsig
     instruments_.update(*resources_,level,pose,direction,stride,ticks,inputs,palette_,background_,layer_);
 }
 
-void Helmet::present(const HudPage& page) {
+void Helmet::present(const HudPage& page,CampaignPresentation* campaign) {
+    campaignPixels_=nullptr;
+    channels_=nullptr;
+    if (campaign && (campaign->active() || campaign->has_image())) {
+        channels_=campaign->transform();
+        if (campaign->has_image()) campaignPixels_=&campaign->image();
+        return;
+    }
     showingPage_=page.screen>=0;
     if (!showingPage_) return;
     const bool redraw=pageGeneration_!=page.generation;
@@ -163,6 +160,7 @@ const std::vector<std::uint32_t>& Helmet::compose(const std::vector<std::uint32_
     if (!vortex::composeOverlay(layout_,world,overlay(),output_,[](int){return 0;},
                                 [](int,bool){return 0u;},&coordinates_))
         throw std::logic_error("Invalid CPU helmet composition");
+    if (channels_) vortex::applyChannelTables(output_.data(),output_.data(),output_.size(),*channels_);
     return output_;
 }
 
@@ -170,6 +168,7 @@ const std::vector<std::uint32_t>& Helmet::compose(const std::vector<std::uint32_
 bool Helmet::compose(vortex::gpu::OverlayPass& pass,SDL_GPUTexture* world,SDL_GPUTexture* target) const {
     vortex::gpu::OverlayLayers layers;
     layers.pixels=&overlay();
+    layers.channels=channels_;
     return pass.draw(world,target,layout_,margins_,layers);
 }
 #endif
