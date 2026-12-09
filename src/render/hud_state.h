@@ -19,6 +19,9 @@ enum class HudTextInk : std::uint8_t { normal=0x31, alternate=0x35 };
 
 class HudPanelPlayback;
 class Inventory;
+class WeaponState;
+struct WeaponSight;
+class ShadeTables;
 struct ItemCatalog;
 
 // Read-only presentation inputs. Text is the DOS glyph/control stream.
@@ -28,6 +31,11 @@ struct HudReadouts {
     HudMode mode = HudMode::search;
     const PlayerState* player{};
     const Sonar* sonar{};
+    const WeaponState* weapons{};
+    const WeaponSight* sight{};
+    const ShadeTables* shades{};
+    bool rightHandMoves{};
+    unsigned useHandFrames{}; // GS:A1FA, consumed by the right-hand drawing path.
     const Inventory* inventory{};
     const ItemCatalog* items{};
     std::optional<std::uint8_t> groundItem;
@@ -40,9 +48,6 @@ struct HudReadouts {
     unsigned contrastRamp=1, brightness=100;
     std::optional<HudPoint> cursor;
     std::optional<HudContact> contact;
-    // 8F7Eh selects a charge word or FFFFh for the unselected slot.
-    // The two terrain gauges always read A5 directly from the level.
-    std::optional<std::uint16_t> selectedCharge;
     HudTextInk messageInk=HudTextInk::normal;
     std::vector<std::uint8_t> message;
     struct Speaker { unsigned bank; std::uint64_t messageId; };

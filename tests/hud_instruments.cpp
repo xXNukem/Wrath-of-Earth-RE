@@ -19,6 +19,7 @@ int main(int argc,char** argv) try {
     auto pose=assets.level.start_pose();
     const auto forward=[&]{return assets.camera.direction(pose.heading);};
     woe::PlayerState player(dir/"WOE.EXE");
+    woe::WeaponState weapons(dir/"WOE.EXE");
     woe::Sonar sonar;
     woe::HudReadouts inputs;
     inputs.player=&player;
@@ -43,8 +44,8 @@ int main(int argc,char** argv) try {
     // depth 851968 and flags 60h. The following two nodes have bit zero set.
     if (fixture=="search-north") inputs.contact=woe::HudContact{100,7,false};
     if (fixture=="dos009" || fixture=="dos011" || fixture=="map") {
-        // Original full-scale inputs from GS:A610/A61E/98DA and unselected slot at FS:50C3.
-        inputs.selectedCharge=65535;
+        // Original full-scale inputs from GS:A610/A61E/98DA and condenser selection at FS:50C3.
+        inputs.weapons=&weapons;
         inputs.player=&player;
         inputs.sonar=&sonar;
         if (fixture=="dos011") {
@@ -134,7 +135,7 @@ int main(int argc,char** argv) try {
         inputs.cursor=woe::HudPoint{175,70};
         inputs.mode=woe::HudMode::automap;
         inputs.mapMarks[0]=woe::HudPoint{33,123};
-        inputs.selectedCharge=65535;
+        inputs.weapons=&weapons;
         inputs.message={0,1,2};
         inputs.speaker=woe::HudReadouts::Speaker{1,1};
         inputs.randomByte=[] { return std::uint8_t(128); };
@@ -173,7 +174,7 @@ int main(int argc,char** argv) try {
         inputs.cursor.reset();
         update(140);
         require(layer==underCursor,"Cursor left stale pixels");
-        inputs.selectedCharge=0xffff;
+        inputs.weapons=&weapons;
         update(144);
         const auto gaugeFrame=layer;
         update(144);
@@ -182,6 +183,8 @@ int main(int argc,char** argv) try {
         for (unsigned tick=148;tick<=300;tick+=4) update(tick);
         require(layer[35*320+96]==1 && layer[80*320+132]!=3,"Mode transition left search instruments");
     } else if (fixture=="search-app" || fixture=="map-app" || fixture=="search-north" || fixture=="map-north") {
+        inputs.weapons=&weapons;
+        inputs.shades=&assets.shade_tables;
         for (unsigned tick=0;tick<=128;tick+=4) update(tick);
     }
     else throw std::runtime_error("Unknown HUD test fixture");

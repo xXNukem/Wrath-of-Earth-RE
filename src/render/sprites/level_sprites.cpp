@@ -41,8 +41,23 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         visible_.push_back({object.x(),object.y(),std::uint16_t(commonBase_+item.spriteBase),
                             phase,level.attribute(x,y,0),{},false,{}});
     }
+    // Type 3 follows floor objects and precedes panels. N_NORM walks newest first.
+    const auto& shots=level.projectiles.records();
+    for (auto it=shots.rbegin();it!=shots.rend();++it) {
+        const auto& p=*it;
+        if (p.firstFrame) continue;
+        const int x=p.x>>16,y=p.y>>16;
+        bool visible=false;
+        for (int dy=-1;dy<=1 && !visible;++dy)
+            visible=seen(x-1,y+dy) || seen(x,y+dy) || seen(x+1,y+dy);
+        if (!visible) continue;
+        const auto& flight=items.items.at(p.type);
+        const unsigned image=p.impact?p.impact_frame():flight.spriteBase+flight.initialPhase;
+        visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,0});
+    }
     const auto cell_count=visible_.size();
-    for (const auto& entity:level.instances().entities) {
+    for (unsigned index=0;index<level.instances().entities.size();++index) {
+        const auto& entity=level.instances().entities[index];
         if ((entity.flags() & 2) && (entity.dispatch() & 7)<3) continue;
         const int x=entity.cell_x(),y=entity.cell_y();
         bool found=false;
@@ -54,7 +69,7 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         const auto facing=entity.direction_selector()?std::optional(entity.orientation()):std::nullopt;
         visible_.push_back({entity.x(),entity.y(),entity.base(),entity.group(),level.attribute(x,y,0),facing,
                             entity.effect()>=0x80 && entity.effect()!=0xff,{},
-                            (entity.flags()&1)?std::nullopt:std::optional<bool>(entity.flags()>=0x80)});
+                            (entity.flags()&1)?std::nullopt:std::optional<bool>(entity.flags()>=0x80),{},index});
     }
     return {bank_, visible_, cell_count};
 }

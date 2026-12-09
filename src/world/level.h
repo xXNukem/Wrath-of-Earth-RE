@@ -1,5 +1,6 @@
 #pragma once
 #include "resources/level_data.h"
+#include "world/projectiles.h"
 #include "world/doors.h"
 #include "world/level_script.h"
 #include <utility>
@@ -9,6 +10,7 @@ class Level : public LevelData {
 public:
     static Level load(RscArchive&,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session = {});
     LevelDoors doors;
+    Projectiles projectiles;
     auto& ground_objects() { return instances_.ground; }
     const auto& ground_objects() const { return instances_.ground; }
     const auto& panels() const { return doors.panels(); }

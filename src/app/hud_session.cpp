@@ -15,6 +15,7 @@ HudSession::HudSession(const HudResources& resources,GameRandom& random,const Pl
 void HudSession::change_level() {
     campaign.reset();
     result.reset();
+    state.useHandFrames=0;
     state.contact.reset();
     state.mapOrigin.reset();
     state.mapMarks={};
@@ -46,6 +47,7 @@ void HudSession::execute() {
         auto cmd=std::move(program_.front());
         program_.pop_front();
         switch (cmd.op) {
+        case HudOpcode::useHand: state.useHandFrames=5; break;
         case HudOpcode::movie: campaign.movie(cmd.args[0],cmd.args[1]); break;
         case HudOpcode::whiteFlash: campaign.flash(); break;
         case HudOpcode::transitionFade: campaign.fade_out(); break;
@@ -267,6 +269,10 @@ bool HudSession::button(unsigned event,CameraPose pose,const std::function<void(
             if (int(x_)<int(r.left) || int(x_)>int(r.right) || int(y_)<int(r.top) || int(y_)>int(r.bottom)
                 || (r.releaseOnly && !(event&128)) || (r.event!=255 && r.event!=event)) continue;
             const auto code=static_cast<unsigned>(r.handler);
+            if (code==0xb8e0 || (code>=0xb8f1 && code<=0xb90a)) {
+                if (selectWeapon) selectWeapon(code==0xb8e0 ? 0 : 1+(code-0xb8f1)/5);
+                continue;
+            }
             if (code>=0xb910 && code<=0xb948) { state.selectedSystem=(code-0xb910)/8; continue; }
             if (code>=0xb950 && code<=0xb998) {
                 if (selectSlot) selectSlot((code-0xb950)/8);
@@ -300,6 +306,7 @@ bool HudSession::button(unsigned event,CameraPose pose,const std::function<void(
     if (state.controller()!=InstrumentStatus::offline) {
         if (state.mode==HudMode::automap) dispatch(resources_.mapAreas);
         if (state.mode==HudMode::inventory) dispatch(resources_.inventoryAreas);
+        if (state.mode==HudMode::weapons) dispatch(resources_.weaponAreas);
         if (state.mode==HudMode::systems) dispatch(resources_.systemAreas);
     }
     return use;

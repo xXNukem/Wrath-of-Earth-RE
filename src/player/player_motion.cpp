@@ -49,9 +49,9 @@ void PlayerMotion::Stepper::prepare(const CameraProjection& projection,int angle
         const auto direction=projection.direction(angle);
         const int x=std::abs(direction.dx), y=std::abs(direction.dy);
         yFirst=!x || (y && ((angle+512)&1024));
-        major=yFirst ? y : x;
-        minor=yFirst ? x : y;
-        error=2*minor-major;
+        axial=!x || !y;
+        // The DOS heading chooses the first axis on equal components.
+        line=vortex::IncrementalLine(yFirst ? y : x,yFirst ? x : y);
     }
 }
 
@@ -61,17 +61,16 @@ void PlayerMotion::Stepper::advance(CameraPose& p,const Level& level,bool revers
     const int dy=quadrant>=2 ? -1024 : 1024;
     auto& first = yFirst ? p.y : p.x;
     auto& second = yFirst ? p.x : p.y;
-    const auto attempted = move_player_axis(level,yFirst,first,second,yFirst ? dy : dx);
+    std::int64_t attempted=first;
     --remaining;
-    if (!minor) {
-        if (first != attempted) remaining = 0; // 3AFC ends this axial channel's budget.
-        return;
-    }
-    if (error>=0) {
-        move_player_axis(level,!yFirst,second,attempted,yFirst ? dx : dy);
-        error-=2*major;
-    }
-    error+=2*minor;
+    line.advance([&](bool secondary,int) {
+        if (secondary) move_player_axis(level,!yFirst,second,attempted,yFirst ? dx : dy);
+        else {
+            attempted=move_player_axis(level,yFirst,first,second,yFirst ? dy : dx);
+            if (axial && first!=attempted) remaining=0; // 3AFC ends this channel's budget.
+        }
+        return true;
+    });
 }
 
 void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& level,const CameraProjection& projection,
@@ -120,7 +119,12 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
         const auto amount=ticks*(fast(speed) || fast(lateral) ? 2u:1u);
         next.bobTicks_+=amount;
         if (next.bobTicks_>=16) {
-            next.bobPhase_=(next.bobPhase_+next.bobTicks_/16)%16;
+            const unsigned steps=next.bobTicks_/16;
+            // The hand changes whenever the 16-position cycle passes phase eight.
+            const unsigned fromMidpoint=(next.bobPhase_+8)%16;
+            if (((fromMidpoint+steps)/16)&1)
+                next.rightHandMoves_=!next.rightHandMoves_;
+            next.bobPhase_=(next.bobPhase_+steps)%16;
             next.bobRows_=rows[next.bobPhase_];
             next.bobTicks_%=16;
         }

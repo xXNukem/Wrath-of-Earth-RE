@@ -33,6 +33,13 @@ constexpr int coefficient[]={2560,2880,3291,3840,4608,5760,7680,11520,
 int table(const Level& level,int x,int y) { return coefficient[level.attribute(x,y,5)>>4]; }
 
 void acceleration_test(const Level& level,const CameraProjection& camera) {
+    PlayerMotion walker(level.start_pose());
+    MotionInput side;
+    side.strafeRight=true;
+    for (unsigned phase=1;phase<=24;++phase) {
+        walker.update(side,16,level,camera);
+        check(walker.right_hand_moves()==(phase>=8 && phase<24),"Alternating hand at stride midpoint");
+    }
     MotionInput forward,back;
     forward.forward=true;
     back.backward=true;

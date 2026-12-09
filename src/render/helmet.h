@@ -22,7 +22,7 @@ public:
     std::shared_ptr<const HudBank> shared_bank() const { return {resources_, &resources_->bank}; }
     void present(const HudPage& page,CampaignPresentation* campaign=nullptr);
     bool set_contrast(const HudReadouts&,NormalPalette& worldPalette,std::array<std::uint32_t,256>& worldColors);
-    void update(const Level& level,CameraPose pose,ColumnRay direction,unsigned stride,
+    bool update(const Level& level,CameraPose pose,ColumnRay direction,unsigned stride,
                 std::uint64_t ticks,const HudReadouts& inputs);
     int width() const { return layout_.width; }
     int height() const { return layout_.height; }

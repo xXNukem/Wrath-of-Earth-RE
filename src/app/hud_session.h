@@ -26,6 +26,7 @@ public:
     void dismiss();
     void select(HudMode);
     void change_level();
+    void presented_use_hand() { if (state.useHandFrames) --state.useHandFrames; }
     void previous_message();
     // 22C8h can dispatch both a world use and a map button at the same point.
     bool button(unsigned event,CameraPose,const std::function<void()>& useScenario={});
@@ -38,7 +39,7 @@ public:
     unsigned movement_region() const;
     bool dragging() const { return dragging_; }
     std::function<void()> requestInfrared, requestPickup, requestObjectScript, requestDrop, requestItemUse;
-    std::function<void(unsigned)> selectSlot;
+    std::function<void(unsigned)> selectSlot, selectWeapon;
 private:
     const HudResources& resources_;
     GameRandom& random_;

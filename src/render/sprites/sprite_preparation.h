@@ -16,6 +16,7 @@ struct WorldSprite {
     std::optional<unsigned> live_table; // Resolved runtime selector for nonstatic light.
     std::optional<bool> friendlyContact{}; // A240h permits type 4 with flags bit 0 clear.
     std::optional<unsigned> cellIndex{}; // Source record tested by expression 1Ah.
+    std::optional<unsigned> entityIndex{};
 };
 
 using PreparedSprite = vortex::sprites::IndexedBillboard;

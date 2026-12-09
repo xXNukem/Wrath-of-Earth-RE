@@ -22,6 +22,7 @@ add_library(woe_resources STATIC
     src/resources/projection_tables.cpp
     src/resources/plane_tables.cpp
     src/resources/item_catalog.cpp
+    src/resources/weapon_catalog.cpp
     src/resources/instances.cpp
     src/resources/sprites.cpp
     src/resources/level_data.cpp
@@ -37,7 +38,7 @@ target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 add_library(woe_camera STATIC src/geometry/camera.cpp)
 target_link_libraries(woe_camera PUBLIC woe_world Vortex::CPU)
 
-add_library(woe_player STATIC src/player/sonar.cpp src/player/player_state.cpp src/player/player_motion.cpp src/player/collision.cpp src/app/hud_session.cpp src/app/campaign_presentation.cpp)
+add_library(woe_player STATIC src/player/projectiles.cpp src/player/sonar.cpp src/player/player_state.cpp src/player/weapon_state.cpp src/player/player_motion.cpp src/player/collision.cpp src/app/hud_session.cpp src/app/campaign_presentation.cpp)
 target_link_libraries(woe_player PUBLIC woe_camera PRIVATE Vortex::Core)
 
 add_library(woe_scene STATIC
@@ -47,6 +48,7 @@ add_library(woe_scene STATIC
     src/render/sprites/sprite_preparation.cpp
     src/render/level_assets.cpp
     src/render/hud_instruments.cpp
+    src/render/first_person_weapon.cpp
     src/render/helmet.cpp
     src/render/level_renderer.cpp
     src/render/walls/primary_walls.cpp
@@ -104,10 +106,31 @@ if(BUILD_TESTING)
     add_test(NAME hud_bank_synthetic COMMAND Python3::Interpreter -B
         "${PROJECT_SOURCE_DIR}/tests/hud_bank_synthetic.py" $<TARGET_FILE:hud_resources_test>)
     if(EXISTS "${rsc_original}" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+        add_executable(weapon_state_test tests/weapon_state.cpp)
+        target_link_libraries(weapon_state_test PRIVATE woe_player)
+        add_test(NAME weapon_state_dos COMMAND weapon_state_test "${PROJECT_SOURCE_DIR}/original")
         add_executable(player_state_test tests/player_state.cpp)
         target_link_libraries(player_state_test PRIVATE woe_player)
         add_test(NAME player_state_dos COMMAND player_state_test "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
         if(EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
+            add_executable(weapon_hud_test tests/weapon_hud.cpp src/app/play_input.cpp)
+            target_link_libraries(weapon_hud_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME weapon_hud_cpu_dos COMMAND weapon_hud_test "${PROJECT_SOURCE_DIR}/original" cpu)
+            if(APPLE AND TARGET Vortex::GPU)
+                add_test(NAME weapon_hud_metal_dos COMMAND weapon_hud_test "${PROJECT_SOURCE_DIR}/original" metal)
+            endif()
+            add_executable(projectiles_test tests/projectiles.cpp src/app/play_input.cpp)
+            target_link_libraries(projectiles_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME projectiles_cpu_dos COMMAND projectiles_test "${PROJECT_SOURCE_DIR}/original" cpu)
+            if(APPLE AND TARGET Vortex::GPU)
+                add_test(NAME projectiles_metal COMMAND projectiles_test "${PROJECT_SOURCE_DIR}/original" metal)
+            endif()
+            add_executable(first_person_weapon_test tests/first_person_weapon.cpp src/app/play_input.cpp)
+            target_link_libraries(first_person_weapon_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME first_person_weapon_cpu_dos COMMAND first_person_weapon_test "${PROJECT_SOURCE_DIR}/original" cpu)
+            if(APPLE AND TARGET Vortex::GPU)
+                add_test(NAME first_person_weapon_metal_dos COMMAND first_person_weapon_test "${PROJECT_SOURCE_DIR}/original" metal)
+            endif()
             add_executable(inventory_access_test tests/inventory_access.cpp src/app/play_input.cpp)
             target_link_libraries(inventory_access_test PRIVATE woe_scene Vortex::InputSDL)
             add_test(NAME inventory_access_dos COMMAND inventory_access_test "${PROJECT_SOURCE_DIR}/original")

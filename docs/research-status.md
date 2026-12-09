@@ -2,6 +2,18 @@
 
 ## Current milestone
 
+IM-023 is closed. WoE passed 71/71 tests in both Debug and Release. Vortex passed 25/25 and Extremis RE passed 72/72 with the local incremental line extension. [Final validation and outstanding dependencies](systems/weapons.md#cierre-de-im-023)
+
+IM-023E completes the F3 catalog and ammunition gauges, the F2 radar and multi-target indicators. The HUD reads the session weapon state and the acquisition results used for firing. [DOS comparisons and manual controls](systems/weapons.md#im-023e--instrumentos-de-armamento)
+
+IM-023D connects Ctrl, target acquisition, seven projectile types and animated impacts to the play loop. Level 005 reproduces four independent launches. The level 000 door admits or stops the same shot according to its current opening. [Validation and manual controls](systems/weapons.md#im-023d--disparo-y-proyectiles-en-partida)
+
+IM-023C reproduces the first-person hands, seven weapons, recoil, muzzle flashes and rearming indicator. CPU and Metal share the retained HUD composition. [DOS comparisons and manual replay](systems/weapons.md#im-023c--manos-y-armamento-en-el-visor)
+
+IM-023B connects the original weapon catalog, ammunition pickups, selection and PIT reload to session state. [Weapon model and validation](systems/weapons.md#im-023b--estado-de-sesión)
+
+IM-023A traced all seven suit weapons. DOSBox-X verified resource costs, target-dependent launches, projectile steps, door contacts and HUD draw selectors. The four-target measurement supplied original instance offsets to the acquisition slots. [Catalog and DOS evidence](systems/weapons.md) · [Vortex responsibilities](integration/vortex-rendering.md#im-023a--armas-y-proyectiles)
+
 IM-022 is closed. Debug and Release each passed all 64 WoE tests, including the 00A→00B exit with the alien key collected in play and the inventory HUD on CPU and Metal. [Manual acceptance, validation and outstanding dependencies](systems/inventory.md#cierre-de-im-022)
 
 IM-022E connects item and scenario events to the session inventory. The original scripts control card acceptance, item consumption, and the 00A exit with an unselected alien key. [Access tests and manual controls](systems/inventory.md#im-022e--accesos-y-progresión)

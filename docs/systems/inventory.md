@@ -122,8 +122,9 @@ Las pruebas manuales confirmaron la recogida, el uso, el descarte, el inventario
 
 Conforme a VORTEX-ARCH-001, WoE interpreta los 77 descriptores y aplica las reglas de los objetos. El nivel activo posee los registros del suelo. La sesión conserva las diez ranuras y su selección entre niveles, y tanto el casco como el intérprete consultan ese mismo inventario. Vortex proporciona la entrada y la composición indexada en CPU y Metal. [Modelo y transiciones](../integration/implementation.md#im-022b--inventory-and-ground-objects) · [Conexión con el casco y el intérprete](../../src/app/play_input.cpp)
 
+IM-023 conectó los objetos 00h, 02h y 03h con las reservas de plasma, cohetes y misiles guiados que consultan el disparo y F3. [Validación del armamento](weapons.md#cierre-de-im-023)
+
 ### Trabajo pendiente
 
 - **Entregas con diálogo (15h).** Falta reproducir los fondos y personajes animados de la entrega. El texto y la espera ya se presentan sobre H4.
-- **IM-023.** Integrar las armas con los contadores de plasma, cohetes y cohetes guiados de los objetos 00h, 02h y 03h.
 - **IM-030.** Modernizar los controles y permitir reasignar teclas y botones del ratón antes de la publicación.

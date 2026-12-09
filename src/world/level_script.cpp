@@ -249,6 +249,7 @@ private:
             case 0x04: return;
             case 0x05: // 6AC2h signals a handled use to the caller at 2449h.
                 effects_.handledUse = true;
+                effects_.hud.push_back({HudOpcode::useHand});
                 break;
             case 0x09: // 6C11h evaluates the operand, then replaces AX with current level + 1.
                 expr(0);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry/camera.h"
+#include <vortex/core/geometry/incremental_line.h>
 #include <array>
 #include <chrono>
 #include <functional>
@@ -29,6 +30,7 @@ public:
     int longitudinal_speed() const { return longitudinal_; }
 
     std::uint16_t stride_phase() const { return stridePhase_; }
+    bool right_hand_moves() const { return rightHandMoves_; }
     int scene_row_offset() const { return bobRows_+2; }
     std::array<int,3> speeds() const { return {longitudinal_,strafeSpeed_,turnSpeed_}; }
     void arrive(CameraPose destination) { pose_=destination; }
@@ -41,14 +43,16 @@ public:
                 const std::function<bool(CameraPose)>& continueAfterStep = {});
 private:
     struct Stepper {
-        int heading=-1, major{}, minor{}, error{};
-        bool yFirst{};
+        int heading=-1;
+        bool yFirst{}, axial{};
+        vortex::IncrementalLine line;
         void prepare(const CameraProjection&,int angle);
         void advance(CameraPose&,const Level&,bool reverse,unsigned& remaining);
     };
     CameraPose pose_;
     std::uint16_t stridePhase_{}; // GS:98BE, updated after longitudinal decay.
     int longitudinal_{}, strafeSpeed_{}, turnSpeed_{};
+    bool rightHandMoves_{};
     int bobRows_=-3;
     unsigned bobPhase_{},bobTicks_{};
     Stepper forward_, lateral_;

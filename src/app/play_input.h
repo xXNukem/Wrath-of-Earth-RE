@@ -2,6 +2,7 @@
 #include "player/player_motion.h"
 #include "player/player_state.h"
 #include "player/inventory.h"
+#include "player/weapon_state.h"
 #include "app/hud_session.h"
 #include <SDL3/SDL_events.h>
 #include <vortex/input/sdl_input.h>
@@ -10,9 +11,10 @@ namespace woe {
 // Session state survives level changes, focus changes and HUD presentation.
 struct PlaySession {
     explicit PlaySession(const std::filesystem::path& directory)
-        : player(directory/"WOE.EXE"),random(directory/"WOE.RSC") {}
+        : player(directory/"WOE.EXE"),weapons(directory/"WOE.EXE"),random(directory/"WOE.RSC") {}
     PlayerState player;
     Inventory inventory;
+    WeaponState weapons;
     GameRandom random;
     std::shared_ptr<ScenarioState> scenario = std::make_shared<ScenarioState>();
 };
@@ -27,6 +29,8 @@ public:
     void advance(std::uint64_t now);
     void key(SDL_Scancode code,bool down);
     void mouse(float dx);
+    void enable_weapon_replay();
+    void update_sight(const std::vector<SightCandidate>&);
     void pointer(float dx,float dy);
     void button(unsigned event);
     void attach_hud(HudSession&);
@@ -48,7 +52,7 @@ public:
     CameraPose pose() const { return player_.pose(); }
 private:
     HudSession* hud_{};
-    bool transitionStarted_{};
+    bool transitionStarted_{}, weaponReplay_{};
     std::optional<unsigned> result_;
     void submit(std::vector<HudCommand>);
     void finish(unsigned result);
@@ -70,7 +74,11 @@ private:
     const CameraProjection& camera_;
     PlaySession& session_;
     UseTargets targets_;
-    bool useHeld_{};
+    void fire();
+    bool useHeld_{}, leftCtrl_{},rightCtrl_{};
+    WeaponSight sight_;
+    vortex::SampleInterval sightInterval_;
+    std::uint64_t lastSightTick_{};
     MotionClock clock_;
     std::uint64_t last_{};
     std::uint64_t elapsedTicks_{};

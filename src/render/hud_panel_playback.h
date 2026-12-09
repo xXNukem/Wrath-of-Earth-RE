@@ -1,5 +1,6 @@
 #pragma once
 #include "render/hud_state.h"
+#include "player/weapon_state.h"
 #include "resources/hud_resources.h"
 #include "world/level.h"
 #include <algorithm>
@@ -15,8 +16,10 @@ public:
     HudPanelPlayback() { phases_.fill(7); }
     void advance(const HudResources& h,const HudReadouts& state,std::uint64_t elapsed,
                  const Level& level,CameraPose pose,int steps) {
-        std::array<std::optional<std::uint16_t>,6> values{state.selectedCharge};
+        std::array<std::optional<std::uint16_t>,6> values{};
         if (state.player) {
+            if (state.weapons)
+                values[0]=state.weapons->charge(state.weapons->catalog[state.weapons->selected()].supply,*state.player);
             values[3]=state.player->condition(SuitSystem::battery);
             values[4]=state.player->condition(SuitSystem::shield);
             values[5]=state.player->health;

@@ -26,7 +26,7 @@ struct UseTargets {
 // The host indexes the sixth stream's LE16 event directory by byte offset.
 enum class ScriptEvent : unsigned { periodic = 0, itemUse = 2, use = 6, object = 8, pickup = 0x0c, drop = 0x0e, enterCell = 0x10, initialize = 0x12, pickupHint = 0x14 };
 
-enum class HudOpcode { message=0x1a, wait=0x20, restore, screen, redraw, portrait, line, text, finish=0x29, whiteFlash, movie, finale=0x38, scroll, transitionFade, conversation };
+enum class HudOpcode { useHand=5, message=0x1a, wait=0x20, restore, screen, redraw, portrait, line, text, finish=0x29, whiteFlash, movie, finale=0x38, scroll, transitionFade, conversation };
 struct HudCommand {
     HudOpcode op;
     std::array<unsigned,5> args{};

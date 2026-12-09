@@ -122,6 +122,7 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
     centeredPanels.clear();
     centeredCells.clear();
     contact.reset();
+    candidates.clear();
     for (const auto &node : order_) {
         if (node.panel) {
             const auto &panel = panels_[node.index];
@@ -137,6 +138,10 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
             if (cell && sprite.depth<=0x18000 && sprite.logicalCenter>=64 && sprite.logicalCenter<=190)
                 centeredCells.push_back(*cell);
             const auto friendly = batch.objects[sprite.placement].friendlyContact;
+            const auto entity=batch.objects[sprite.placement].entityIndex;
+            if (friendly && entity && unsigned(sprite.logicalCenter)<scene_width &&
+                (assets.level.instances().entities[*entity].dispatch()&7)<4)
+                candidates.push_back({*entity,sprite.logicalCenter,sprite.depth,*friendly});
             if (friendly && sprite.depth > 0x11f9a && unsigned(sprite.logicalCenter) < scene_width)
                 contact = HudContact{sprite.logicalCenter, sprite.half_size, *friendly};
             vortex::sprites::appendIndexedSpriteSpans(spriteView, batch.bank, sprite, output);

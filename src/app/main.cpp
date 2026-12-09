@@ -105,17 +105,23 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
     }
     HudReadouts still;
     still.player=&session.player;
+    still.weapons=&session.weapons;
     still.sonar=&level.simulation.sonar;
     still.mode=mode;
     still.cursor=HudPoint{160,120};
+    bool drewUseHand=false;
     const auto prepareHud=[&](CameraPose pose) {
+        drewUseHand=false;
         if (level.hud) {
             helmet->present(level.hud->page,&level.hud->campaign);
             if (level.hud->page.screen>=0 || level.hud->campaign.active() || level.simulation.game_result()) return;
         }
+        if (level.hud) level.simulation.update_sight(level.scene.sight_candidates());
         if (level.hud) level.simulation.prepare_item_readouts(level.scene.use_targets());
         auto& hud=level.hud?level.hud->state:still;
         hud.contact=level.scene.hud_contact();
+        hud.shades=&level.assets.shade_tables;
+        hud.rightHandMoves=level.simulation.movement().right_hand_moves();
         hud.sceneRowOffset=level.simulation.scene_row_offset();
         // A still capture samples the settled instruments at the unchanged pose.
         if (single_frame) {
@@ -123,7 +129,7 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
                 helmet->update(level.assets.level,pose,level.assets.camera.direction(pose.heading),
                                0,tick,hud);
         }
-        helmet->update(level.assets.level,pose,level.assets.camera.direction(pose.heading),
+        drewUseHand=helmet->update(level.assets.level,pose,level.assets.camera.direction(pose.heading),
                        level.simulation.stride_phase(),single_frame?128:level.simulation.elapsed_ticks(),hud);
     };
     bool active=false;
@@ -195,6 +201,8 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
             !SDL_RenderTexture(renderer.get(), texture.get(), nullptr, nullptr))) ||
             !SDL_RenderPresent(renderer.get()))
             return fail("Frame presentation");
+        if (redrawWorld) level.assets.level.projectiles.presented();
+        if (drewUseHand && level.hud) level.hud->presented_use_hand();
         if (level.hud) level.hud->campaign.presented();
         const auto result=level.simulation.game_result();
         if (single_frame || (result && (*result!=2 || !level.hud))) return 0;
@@ -247,7 +255,7 @@ int main(int argc, char** argv)
             if (poses.empty() && name != "initial") { SDL_Log("Unknown test pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--replay 000-cards|003-exit|003-alt|00B-final|005-module|009-medipack|009-artifact] [--pose initial|alien-key|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--replay 000-cards|003-exit|003-alt|00B-final|005-module|005-weapons|005-salvo|009-medipack|009-artifact] [--pose initial|alien-key|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
     }
     if (briefingPage && (!single || world_only || startLevel!=0)) { SDL_Log("--briefing-page requires a HUD smoke test"); return 1; }
     if (replay!=woe::CampaignReplay::none) {

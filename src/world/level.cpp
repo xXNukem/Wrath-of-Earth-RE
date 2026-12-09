@@ -116,7 +116,8 @@ bool Level::use_from_pointer(const UseTargets& targets, CameraPose pose) {
 }
 bool Level::interact(const UseTargets& targets,bool keyboard, CameraPose pose) {
     if (targets.door && doors.state(*targets.door) == 0u) {
-        doors.use(*targets.door); // A closed locked leaf consumes the same key as an opening leaf.
+        // A locked leaf consumes the use, but only an opening starts the gesture.
+        if (doors.use(*targets.door)) hudCommands_.push_back({HudOpcode::useHand});
         return true;
     }
     if (keyboard && useWait_) return false;

@@ -14,7 +14,7 @@ void PlaySimulation::reset(std::uint64_t now) {
     pendingTicks_=0;
     mouseRemainder_=0;
     actions_={};
-    useHeld_=false;
+    useHeld_=leftCtrl_=rightCtrl_=false;
     shiftLeft_=shiftRight_=altLeft_=altRight_=false;
     player_.stop();
 }
@@ -70,6 +70,7 @@ void PlaySimulation::advance(std::uint64_t now) {
                 continue;
             }
             level_.advance_countdown(ticksPerUpdate);
+            session_.weapons.advance(ticksPerUpdate);
             sonar.update(level_,pose(),session_.player,session_.random,sonarVisibility);
             if (hud_) hud_->advance_instruments(ticksPerUpdate,level_,pose());
             map_keys();
@@ -91,6 +92,8 @@ void PlaySimulation::advance(std::uint64_t now) {
                            [this](CameraPose p){ return level_.update_cell(p); });
             apply_reposition();
             if (level_.requested_level()) return;
+            if (leftCtrl_ || rightCtrl_) fire();
+            level_.projectiles.advance(level_,ticksPerUpdate);
             const auto pose = player_.pose();
             level_.doors.update(ticksPerUpdate,pose.x>>16,pose.y>>16);
             level_.update_periodic(ticksPerUpdate,pose);
@@ -115,6 +118,7 @@ bool PlaySimulation::apply_reposition() {
     if (!destination) return false;
     player_.reposition(*destination);
     targets_={};
+    sight_={};
     return true;
 }
 
@@ -172,6 +176,7 @@ void PlaySimulation::use_selected() {
         submit({{HudOpcode::message,{},0x400,text}});
     } else if (id==0x2d || id==0x36 || id==0x37) {
         session_.player.restore_suit();
+        session_.weapons.restore_plasma();
         if (id==0x37) inventory.clear(inventory.selected());
         else inventory.replace_selected(id==0x2d ? 0x36 : 0x37);
     } else if (id!=0x16 && id!=0x18) {
@@ -197,9 +202,10 @@ void PlaySimulation::collect_automatic() {
     const auto& item=items_.items.at(id);
     if (!item.automatic) return;
     const unsigned gain=unsigned(item.magnitude)<<8;
-    bool consumed=false;
+    bool consumed;
     if (item.effect==2) consumed=session_.player.recharge(gain);
-    if (item.effect>=4 && item.effect<=6) consumed=session_.player.heal(gain);
+    else if (item.effect>=4 && item.effect<=6) consumed=session_.player.heal(gain);
+    else consumed=session_.weapons.collect_ammo(item);
     if (consumed) {
         level_.ground_objects().erase(it);
         pickup_message(id,0x180);
@@ -224,9 +230,12 @@ void PlaySimulation::prepare_item_readouts(const UseTargets& targets) {
 
 void PlaySimulation::attach_hud(HudSession& hud) {
     hud_=&hud;
+    hud.state.weapons=&session_.weapons;
+    hud.state.sight=&sight_;
     hud.state.inventory=&session_.inventory;
     hud.state.items=&items_;
     hud.selectSlot=[this](unsigned slot) { session_.inventory.select(slot); };
+    hud.selectWeapon=[this](unsigned id) { session_.weapons.select(id); };
     hud.requestDrop=[this] { drop_selected(); };
     hud.requestItemUse=[this] { use_selected(); };
     hud.requestObjectScript=[this] { talk(); };
@@ -252,7 +261,8 @@ MotionInput PlaySimulation::motion() const {
     input.forward=(input.forward || arrows_[2]) && !(map && radiusControl_);
     input.backward=(input.backward || arrows_[3]) && !(map && radiusControl_);
     if (!hud_) return input;
-    if ((hud_->state.mode==HudMode::systems || hud_->state.mode==HudMode::inventory) && hudControl_) input.forward=input.backward=false;
+    if ((hud_->state.mode==HudMode::systems || hud_->state.mode==HudMode::inventory ||
+         hud_->state.mode==HudMode::weapons) && hudControl_) input.forward=input.backward=false;
     if (map && hudControl_) {
         input.turnLeft=input.turnRight=input.forward=input.backward=false;
         input.strafeLeft=input.strafeRight=false;
@@ -281,12 +291,49 @@ void PlaySimulation::pointer(float dx,float dy) {
     if (hud_) hud_->move(dx,dy); else mouse(dx);
 }
 
+void PlaySimulation::update_sight(const std::vector<SightCandidate>& candidates) {
+    const bool step=sightInterval_.advance(elapsedTicks_-lastSightTick_,20);
+    lastSightTick_=elapsedTicks_;
+    if (!hud_ || hud_->state.mode!=HudMode::attack) {
+        sight_.column=128; // 83C8h recenters on mode changes.
+        return;
+    }
+    // A370h leaves the acquisition pointers untouched on a skipped panel draw.
+    if (hud_->state.radar()==InstrumentStatus::offline || !hud_->state.playback->open(17)) return;
+    const auto id=session_.weapons.selected();
+    sight_.update(id,session_.weapons.catalog[id].sightSelector,candidates,step);
+}
+
+void PlaySimulation::fire() {
+    if (!hud_ || hud_->state.mode!=HudMode::attack || modal() || result_) return;
+    if (session_.weapons.selected()<5 && session_.player.condition(SuitSystem::radar)<=0x4000)
+        sight_.column=128;
+    level_.projectiles.fire(session_.weapons,session_.player,session_.random,camera_,pose(),sight_);
+}
+
+void PlaySimulation::enable_weapon_replay() {
+    weaponReplay_=true;
+    for (unsigned id:{0,2,3})
+        for (int pickup=0;pickup<4;++pickup) session_.weapons.collect_ammo(items_.items[id]);
+    if (hud_) hud_->select(HudMode::attack);
+}
+
 void PlaySimulation::key(SDL_Scancode code,bool down) {
     if (modal() && down) {
         hud_->dismiss();
         return;
     }
     if (result_ || level_.requested_level()) return;
+    if (code==SDL_SCANCODE_LCTRL || code==SDL_SCANCODE_RCTRL) {
+        const bool pressed=down && !leftCtrl_ && !rightCtrl_;
+        (code==SDL_SCANCODE_LCTRL?leftCtrl_:rightCtrl_)=down;
+        if (pressed) fire();
+        return;
+    }
+    if (down && code==SDL_SCANCODE_F8 && weaponReplay_ && hud_) {
+        session_.weapons.consume_for_attack(hud_->state.mode==HudMode::attack,4,4,session_.player,session_.random);
+        return;
+    }
     if (down && code==SDL_SCANCODE_T) { talk(); return; }
     if (down && code==SDL_SCANCODE_P) { pickup(); return; }
     constexpr SDL_Scancode keys[]={SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN};
@@ -302,6 +349,13 @@ void PlaySimulation::key(SDL_Scancode code,bool down) {
             if (code==SDL_SCANCODE_INSERT) hud_->cycle_mode(1);
             if (code==SDL_SCANCODE_DELETE) hud_->cycle_mode(-1);
             if (code==SDL_SCANCODE_F9) hud_->previous_message();
+            if ((hud_->state.mode==HudMode::attack || hud_->state.mode==HudMode::weapons) &&
+                code>=SDL_SCANCODE_1 && code<=SDL_SCANCODE_7)
+                session_.weapons.select(code-SDL_SCANCODE_1);
+            if (hud_->state.mode==HudMode::weapons && hudControl_) {
+                if (code==SDL_SCANCODE_UP) session_.weapons.cycle(1);
+                if (code==SDL_SCANCODE_DOWN) session_.weapons.cycle(-1);
+            }
             if (hud_->state.mode==HudMode::inventory) {
                 if (code==SDL_SCANCODE_D) { drop_selected(); return; }
                 if (code==SDL_SCANCODE_U) { use_selected(); return; }
@@ -350,6 +404,8 @@ void PlaySimulation::mouse(float dx) {
 
 void PlaySimulation::enter_level(std::uint64_t now) {
     transitionStarted_=false;
+    sight_={};
+    leftCtrl_=rightCtrl_=false;
     last_=now;
     pendingTicks_=0;
     targets_={};
@@ -363,6 +419,7 @@ void PlaySimulation::enter_level(std::uint64_t now) {
 
 void PlaySimulation::relocate(CameraPose pose, std::uint64_t now) {
     reset(now);
+    sight_={};
     player_ = PlayerMotion(pose);
     targets_ = {};
 }

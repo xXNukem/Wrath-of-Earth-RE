@@ -37,6 +37,9 @@ struct HudResources {
     std::array<Panel,65> panels;
     using Text = std::vector<std::uint8_t>;
     Text modeLabel, xLabel, yLabel, radiusLabel, hostileLabel, friendlyLabel;
+    std::array<Text,2> armingStatus, lockStatus;
+    Text distanceLabel;
+    std::array<Text,5> weaponHeadings;
     Text emptySlot, countdownLabel, countdownTime;
     std::array<Text,4> inventoryCommands; // DROP and USE, split at their highlighted shortcuts.
     std::array<Text,8> systemNames;
@@ -46,7 +49,7 @@ struct HudResources {
     std::array<std::uint8_t,11> panelOpen, panelClose, panelNext;
     std::array<std::uint8_t,7> panelShift;
     struct ActiveArea { unsigned left,top,right,bottom; HudAction handler; unsigned releaseOnly,event; };
-    std::vector<ActiveArea> sharedAreas, mapAreas, systemAreas, inventoryAreas;
+    std::vector<ActiveArea> sharedAreas, mapAreas, systemAreas, inventoryAreas, weaponAreas;
     std::array<std::array<std::uint8_t,45>,4> contrastRamps;
     HudScreen helmet;
     NormalPalette palette;

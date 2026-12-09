@@ -11,8 +11,59 @@ using namespace woe;
 void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
 void tap(PlaySimulation& sim, SDL_Scancode key) { sim.key(key,true); sim.key(key,false); }
 
+void verify_armament(const std::filesystem::path& dir,Helmet& helmet) {
+    PlaySession session(dir);
+    PlayLevel play(dir,0,{},1,1,session,helmet.shared_bank());
+    auto& sim=play.simulation;
+    auto& weapons=session.weapons;
+    const auto& ground=play.assets.level.ground_objects();
+    const auto visit=[&](unsigned x,unsigned y) {
+        sim.relocate({(x<<16)+0x8000,(y<<16)+0x8000,0},0);
+        sim.advance(16000000); // Four PIT ticks.
+    };
+    const auto initial=ground.size();
+    const auto slots=session.inventory.slots();
+    visit(47,52);
+    visit(47,52);
+    visit(1,116);
+    require(ground.size()==initial-2 && weapons.charge(WeaponSupply::plasma,session.player)==0x4000 &&
+            weapons.charge(WeaponSupply::rockets,session.player)==0x4000,"000 automatic ammunition pickup");
+    for (unsigned i=0;i<4;++i) weapons.collect_ammo(play.assets.items.items[3]);
+    visit(29,102);
+    require(ground.size()==initial-2 && session.inventory.slots()==slots,"Full reserve or inventory slots");
+    weapons.select(3);
+    require(weapons.consume_for_attack(true,0,1,session.player,session.random)==1,"Plasma debit");
+    play.change_level(5,&helmet);
+    require(weapons.selected()==3 && weapons.reload_ticks()==200 &&
+            weapons.charge(WeaponSupply::plasma,session.player)==0x3801 &&
+            weapons.charge(WeaponSupply::homing,session.player)==0xffff,"Armament across level load");
+    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
+    sim.attach_hud(hud);
+    visit(92,114);
+    require(weapons.reload_ticks()==196,"Simulation PIT did not advance weapon cooldown");
+    tap(sim,SDL_SCANCODE_F2);
+    tap(sim,SDL_SCANCODE_7);
+    require(weapons.selected()==6,"Attack selection");
+    tap(sim,SDL_SCANCODE_F3);
+    sim.key(SDL_SCANCODE_TAB,true);
+    tap(sim,SDL_SCANCODE_UP);
+    require(weapons.selected()==0,"Weapon setup wraps forwards");
+    tap(sim,SDL_SCANCODE_DOWN);
+    sim.key(SDL_SCANCODE_TAB,false);
+    require(weapons.selected()==6,"Weapon setup wraps backwards");
+    for (unsigned i=0;i<7;++i) {
+        sim.pointer(24-(*hud.state.cursor)[0],int(27+14*i)-(*hud.state.cursor)[1]);
+        sim.button(2);
+        require(weapons.selected()==i,"Original F3 selection area");
+    }
+    tap(sim,SDL_SCANCODE_F4);
+    tap(sim,SDL_SCANCODE_2);
+    require(weapons.selected()==6 && session.inventory.selected()==1,"Inventory selection changed weapon");
+}
+
 void verify(const std::filesystem::path& dir, bool metal) {
     Helmet helmet(dir,Viewport{});
+    verify_armament(dir,helmet);
 #ifdef WOE_GPU
     std::optional<MetalFrames> gpu;
     if (metal) gpu.emplace(helmet);
@@ -121,6 +172,7 @@ void verify(const std::filesystem::path& dir, bool metal) {
         player.condition(SuitSystem::shield)=0x1234;
         tap(sim,SDL_SCANCODE_U);
         require(inventory.slots()[0]==next && player.condition(SuitSystem::shield)==0xffff &&
+                session.weapons.charge(WeaponSupply::plasma,player)==0xffff &&
                 player.health==0x4321,"DOS artifact charges and suit restoration");
     }
     require(inventory.insert(0x17),"Seed ECM");

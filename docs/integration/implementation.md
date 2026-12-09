@@ -565,7 +565,7 @@ WoE passed all 43 tests in Debug and all 43 in Release with Metal enabled. Vorte
 | IM-020 · Player state | IM-020D connected live suit power, vitality and instrument condition to the gauges and fault displays. |
 | IM-021 · Level transitions | Restore the destination level and its palette during travel. The initial 000 briefing already restores H4. |
 | IM-022 · Inventory and pickup | Connect pickup and selected-object script requests to the inventory, including access items. |
-| IM-023 · Weapons and projectiles | Supply the selected weapon, its charge and the hand/weapon frames displayed inside the visor. |
+| IM-023 · Weapons and projectiles | IM-023 connected the equipped weapon, its charge and the first-person hand and weapon frames. [Closure](../systems/weapons.md#cierre-de-im-023) |
 | IM-024 · Enemies and AI | Supply live enemy state for contact tracking and identification as enemies move or change state. |
 | IM-025 · Combat, damage and death | Publish damage, vitality changes and death state for the affected instruments. |
 | IM-026 · Special game mechanics | IM-020D completed the powered scans and A6 exploration edits previously assigned here. [DOS comparison](../systems/hud.md#im-020d--estado-del-traje-y-sonar) |
@@ -584,7 +584,7 @@ Debug and Release each passed all 48 WoE tests. CPU and Metal matched pixel for 
 | Pending milestone | Integration with player state and HUD |
 |---|---|
 | IM-022 · Inventory and pickup | Supply collected and selected items for inventory display and scripted use. |
-| IM-023 · Weapons and projectiles | Supply the equipped weapon, its charge and visor frames. |
+| IM-023 · Weapons and projectiles | IM-023 connected the suit battery and ammunition reserves to firing and the visor gauges. [Closure](../systems/weapons.md#cierre-de-im-023) |
 | IM-025 · Combat, damage and death | Apply combat damage to the existing health, shield and suit values and handle death. |
 | IM-027 · Infrared vision | Connect the infrared request and existing system condition to view activation and palette selection. |
 

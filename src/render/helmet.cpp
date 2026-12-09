@@ -72,16 +72,14 @@ void Helmet::prepare_background() {
     // Only the aperture exposes the world. H4 also uses FFh outside the visor.
     const std::array<std::uint32_t,256> clear{};
     place(hud.visor_open.data(),hud.visor_width,hud.visor_height,hud.visor_x,hud.visor_y,clear.data(),0);
-    const auto& frame=hud.bank.pieces[hud.frame_piece];
-    for (const auto& run : frame.runs)
-        place(frame.indices.data()+run.first_index,1,int(run.length),
-              hud.frame_x+int(run.x),hud.frame_y+int(run.y),palette.data(),-1);
+    VisorPiece{&hud.bank.pieces[hud.frame_piece],hud.frame_x,hud.frame_y}.compose(
+        {0,0,HudScreen::width,HudScreen::height},palette,layer_);
     background_=layer_;
 }
 
-void Helmet::update(const Level& level,CameraPose pose,ColumnRay direction,unsigned stride,
+bool Helmet::update(const Level& level,CameraPose pose,ColumnRay direction,unsigned stride,
                     std::uint64_t ticks,const HudReadouts& inputs) {
-    instruments_.update(*resources_,level,pose,direction,stride,ticks,inputs,palette_,background_,layer_);
+    return instruments_.update(*resources_,level,pose,direction,stride,ticks,inputs,palette_,background_,layer_);
 }
 
 void Helmet::present(const HudPage& page,CampaignPresentation* campaign) {

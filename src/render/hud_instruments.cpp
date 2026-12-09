@@ -36,8 +36,8 @@ Bytes decimal(Bytes label,unsigned value,unsigned digits) {
 }
 }
 
-template<class Draw>
-void HudInstruments::set(Slot slot,Rect box,int key,std::initializer_list<int> signature,Draw draw) {
+template<class Draw,class Signature>
+void HudInstruments::set(Slot slot,Rect box,int key,const Signature& signature,Draw draw) {
     auto& p=patches_[slot];
     const auto old=p.box;
     const bool same=box.x==old.x && box.y==old.y && box.width==old.width && box.height==old.height;
@@ -45,7 +45,7 @@ void HudInstruments::set(Slot slot,Rect box,int key,std::initializer_list<int> s
     if (!same && old.width) dirty_.push_back(old);
     p.box=box;
     p.key=key;
-    p.signature.assign(signature);
+    p.signature.assign(signature.begin(),signature.end());
     p.pixels.assign(std::size_t(box.width)*box.height,static_cast<std::uint8_t>(key));
     draw(Canvas{box,p.pixels});
     dirty_.push_back(box);
@@ -60,6 +60,8 @@ void HudInstruments::hide(Slot slot) {
 
 void HudInstruments::reset() {
     for (int i=0;i<count;++i) hide(Slot(i));
+    for (const auto& piece:weapons_) if (piece.piece) dirty_.push_back(piece.bounds());
+    weapons_={};
     firstUpdate_=true;
     lastTicks_=0;
     standalone_={};
@@ -133,7 +135,7 @@ void HudInstruments::drawMap(const HudResources& h,const Level& level,CameraPose
 }
 
 void HudInstruments::drawTransitions(const HudResources& h,const HudPanelPlayback& panels) {
-    constexpr int panelIds[]={1,4,5,6,9,10,11,12,13,14,15,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,52,53,54,61};
+    constexpr int panelIds[]={1,4,5,6,9,10,11,12,13,14,15,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,52,53,54,61};
     for (auto id:panelIds) {
         const auto phase=panels.shown(id)?panels.phase(id):7;
         const auto slot=Slot(transition+id);
@@ -181,20 +183,24 @@ void HudInstruments::drawSearch(const HudResources& h,CameraPose pose,unsigned s
         }
     });
     const auto t=state.contact;
-    if (active.open(8) && state.radar()!=InstrumentStatus::offline && t && t->halfSize>2 && t->halfSize<=81 && unsigned(t->center)<256) {
-        const int k=t->halfSize, x=t->center+32;
-        const int left=std::max(x-k,16),right=std::min(x+k,304);
-        const int offset=state.sceneRowOffset;
-        const int labelY=83-k+offset, labelX=std::max(t->center-k,-16)+32;
-        set(contact,{left,std::max(0,labelY),std::min(320,std::max(right+1,labelX+45))-left,
-                     91+k+offset-std::max(0,labelY)},0,{x,k,t->friendly,int(state.radar())},[&](Canvas c){
-            c.line(left,89-k+offset,right,89-k+offset,5);
-            c.line(left,90+k+offset,right,90+k+offset,5);
-            for (int side:{x-k,x+k}) if (side>=16 && side<=304)
-                c.line(side,89-k+offset,side,90+k+offset,5);
-            if (k+7<82 && state.radar()==InstrumentStatus::healthy) c.text(h,t->friendly?h.friendlyLabel:h.hostileLabel,labelX,labelY);
-        });
-    } else hide(contact);
+    if (active.open(8) && state.radar()!=InstrumentStatus::offline && t)
+        drawContact(contact,h,*t,state.sceneRowOffset,state.radar()==InstrumentStatus::healthy);
+    else hide(contact);
+}
+
+void HudInstruments::drawContact(Slot slot,const HudResources& h,HudContact t,int offset,bool identify) {
+    const int k=t.halfSize, x=t.center+32;
+    if (k<=2 || k>81 || unsigned(t.center)>=256) {hide(slot);return;}
+    const int left=std::max(x-k,16),right=std::min(x+k,304);
+    const int top=std::max(0,83-k+offset);
+    set(slot,{left,top,std::min(320,std::max(right+1,left+45))-left,91+k+offset-top},0,
+        {x,k,t.friendly,identify},[&](Canvas c){
+        c.line(left,89-k+offset,right,89-k+offset,5);
+        c.line(left,90+k+offset,right,90+k+offset,5);
+        for (int side:{x-k,x+k}) if (side>=16 && side<=304)
+            c.line(side,89-k+offset,side,90+k+offset,5);
+        if (k+7<82 && identify) c.text(h,t.friendly?h.friendlyLabel:h.hostileLabel,left,83-k+offset);
+    });
 }
 
 void HudInstruments::drawAutomap(const HudResources& h,CameraPose pose,ColumnRay direction,const HudReadouts& state) {
@@ -238,6 +244,153 @@ void HudInstruments::drawAutomap(const HudResources& h,CameraPose pose,ColumnRay
         else label.pop_back();
         c.text(h,label,236,39);
     });
+}
+
+void HudInstruments::drawWeapons(const HudResources& h,const HudReadouts& state) {
+    const auto& active=panels(state);
+    const auto* weapons=state.mode==HudMode::weapons ? state.weapons : nullptr;
+    for (unsigned i=0;i<7;++i) {
+        const auto slot=Slot(weaponRow+i);
+        if (!weapons || !active.open(18+i)) {hide(slot); continue;}
+        const auto& panel=h.panels[18+i];
+        const bool selected=i==weapons->selected();
+        set(slot,panelBounds(panel),0,{selected},[&](Canvas c){
+            c.panel(panel);
+            c.text(h,weapons->catalog[i].nameGlyphs,36,27+14*i,selected?0x3d:0x31);
+        });
+    }
+    constexpr WeaponSupply supply[]={WeaponSupply::homing,WeaponSupply::rockets,WeaponSupply::plasma};
+    for (int i=0;i<3;++i) {
+        const auto slot=Slot(weaponAmmo+i);
+        if (!weapons || !state.player || !active.open(25+i)) {hide(slot); continue;}
+        const auto& panel=h.panels[25+i];
+        const int steps=weapons->charge(supply[i],*state.player)>>11;
+        set(slot,panelBounds(panel),254,{steps},[&](Canvas c){
+            c.panel(panel);
+            c.piece(h.bank.pieces[i],34+48*i,137);
+            for (int x=30+48*i;x<34+48*i;++x) c.line(x,168-steps,x,168,h.gauge_colors[steps>>3]);
+        });
+    }
+    if (weapons && active.open(28)) {
+        const auto& p=h.panels[28];
+        const auto id=weapons->selected();
+        set(weaponIcon,panelBounds(p),254,{int(id)},[&](Canvas c){
+            c.panel(p);
+            c.piece(h.bank.pieces[40+id],188,33);
+        });
+    } else hide(weaponIcon);
+    if (weapons && active.open(29)) {
+        const auto& p=h.panels[29];
+        const auto id=weapons->selected();
+        set(weaponStats,panelBounds(p),0,{int(id)},[&](Canvas c){
+            c.panel(p);
+            for (unsigned i=0;i<5;++i) {
+                c.text(h,h.weaponHeadings[i],172,89+8*i);
+                c.text(h,weapons->catalog[id].fieldGlyphs[i],244,89+8*i);
+            }
+        });
+    } else hide(weaponStats);
+}
+
+void HudInstruments::drawRadar(const HudResources& h,const Level& level,CameraPose pose,ColumnRay direction,
+                               std::uint64_t ticks,const HudReadouts& state) {
+    const auto status=state.radar();
+    if (state.mode!=HudMode::attack || !panels(state).open(16) || status==InstrumentStatus::offline) {
+        hide(radarFace); hide(radarDots); return;
+    }
+    const auto project=[](int value,int basis) {
+        return int(vortex::math::fixedFloor<65536>(std::int64_t(value)*basis));
+    };
+    const int phase=(ticks>>4)&15;
+    const bool healthy=status==InstrumentStatus::healthy;
+    const int sin=direction.dy,cos=direction.dx;
+    // A9C2h draws two 42-pixel radii about (160,51). Contact crosses reach row 53.
+    const Rect bounds{160-42,51-42,2*42+1,53-(51-42)+1};
+    set(radarFace,bounds,254,{std::min(phase,10),cos,sin,healthy},[&](Canvas c){
+        c.piece(h.bank.pieces[3],121,12);
+        if (phase<10) c.piece(h.bank.pieces[76+phase],121,12);
+        if (healthy) {
+            const int a=project(42,std::abs(sin)), b=project(42,sin<0?-cos:cos);
+            c.line(160-b,51-a,160,51,2,vortex::VerticalEndpoint::ExcludeBottom);
+            c.line(160+(b<0?-a:a),51-std::abs(b),160,51,2,vortex::VerticalEndpoint::ExcludeBottom);
+        }
+    });
+    radarPoints_.clear();
+    for (const auto& entity:level.instances().entities) {
+        if ((entity.dispatch()&7)>=4 || (entity.flags()&1)) continue;
+        const int x=entity.x()-int(pose.x),y=entity.y()-int(pose.y);
+        if (x< -0xa0000 || x>=0xa0000 || y< -0xa0000 || y>=0xa0000) continue;
+        const int depth=project(x,cos)+project(y,sin);
+        if (depth<0) continue;
+        const int px=160+(project(x,sin)-project(y,cos))/0x599a;
+        const int py=52-depth/0x599a;
+        radarPoints_.push_back(px);
+        radarPoints_.push_back(py);
+        radarPoints_.push_back(healthy && (entity.flags()&0x80) ? 15 : 14);
+    }
+    set(radarDots,bounds,0,radarPoints_,[&](Canvas c){
+        for (unsigned i=0;i<radarPoints_.size();i+=3) {
+            const int x=radarPoints_[i],y=radarPoints_[i+1],color=radarPoints_[i+2];
+            c.line(x-1,y,x+1,y,color);
+            c.line(x,y-1,x,y+1,color);
+        }
+    });
+}
+
+void HudInstruments::drawSight(const HudResources& h,const HudReadouts& state) {
+    const bool attack=state.weapons && state.mode==HudMode::attack && panels(state).open(17) && state.radar()!=InstrumentStatus::offline;
+    const auto* sight=attack && state.sight && state.sight->selection==state.weapons->selected() ? state.sight : nullptr;
+    const bool identify=state.radar()==InstrumentStatus::healthy;
+    const bool multiple=attack && state.weapons->selected()==6;
+    const auto* labelTarget=sight && sight->locks[sight->labelSlot] ? &*sight->locks[sight->labelSlot] : nullptr;
+    // A4D2h draws the prospective target on the scene page. A579h returns
+    // to the helmet page after an identified box of ordinary size.
+    int offset=labelTarget ? state.sceneRowOffset : 0;
+    if (sight && sight->candidate && (!labelTarget || sight->candidate->entity!=labelTarget->entity)) {
+        const auto& t=*sight->candidate;
+        const int halfSize=0x5b0000/t.depth;
+        drawContact(aimCandidate,h,{t.column,halfSize,t.friendly},state.sceneRowOffset,identify);
+        if (halfSize<=2 || halfSize+7>=82) offset=state.sceneRowOffset;
+    } else hide(aimCandidate);
+    for (unsigned i=0;i<4;++i) {
+        // The last acquired slot is painted first at A85Ch.
+        const unsigned index=multiple && sight ? (sight->labelSlot+4-i)%4 : i;
+        const auto slot=Slot(sightMark+i);
+        const auto info=Slot(targetInfo+i);
+        const bool locked=sight && sight->locks[index];
+        if (!attack || (i && !locked)) { hide(slot); hide(info); continue; }
+
+        int center=32+(sight ? sight->column : 128);
+        if (multiple && locked) center=32+sight->locks[index]->column;
+        if (locked && identify) {
+            const auto& target=*sight->locks[index];
+            const int distance=std::min<std::int64_t>(9999,target.depth>>10);
+            const int y=109+offset+6*i;
+            set(info,{center-19,66+offset,55,y+5-(66+offset)},0,{distance,target.friendly,multiple},[&](Canvas c){
+                if (!multiple) c.text(h,target.friendly?h.friendlyLabel:h.hostileLabel,center-15,66+offset);
+                c.text(h,decimal(h.distanceLabel,distance,4),center-19,y);
+            });
+        } else hide(info);
+        set(slot,{center-10,79+offset,21,22},0,{locked},[&](Canvas c){
+            const int color=locked ? 14 : 4;
+            for (int x:{center-10,center+10}) c.line(x,79+offset,x,100+offset,color);
+            if (locked) {
+                for (int d:{-1,1}) {
+                    c.line(center+10*d,79+offset,center+5*d,84+offset,color);
+                    c.line(center+10*d,100+offset,center+5*d,95+offset,color);
+                }
+            } else {
+                for (int y:{79+offset,100+offset}) for (int x:{center-10,center+5}) c.line(x,y,x+4,y,color);
+            }
+        });
+    }
+    if (attack) {
+        const bool loading=state.weapons->reload_ticks()!=0;
+        int x=17+(sight ? sight->column : 128);
+        if (multiple && labelTarget) x=17+labelTarget->column;
+        set(lockStatus,{x,73+offset,40,5},0,{bool(labelTarget)},[&](Canvas c){c.text(h,h.lockStatus[bool(labelTarget)],x,73+offset);});
+        set(armingStatus,{x,102+offset,40,5},0,{loading},[&](Canvas c){c.text(h,h.armingStatus[loading],x,102+offset);});
+    } else { hide(armingStatus); hide(lockStatus); }
 }
 
 void HudInstruments::drawInventory(const HudResources& h,const HudReadouts& state) {
@@ -341,6 +494,12 @@ void HudInstruments::repaint(const std::array<std::uint32_t,256>& palette,const 
         const int start=320*area.y+area.x;
         vortex::blitNearest(background.data()+start,area.width,area.height,320,layer.data()+start,320,
                             area.width,area.height,0,0,1,1);
+        for (const auto& piece:weapons_) {
+            const auto part=intersection(area,piece.bounds());
+            if (!part.width || !part.height) continue;
+            piece.compose(part,palette,layer);
+            frame_.compose(part,palette,layer);
+        }
         for (const auto& p:patches_) {
             const auto r=intersection(area,p.box);
             if (!r.width || !r.height) continue;
@@ -353,11 +512,19 @@ void HudInstruments::repaint(const std::array<std::uint32_t,256>& palette,const 
     dirty_.clear();
 }
 
-void HudInstruments::update(const HudResources& h,const Level& level,CameraPose pose,ColumnRay direction,
+bool HudInstruments::update(const HudResources& h,const Level& level,CameraPose pose,ColumnRay direction,
                             unsigned stridePhase,std::uint64_t ticks,const HudReadouts& state,
                             const std::array<std::uint32_t,256>& palette,
                             const std::vector<std::uint32_t>& background,std::vector<std::uint32_t>& layer) {
     const bool large=state.mode==HudMode::automap;
+    const auto light=state.shades ? level.attribute(pose.x>>16,pose.y>>16,0) : 0;
+    const auto next=first_person_weapon(h,state,light);
+    for (unsigned i=0;i<next.size();++i) if (!(next[i]==weapons_[i])) {
+        if (weapons_[i].piece) dirty_.push_back(weapons_[i].bounds());
+        if (next[i].piece) dirty_.push_back(next[i].bounds());
+    }
+    weapons_=next;
+    frame_={&h.bank.pieces[h.frame_piece],h.frame_x,h.frame_y};
     const bool blink=(ticks&32)!=0; // 61BEh adds four per IRQ to the eight-bit counter.
     const auto elapsed=ticks>=lastTicks_?ticks-lastTicks_:0;
     const int steps=std::min<std::uint64_t>(32,(firstUpdate_?1:0)+ticks/4-std::min(ticks,lastTicks_)/4);
@@ -417,6 +584,9 @@ void HudInstruments::update(const HudResources& h,const Level& level,CameraPose 
         }
     }
 
+    drawRadar(h,level,pose,direction,ticks,state);
+    drawSight(h,state);
+    drawWeapons(h,state);
     drawInventory(h,state);
     drawSystems(h,state);
     const auto timer=level.countdown();
@@ -447,5 +617,6 @@ void HudInstruments::update(const HudResources& h,const Level& level,CameraPose 
     } else hide(cursor);
 
     repaint(palette,background,layer);
+    return weapons_[2].piece==&h.bank.pieces[29];
 }
 }

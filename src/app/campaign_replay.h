@@ -4,12 +4,14 @@
 
 namespace woe {
 // Isolated DOS probe inputs for manual checks through the normal play loop.
-enum class CampaignReplay { none, exit003, alternate003, finale00b, liftModule, mediPack, artifact, cards };
+enum class CampaignReplay { none, exit003, alternate003, finale00b, liftModule, mediPack, artifact, cards, weapons, salvo };
 inline CampaignReplay campaign_replay(std::string_view name) {
     if (name=="003-exit") return CampaignReplay::exit003;
     if (name=="003-alt") return CampaignReplay::alternate003;
     if (name=="00B-final") return CampaignReplay::finale00b;
     if (name=="000-cards") return CampaignReplay::cards;
+    if (name=="005-salvo") return CampaignReplay::salvo;
+    if (name=="005-weapons") return CampaignReplay::weapons;
     if (name=="005-module") return CampaignReplay::liftModule;
     if (name=="009-medipack") return CampaignReplay::mediPack;
     if (name=="009-artifact") return CampaignReplay::artifact;
@@ -19,7 +21,7 @@ inline unsigned replay_level(CampaignReplay replay) {
     switch (replay) {
     case CampaignReplay::cards: return 0;
     case CampaignReplay::finale00b: return 11;
-    case CampaignReplay::liftModule: return 5;
+    case CampaignReplay::salvo: case CampaignReplay::weapons: case CampaignReplay::liftModule: return 5;
     case CampaignReplay::mediPack: case CampaignReplay::artifact: return 9;
     default: return 3;
     }
@@ -27,7 +29,11 @@ inline unsigned replay_level(CampaignReplay replay) {
 inline void prepare_replay(CampaignReplay replay,PlaySession& session,PlaySimulation& sim,
                            const Level& level,std::uint64_t now) {
     if (replay==CampaignReplay::none) return;
-    if (replay==CampaignReplay::cards) {
+    if (replay==CampaignReplay::weapons || replay==CampaignReplay::salvo) {
+        sim.enable_weapon_replay();
+        sim.relocate(replay==CampaignReplay::salvo ? CameraPose{0x88000,0x5a8000,0xb00}
+                                               : CameraPose{0x5c8000,0x728000,0x400},now);
+    } else if (replay==CampaignReplay::cards) {
         session.inventory.insert(7);
         session.inventory.insert(8);
         sim.relocate({0x758000,0x498000,0xc00},now);

@@ -63,6 +63,7 @@ struct LevelRenderer::State {
     const SpriteColumns& objects(CameraPose pose,ColumnRay forward,Shading shading,
                                  const std::vector<WallHit>& hits,const SpriteBatch* override,std::uint64_t ticks) {
         panels.useTarget.reset();
+        panels.candidates.clear();
         panels.centeredPanels.clear();
         panels.centeredCells.clear();
         if(override) return sprite_spans(*override,pose,forward,assets.shade_tables,view,shading,hits,sprite_scratch);
@@ -89,6 +90,8 @@ const SonarCells& LevelRenderer::sonar_visibility(CameraPose pose) {
         if (hit.kind) s.sonarCells.set(128*hit.y+hit.x);
     return s.sonarCells;
 }
+
+const std::vector<SightCandidate>& LevelRenderer::sight_candidates() const { return state_->panels.candidates; }
 
 std::optional<HudContact> LevelRenderer::hud_contact() const { return state_->panels.contact; }
 

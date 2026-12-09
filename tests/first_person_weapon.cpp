@@ -1,0 +1,166 @@
+#include "app/campaign_replay.h"
+#include "app/play_level.h"
+#include <iostream>
+#include "render/hud_canvas.h"
+#ifdef WOE_GPU
+#include "metal_frames.h"
+#endif
+
+namespace {
+using namespace woe;
+void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+
+// Fingerprints of all four VGA planes over 320x180, cleared to FEh in DOSBox-X.
+void compare_dos(const std::vector<std::uint32_t>& plane,std::uint64_t expected,const std::string& sample) {
+    std::uint64_t hash=0xcbf29ce484222325ULL;
+    for (unsigned i=0;i<320*180;++i) {
+        hash^=plane[i]==256?254:plane[i];
+        hash*=0x100000001b3ULL;
+    }
+    if (hash!=expected) throw std::runtime_error("DOS pixel mismatch: "+sample);
+}
+
+void verify(const std::filesystem::path& dir,int scale,bool metal) {
+    const Viewport view(scale);
+    Helmet helmet(dir,view);
+    const auto& h=helmet.resources();
+#ifdef WOE_GPU
+    std::optional<MetalFrames> gpu;
+#endif
+    PlaySession session(dir);
+    PlayLevel play(dir,5,{},1,scale,session,helmet.shared_bank());
+    auto& sim=play.simulation;
+    auto& hud=play.hud.emplace(h,session.random,session.player,sim.sonar,play.assets.archive());
+    sim.attach_hud(hud);
+    auto tap=[&](SDL_Scancode code){ sim.key(code,true); sim.key(code,false); };
+    tap(SDL_SCANCODE_F2);
+    tap(SDL_SCANCODE_F8);
+    require(!session.weapons.flash_ticks(),"Test trigger leaked into normal play");
+    prepare_replay(CampaignReplay::weapons,session,sim,play.assets.level,0);
+    const auto here=sim.pose();
+    auto pose=here;
+    auto direction=play.assets.camera.direction(pose.heading);
+    const auto world=play.scene.render(here).pixels;
+    const auto backdrop=helmet.compose(world);
+#ifdef WOE_GPU
+    if (metal) {
+        gpu.emplace(helmet);
+        require(gpu->world.resize(view.width(),view.height()),SDL_GetError());
+        play.scene.initialize_gpu(gpu->device.get());
+        play.scene.render_gpu(gpu->world.colorTarget(),here);
+    }
+#endif
+    std::array<std::uint32_t,256> indices,colors;
+    for (unsigned i=0;i<256;++i) {
+        indices[i]=i;
+        const auto c=h.palette.dac[i];
+        const auto expand=[](unsigned d){return (d<<2)|(d>>4);};
+        colors[i]=(expand(c[0])<<24)|(expand(c[1])<<16)|(expand(c[2])<<8)|255;
+    }
+    const std::vector<std::uint32_t> empty(320*240,256);
+    auto frame=empty;
+    VisorPiece{&h.bank.pieces[h.frame_piece],h.frame_x,h.frame_y}.compose({0,0,320,240},indices,frame);
+    HudInstruments instruments;
+    auto annotation=empty;
+    auto& s=hud.state;
+    s.shades=&play.assets.shade_tables;
+    unsigned now=0;
+    auto sample=[&](const std::string& name,std::uint64_t digest) {
+        for (int n=0;n<40;++n) hud.advance_instruments(4,play.assets.level,pose);
+        now+=160;
+        auto raw=empty;
+        const auto light=play.assets.level.attribute(pose.x>>16,pose.y>>16,0);
+        const auto pieces=first_person_weapon(h,s,light);
+        for (const auto& p:pieces) if (p.piece) p.compose({0,0,320,240},indices,raw);
+        compare_dos(raw,digest,name);
+        if (name=="fire 6") {
+            std::vector<std::uint8_t> post(320*240,254);
+            for (unsigned i=0;i<post.size();++i) {
+                if (raw[i]<256) post[i]=raw[i];
+                if (frame[i]<256) post[i]=frame[i];
+            }
+            HudCanvas{{0,0,320,240},post}.text(h,h.modeLabel,0,13);
+            compare_dos({post.begin(),post.end()},0xc78d96c31e877a52ULL,"after C0D4h");
+        }
+        auto onlyInstruments=s;
+        onlyInstruments.shades=nullptr;
+        instruments.update(h,play.assets.level,pose,direction,0,now,onlyInstruments,indices,empty,annotation);
+        if (s.mode==HudMode::attack) {
+            auto status=empty;
+            for (int y=102;y<107;++y) std::copy_n(annotation.begin()+y*320+145,40,status.begin()+y*320+145);
+            compare_dos(status,session.weapons.reload_ticks()?0x6c10163de7c1e38aULL:0xbe5f716e12a4fd1cULL,"arming status");
+        }
+        const bool used=helmet.update(play.assets.level,pose,direction,0,now,s);
+        require(used==(pieces[2].piece==&h.bank.pieces[29]),"Use gesture presentation");
+        const auto& pixels=helmet.compose(world);
+        const int block=std::max(2,scale);
+        for (int y=0;y<helmet.height();++y) for (int x=0;x<helmet.width();++x) {
+            const int pos=y*helmet.width()+x, logical=(y/block)*320+x/block;
+            auto expected=backdrop[pos];
+            if (frame[logical]==256 && raw[logical]<256) expected=colors[raw[logical]];
+            if (annotation[logical]<256) expected=colors[annotation[logical]];
+            if (pixels[pos]!=expected) throw std::runtime_error(name+" HUD order at "+std::to_string(x)+","+std::to_string(y));
+        }
+#ifdef WOE_GPU
+        if (gpu) {
+            require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
+            gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),pixels);
+        }
+#endif
+    };
+    constexpr std::uint64_t idle[]={0xf002c5b4bcd2ad3b,0xef824f8f01b629d0,0xb0e7f56909ec856b,0x6463fe95f6cdfa35,
+                                    0x34369be4bdaf7381,0x14fa6261a3e7441c,0x8343041562cd7ef4};
+    constexpr std::uint64_t fire[]={0x70af900ca6bc85b0,0xb79f846d16a23191,0x25386606a8e76552,0x3977653cd6c42d4d,
+                                    0xe34a5f346e45179c,0xb759842982595fea,0x3a8edbe5a5529f18};
+    auto& weapons=session.weapons;
+    for (unsigned i=0;i<7;++i) {
+        tap(SDL_Scancode(SDL_SCANCODE_1+i));
+        sample("idle "+std::to_string(i),idle[i]);
+        tap(SDL_SCANCODE_F8);
+        sample("fire "+std::to_string(i),fire[i]);
+        if (i==0) {
+            tap(SDL_SCANCODE_2);
+            sample("switch during condenser flash",fire[1]);
+            tap(SDL_SCANCODE_F1);
+            sample("leave attack while firing",idle[0]);
+            tap(SDL_SCANCODE_F2);
+            tap(SDL_SCANCODE_1);
+            weapons.advance(50);
+            sample("70 ticks",fire[0]);
+            weapons.advance(1);
+            sample("69 ticks",0xf048cce350c1a775);
+        } else if (i==3) {
+            hud.submit({{HudOpcode::useHand}});
+            sample("use",0xa65024b1714dedba);
+            for (unsigned left=5;left;--left) {
+                require(s.useHandFrames==left,"Use gesture must last five presented draws");
+                hud.presented_use_hand();
+            }
+        } else if (i==5) {
+            pose={0x448000,0x38000,here.heading};
+            sample("shade",0x8daa7aa0df667873);
+            pose=here;
+        }
+        if (i) {
+            weapons.advance(19);
+            sample("last flash tick",fire[i]);
+            weapons.advance(1);
+            sample("rearming",idle[i]);
+        }
+        weapons.advance(400);
+    }
+    tap(SDL_SCANCODE_F1);
+    s.sceneRowOffset=-3;
+    sample("left step",0x50052acdeebccf3b);
+    s.rightHandMoves=true;
+    sample("right step",0x8e6cb1266a70f277);
+}
+}
+
+int main(int argc,char** argv) try {
+    if (argc!=3) return 2;
+    const bool metal=std::string(argv[2])=="metal";
+    if (metal && !SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+    for (int scale=1;scale<=5;++scale) verify(argv[1],scale,metal);
+    if (metal) SDL_Quit();
+} catch (const std::exception& e){ std::cerr<<e.what()<<'\n'; return 1; }

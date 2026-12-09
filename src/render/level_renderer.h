@@ -18,6 +18,7 @@ struct LevelContents;
 struct SpriteBatch;
 enum class LevelObjects { all, sprites_only };
 
+struct SightCandidate;
 class LevelRenderer {
 public:
     // The caller keeps assets alive for the lifetime of the renderer.
@@ -27,6 +28,7 @@ public:
     void prepare_level(const LevelContents& next);
     std::optional<HudContact> hud_contact() const;
     const SonarCells& sonar_visibility(CameraPose);
+    const std::vector<SightCandidate>& sight_candidates() const;
     UseTargets use_targets() const;
     std::optional<std::size_t> door_target() const;
 #ifdef WOE_GPU
