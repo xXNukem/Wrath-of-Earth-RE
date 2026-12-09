@@ -28,6 +28,19 @@ unsigned shifted_product(int speed,std::uint16_t ticks,unsigned count) {
 unsigned budget(int speed,std::uint16_t ticks) {
     return speed ? std::uint16_t(1+shifted_product(std::abs(speed),ticks,14)) : 0;
 }
+// 371Dh spends one terrain step after the two voluntary channels. An active
+// cell requests another pass even when collision vetoes this step.
+bool environmental_step(const Level& level,CameraPose& pose) {
+    const unsigned x=pose.x>>16, y=pose.y>>16;
+    if (x>=128 || y>=128) return false;
+    const unsigned code=level.attribute(x,y,9)&15;
+    if (code<10 || code>13) return false;
+    const bool alongY=code&1;
+    move_player_axis(level,alongY,alongY ? pose.y : pose.x,alongY ? pose.x : pose.y,
+                     code<12 ? 0x400 : -0x400);
+    return true;
+}
+
 }
 
 void PlayerMotion::Stepper::prepare(const CameraProjection& projection,int angle) {
@@ -71,21 +84,29 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
     if (input.forward) speed=std::max(speed-increment,-0x21c0*factor);
     // The second directional action overwrites the first if both are held.
     const int side=input.turnRight ? -1 : int(input.turnLeft);
-    const int turn=input.visorTurn.value_or(input.strafe ? 0 : side*0x400*factor);
-    const int strafe=input.strafe ? -side : int(input.strafeRight)-int(input.strafeLeft);
-    const int lateral=input.visorStrafe.value_or(strafe*0x10e0*factor);
+    int turn=input.visorTurn.value_or(0);
+    if (!input.strafe && side) turn=side*0x400*factor;
+    const int strafe=input.strafe && side ? (input.turnLeft ? -1 : 1)
+                                         : int(input.strafeRight)-int(input.strafeLeft);
+    int lateral=input.visorStrafe.value_or(0);
+    if (strafe) lateral=strafe*0x10e0*factor;
     auto& p=next.pose_;
     p.heading=(p.heading+unsigned(input.mouseTurn)+shifted_product(turn,ticks,8))&4095;
     next.forward_.prepare(projection,p.heading);
     next.lateral_.prepare(projection,(p.heading+1024)&4095);
     auto f=budget(speed,ticks), l=budget(lateral,ticks);
-    while (f || l) {
+    auto drift=budget(0x2000,ticks);
+    while (f || l || drift) {
         if (f) {
             next.forward_.advance(p,level,speed>0,f);
         }
         if (l) {
             // The DOS lateral direction adjustment preserves the sign in this range.
             next.lateral_.advance(p,level,lateral>0,l);
+        }
+        if (drift) {
+            --drift;
+            if (!environmental_step(level,p) && !f && !l) break;
         }
     }
     // 3848h consumes elapsed IRQ ticks before longitudinal decay.

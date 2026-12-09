@@ -17,7 +17,11 @@ int main(int argc,char** argv) try {
     const auto assets=woe::LevelAssets::load(dir);
     auto pose=assets.level.start_pose();
     const auto forward=[&]{return assets.camera.direction(pose.heading);};
+    woe::PlayerState player(dir/"WOE.EXE");
+    woe::Sonar sonar;
     woe::HudReadouts inputs;
+    inputs.player=&player;
+    inputs.sonar=&sonar;
     inputs.cursor=woe::HudPoint{160,120};
     std::vector<std::uint8_t> explored(128*256);
     if (argc==5) {
@@ -39,8 +43,9 @@ int main(int argc,char** argv) try {
     if (fixture=="search-north") inputs.contact=woe::HudContact{100,7,false};
     if (fixture=="dos009" || fixture=="dos011" || fixture=="map") {
         // Original full-scale inputs from GS:A610/A61E/98DA and unselected slot at FS:50C3.
-        inputs.selectedCharge=inputs.powerA61E=inputs.suitA610=inputs.vitality98DA=65535;
-        inputs.scanRadius=1;
+        inputs.selectedCharge=65535;
+        inputs.player=&player;
+        inputs.sonar=&sonar;
         if (fixture=="dos011") {
             pose={0x4f8000,0x018000,3072};
             for (char c:std::string("MINE ENTRANCE LOCKED")) inputs.message.push_back(c==' '?253:c-'A');
@@ -48,6 +53,55 @@ int main(int argc,char** argv) try {
         if (fixture=="dos009") inputs.contact=woe::HudContact{189,6,false};
         const unsigned end=fixture=="dos011"?128:160;
         for (unsigned tick=0;tick<=end;tick+=4) update(tick);
+    } else if (fixture=="systems") {
+        inputs.mode=woe::HudMode::systems;
+        inputs.selectedSystem=7;
+        inputs.cursor.reset();
+        player.condition(woe::SuitSystem::battery)=0x5100;
+        for (unsigned tick=0;tick<=160;tick+=4) update(tick);
+        // F5 DOSBox-X capture, FS:5329=14 and GS:A61E=5100h. 256 denotes
+        // untouched backdrop. The three crops include the opaque zero/edge pixels.
+        const auto region=[&](int x0,int y0,int x1,int y1){
+            std::uint64_t hash=0xcbf29ce484222325ULL;
+            for (int y=y0;y<y1;++y) for (int x=x0;x<x1;++x)
+                hash=(hash^layer[320*y+x])*0x100000001b3ULL;
+            return hash;
+        };
+        require(region(24,23,126,133)==0xe7ac00e6deffb4cbULL,"DOS system labels");
+        require(region(216,63,224,129)==0x8a69dfaf23d869f5ULL,"DOS system gauge");
+        require(region(142,37,310,139)==0x4924a3f11cbfc6c4ULL,"DOS suit diagram");
+        if (argc==3) {
+            inputs.randomByte=[] { return std::uint8_t(255); };
+            for (unsigned i=0;i<8;++i) {
+                inputs.selectedSystem=i;
+                player.condition(static_cast<woe::SuitSystem>(i))=i<<13;
+                update(164+i*4);
+                const auto color=h.gauge_colors[i>>1];
+                require(layer[(127-8*i)*320+218]==color,"selected system fill height");
+                require(layer[(126-8*i)*320+218]!=color,"selected system did not clear old fill");
+            }
+            return 0;
+        }
+    } else if (fixture=="faults") {
+        woe::HudPanelPlayback playback;
+        inputs.playback=&playback;
+        std::size_t draws=0;
+        const auto bytes=archive.read("N_SETUP.DRV",0xd623,1024);
+        inputs.randomByte=[&]{return bytes.at(++draws);};
+        for (int i=0;i<40;++i) playback.advance(h,inputs,4,assets.level,pose,1);
+        player.condition(woe::SuitSystem::hud)=0x8000;
+        const int drift[]={1,0,127};
+        for (int i=0;i<3;++i) {
+            playback.advance(h,inputs,4,assets.level,pose,1);
+            update(164+i*4);update(164+i*4);
+            require(draws==unsigned(5*(i+1)) && playback.drift()==unsigned(drift[i]),"DOS damaged frame RNG");
+            if (!i) require(playback.shown(1) && playback.shown(2) && !playback.shown(3) &&
+                            !playback.shown(8),"DOS controller cutoff");
+        }
+        player.condition(woe::SuitSystem::hud)=0x2000;
+        for (int i=0;i<32;++i) playback.advance(h,inputs,4,assets.level,pose,1);
+        require(draws==15 && !playback.shown(1) && playback.height(3)==1,"offline HUD");
+        return 0;
     } else if (fixture=="portrait") {
         inputs.speaker=woe::HudReadouts::Speaker{5,1};
         unsigned n=0;

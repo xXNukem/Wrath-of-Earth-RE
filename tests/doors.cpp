@@ -50,7 +50,8 @@ void replay(const char* root) {
     require(!scene.door_target(), "distant door selected");
     scene.render(near);
     require(scene.door_target() == 50u, "DOS center target");
-    PlaySimulation sim(near,level,assets.camera);
+    PlaySession session(root);
+    PlaySimulation sim(near,level,assets.camera,session);
     sim.reset(0);
     sim.set_door_target(scene.door_target());
     sim.key(SDL_SCANCODE_SPACE,true);

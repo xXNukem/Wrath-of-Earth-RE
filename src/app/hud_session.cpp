@@ -3,15 +3,14 @@
 #include <stdexcept>
 
 namespace woe {
-HudSession::HudSession(const HudResources& resources)
-    :resources_(resources),randomIndex_(resources.randomSeed) {
-    state.randomByte=[this]{return random();};
+HudSession::HudSession(const HudResources& resources,GameRandom& random,const PlayerState& player,Sonar& sonar)
+    :resources_(resources),random_(random),sonar_(sonar) {
+    state.player=&player;
+    state.sonar=&sonar;
+    state.playback=&playback_;
+    state.randomByte=[this]{return random_.next();};
     state.cursor=HudPoint{160,120};
-    state.scanRadius=1; // 46EAh
-}
-std::uint8_t HudSession::random() {
-    randomIndex_=(randomIndex_+1)&1023;
-    return resources_.randomTable[randomIndex_];
+
 }
 void HudSession::change_page(int screen) {
     page.screen=screen;
@@ -153,7 +152,7 @@ void HudSession::step_message(unsigned ticks) {
         ++messagePhase_;
         state.noise.emplace();
         for (unsigned x=0;x<48;++x) for (unsigned y=0;y<48;++y)
-            (*state.noise)[y*48+x]=(random()&6)+4;
+            (*state.noise)[y*48+x]=(random_.next()&6)+4;
         ++state.noiseRevision;
     }
 }
@@ -171,7 +170,7 @@ void HudSession::repeat_pan(CameraPose pose) {
     if (heldPan_!=HudAction::none) map_action(heldPan_,pose);
 }
 void HudSession::select(HudMode mode) {
-    if (state.mode!=mode) { state.mode=mode; state.mapOrigin.reset(); heldPan_=HudAction::none; }
+    if (state.mode!=mode) { state.mode=mode; state.selectedSystem=0; state.mapOrigin.reset(); heldPan_=HudAction::none; }
 }
 void HudSession::map_action(HudAction handler,CameraPose pose) {
     if (state.mode!=HudMode::automap || modal()) return;
@@ -185,7 +184,7 @@ void HudSession::map_action(HudAction handler,CameraPose pose) {
         state.mapOrigin=origin;
         break;
     }
-    case HudAction::radius: state.scanRadius=(*state.scanRadius&7)+1; break;
+    case HudAction::radius: sonar_.adjust(1); break;
     case HudAction::mark:
         if (std::find(state.mapMarks.begin(),state.mapMarks.end(),cell)==state.mapMarks.end()) {
             state.mapMarks[nextMark_]=cell;
@@ -193,7 +192,7 @@ void HudSession::map_action(HudAction handler,CameraPose pose) {
         }
         break;
     case HudAction::clear: state.mapMarks={}; nextMark_=0; break;
-    case HudAction::scan: if (requestScan) requestScan(); break;
+    case HudAction::scan: sonar_.request(); break;
     default: break;
     }
 }
@@ -216,6 +215,8 @@ bool HudSession::button(unsigned event,CameraPose pose,const std::function<void(
         for (const auto& r:areas) {
             if (int(x_)<int(r.left) || int(x_)>int(r.right) || int(y_)<int(r.top) || int(y_)>int(r.bottom)
                 || (r.releaseOnly && !(event&128)) || (r.event!=255 && r.event!=event)) continue;
+            const auto code=static_cast<unsigned>(r.handler);
+            if (code>=0xb910 && code<=0xb948) { state.selectedSystem=(code-0xb910)/8; continue; }
             switch (r.handler) {
             case HudAction::drag: dragging_=true; break;
             case HudAction::release: heldPan_=HudAction::none; if (event==129) dragging_=false; break;
@@ -239,7 +240,10 @@ bool HudSession::button(unsigned event,CameraPose pose,const std::function<void(
         }
     };
     dispatch(resources_.sharedAreas);
-    if (state.mode==HudMode::automap) dispatch(resources_.mapAreas);
+    if (state.controller()!=InstrumentStatus::offline) {
+        if (state.mode==HudMode::automap) dispatch(resources_.mapAreas);
+        if (state.mode==HudMode::systems) dispatch(resources_.systemAreas);
+    }
     return use;
 }
 }

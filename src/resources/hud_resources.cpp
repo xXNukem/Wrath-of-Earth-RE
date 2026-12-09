@@ -13,10 +13,6 @@ void read_setup_graphics(RscArchive& archive, HudResources& hud) {
     constexpr unsigned glyphs = 0xde63, widths = 0xe1d3;
     if (setup.size() < 0xe1ff + hud.panels.size()*10)
         throw std::runtime_error("Incomplete N_SETUP HUD graphics");
-    std::copy_n(setup.begin()+0xd623,hud.randomTable.size(),hud.randomTable.begin());
-    const auto header=archive.read("00.DAT",0,8);
-    if (header.size()!=8) throw std::runtime_error("Incomplete 00.DAT header");
-    hud.randomSeed=header[2] | unsigned(header[3])<<8;
     for (unsigned i = 0; i < hud.glyphs.size(); ++i) {
         auto& glyph = hud.glyphs[i];
         glyph.width = setup[widths + i];
@@ -44,7 +40,7 @@ void read_setup_graphics(RscArchive& archive, HudResources& hud) {
     }
     for (unsigned i=0; i<hud.panels.size(); ++i) {
         const auto* record=setup.data()+0xe1ff+10*i;
-        hud.panels[i]={record[6],record[7],record[8],record[9],record[1]!=0};
+        hud.panels[i]={record[6],record[7],record[8],record[9],record[1]!=0,record[0]};
     }
     for (unsigned i = 0; i < hud.compass.size(); ++i)
         std::copy_n(setup.begin() + 0x5cdb + 12*i, 12, hud.compass[i].begin());
@@ -80,6 +76,7 @@ void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources&
         }
     };
     areas(0x1d2b,hud.sharedAreas,12);
+    areas(0x4f0f,hud.systemAreas,8);
     areas(0x4e4b,hud.mapAreas,9);
     auto label = [&](unsigned address) {
         exe.seekg(fs+address);
@@ -92,12 +89,16 @@ void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources&
         }
         throw std::runtime_error("Unterminated HUD text resource");
     };
-    for (unsigned i=0;i<hud.modeNames.size();++i) {
-        exe.seekg(fs+0x5011+2*i);
-        const int lo=exe.get(),hi=exe.get();
-        if (lo<0 || hi<0) throw std::runtime_error("Incomplete mode name directory");
-        hud.modeNames[i]=label(lo+(hi<<8));
-    }
+    auto labels=[&](unsigned directory, auto& names) {
+        for (unsigned i=0;i<names.size();++i) {
+            exe.seekg(fs+directory+2*i);
+            const int lo=exe.get(),hi=exe.get();
+            if (lo<0 || hi<0) throw std::runtime_error("Incomplete HUD label directory");
+            names[i]=label(lo+(hi<<8));
+        }
+    };
+    labels(0x5011,hud.modeNames);
+    labels(0x532b,hud.systemNames);
     hud.modeLabel=label(0x53eb);
     hud.xLabel=label(0x507d);
     hud.yLabel=label(0x5086);

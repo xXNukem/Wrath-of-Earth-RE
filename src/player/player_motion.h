@@ -28,6 +28,8 @@ public:
 
     std::uint16_t stride_phase() const { return stridePhase_; }
     int scene_row_offset() const { return bobRows_+2; }
+    // 6A69h clears the speeds. Strafe and turn are transient input channels.
+    void reposition(CameraPose destination) { pose_=destination; longitudinal_=0; }
     void stop() { longitudinal_=0; forward_={}; lateral_={}; }
 
     // Each axial step independently checks the leading edge of the player footprint.

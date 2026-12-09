@@ -87,3 +87,41 @@ has SHA-256 `ef275c53e4c695e10addd30d8420c30b218ab432978bc6f0830d053d373a2f17`.
 | Diagonal lateral leaves 105 and 139 (128–193) | Closed A9 is 90h or A0h, becoming 60h or 70h at 20h. With the transverse endpoint at 58, both axial probes reject diagonal targets 7 through 58 inclusive at contact and accept the adjacent targets 6 and 59. |
 | Oblique contact (1–5, 194–197) | The second probe uses the first attempted coordinate in EDI or ESI even after a veto (39FEh–3AFBh). At (128000h,379800h), heading 1FFh slides 400h along X and 200h holds position. Leaf 116 shows the rotated case. The same order applies to entity 24. |
 | Open jamb, 12 forward and 17 strafe steps (198–205) | From X=126000h at either north-side limit, a forward veto at 3AFCh clears that channel's remaining budget. The lateral channel reaches X=12A400h while Y holds. |
+
+## IM-020A — Player state and special movement
+
+Level 000, first gameplay update, DOSBox-X CS:185Fh. GS words are hexadecimal.
+
+| GS | Initial | Meaning |
+|---|---|---|
+| 98B2/98B6 | 218200/7B8200 | X/Y, 16.16 dwords |
+| 98AE | EE8 | Heading |
+| 98BC/BE/C0/C2/C4 | 0 | Longitudinal speed, stride, strafe, bob phase, turn |
+| 16A5A | FFD0 | Resting view height |
+| 98DA; A610–A61E | FFFF | Vitality; shields, communications, HUD control, bio support, weapons, radar, infrared, battery (471Fh; FS:532B) |
+| 98F6/98F8 | 8/8 | Elapsed/accumulated IRQ ticks |
+| A1FF | 1 | Scan radius |
+
+Either Shift doubles speed limits. Alt+Left/Right strafes. In automap, Tab+arrows scroll. Visor regions set the same channels (2393h–2427h). Moving bob advances every 16 ticks, twice as fast outside [−2D10h,+2D10h). Stride drives HUD marks. Script 02h centers X/Y, assigns heading and clears three velocities (6A23h).
+
+After longitudinal and lateral steps, 371Dh reads A9 low. A/B/C/D push +X/+Y/−X/−Y through collision, 400h per step, budget 1+⌊ticks/2⌋. Eight ticks yielded 1400h without input or bob. Controlled substitutions used level 000. Level 008 contains 222 westward cells.
+
+A5 high selects traction and temperature, low selects radiation. Every ≥64 accumulated ticks, 1A4Ch tests severity/threshold (FS:1F76/1F56, radiation; 1F86/1F66, temperature). Zero skips, bit seven triggers, otherwise RNG must exceed threshold. Green/blue flashes rise 16, cap 63, decay two. Accumulator resets.
+
+At 1BC5h, `q=uint16(ticks*FSword[265E+2*A0]>>5)`; gain=`q*(8000h+(A616>>1))>>16`. Overflow repairs suit words cyclically, four per unit. Cell changes deduct FSword[53F9h+2×radius], reducing unaffordable radii. Sonar costs 3000h with healthy HUD control. A614 thresholds 2000h/8000h select offline/impaired/healthy. [HUD bars and alarms](hud.md)
+
+WoE owns these rules, PIT conversion and readouts. Vortex supplies input, animation intervals and indexed composition. [DOS probes](../../research/validation/im020a/observations.txt) · SHA-256 `b01ee424b900634747164064f258fc970acd6f299c5257c6c74e9c6f767b2a03`
+
+## IM-020B — Environmental state in gameplay
+
+The play session owns health, the eight suit words and the original random stream. After movement each gameplay update reads A0 and A5 at the resulting position. The elapsed PIT count is added as a 16-bit word. At 64 or above, radiation then temperature are evaluated once, excess ticks are discarded, and the flash channels decay. Recharge uses the elapsed count of each individual update. The measured eight-tick sample gives 51 units, while two four-tick updates give 25 each because each update truncates independently. [Player state](../../src/player/player_state.cpp) · [Regression tests](../../tests/player_state.cpp)
+
+DOSBox-X probes at 0866:1A4C–1AF2 used controlled A5 and random bytes, difficulty 1 and full systems except where indicated. F244h subtracts the difficulty-scaled loss from shields and twice that amount from one functioning system selected in up to ten draws. F2E0h compares the next byte shifted left eight with the resulting bio support word. At support 8000h, draws 127/128 left health at FFFFh/FEFFh for A5=74h. Two extreme exposures (A5=FFh) left health and all suit words at 7FFFh. With GS:14639h set, both flashes still reached 14 and all words stayed full. [DOS observations, lines 2–6](../../research/validation/im020b/observations.txt) · SHA-256 `72472bfcae3456f5e54b2f8c38721c39e4900adf1f62723ffac7fd9422cff43c`
+
+## IM-020C — Special movement
+
+Each pass attempts one longitudinal step, one lateral step and one environmental step in that order. The A9 lookup uses the resulting cell and the same footprint and occupant checks as axial walking. A blocked push consumes its step. The environmental channel leaves stride and bob at rest when there is no voluntary motion. In level 008 at (16,20), heading 800h, eight PIT ticks move X from 108000h to 106C00h. [Original measurements](../../research/validation/im020a/observations.txt) · [Regression tests](../../tests/player_special_motion.cpp)
+
+Script action 02h reads X, Y and heading. The host applies the last destination when the event succeeds. Keyboard use clears the current voluntary movement before translation. Periodic relocation follows translation. Held keys take effect on the next update. In the automap, R consumes vertical arrows before Tab pans the map. Tab diverts the arrows from player motion.
+
+From the repository root, run `build/Release/WrathOfEarthRE --pose drift-008 --scale 2` and leave movement keys released. For keyboard control and the initial briefing, run `build/Release/WrathOfEarthRE --scale 2`. Arrows move or turn, either Shift runs, Alt+Left/Right strafes, F6 opens the automap and F1 restores search mode.

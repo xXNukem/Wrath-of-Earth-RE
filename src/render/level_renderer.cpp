@@ -25,6 +25,7 @@ struct LevelRenderer::State {
 
     Viewport view;
     VisitedCells visited;
+    SonarCells sonarCells;
     WallTraceScratch wallScratch;
     std::optional<WallTarget> wallTarget;
     SpriteScratch sprite_scratch;
@@ -72,6 +73,19 @@ LevelRenderer::LevelRenderer(const LevelAssets& assets, unsigned threads, int sc
     : state_(std::make_unique<State>(assets, threads, Viewport(scale))) {}
 
 std::optional<std::size_t> LevelRenderer::door_target() const { return state_->panels.useTarget; }
+
+const SonarCells& LevelRenderer::sonar_visibility(CameraPose pose) {
+    auto& s=*state_;
+    // A7=01h for traversed space and 80h for directly hit walls. The DOS
+    // sonar always samples the original columns, independent of display scale.
+    trace_walls(s.assets.level,s.assets.camera,s.assets.slopes,pose,Viewport{},s.workers,
+                s.visited,s.secondary,s.geometry,s.wallScratch);
+    for (unsigned i=0;i<s.sonarCells.size();++i)
+        s.sonarCells[i]=s.visited[i].load(std::memory_order_relaxed);
+    for (const auto& hit:s.geometry.hits)
+        if (hit.kind) s.sonarCells.set(128*hit.y+hit.x);
+    return s.sonarCells;
+}
 
 std::optional<HudContact> LevelRenderer::hud_contact() const { return state_->panels.contact; }
 

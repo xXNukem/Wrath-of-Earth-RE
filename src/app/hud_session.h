@@ -1,6 +1,7 @@
 #pragma once
-#include "render/hud_state.h"
+#include "render/hud_panel_playback.h"
 #include "resources/hud_resources.h"
+#include "resources/game_random.h"
 #include "render/hud_page.h"
 #include "render/hud_portrait.h"
 #include "world/camera_pose.h"
@@ -10,7 +11,8 @@
 namespace woe {
 class HudSession {
 public:
-    explicit HudSession(const HudResources&);
+    HudSession(const HudResources&,GameRandom&,const PlayerState&,Sonar&);
+    void advance_instruments(unsigned ticks,const Level& level,CameraPose pose) { playback_.advance(resources_,state,ticks,level,pose,1); }
     HudSession(const HudSession&)=delete;
     HudSession& operator=(const HudSession&)=delete;
     HudReadouts state;
@@ -31,10 +33,12 @@ public:
     void map_action(HudAction handler,CameraPose);
     unsigned movement_region() const;
     bool dragging() const { return dragging_; }
-    std::function<void()> requestScan, requestInfrared, requestPickup, requestObjectScript;
+    std::function<void()> requestInfrared, requestPickup, requestObjectScript;
 private:
     const HudResources& resources_;
-    unsigned randomIndex_;
+    GameRandom& random_;
+    Sonar& sonar_;
+    HudPanelPlayback playback_;
     float x_=160,y_=120;
     bool dragging_{};
     unsigned nextMark_{};
@@ -54,6 +58,5 @@ private:
     void begin_message();
     void step_message(unsigned ticks);
     void change_page(int screen);
-    std::uint8_t random();
 };
 }

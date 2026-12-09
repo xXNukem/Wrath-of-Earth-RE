@@ -6,6 +6,7 @@
 namespace woe {
 // Manual inspection viewpoints only. F12 advances the camera in the current level.
 inline std::vector<CameraPose> test_poses(std::string_view name) {
+    if (name == "drift-008") return {{0x108000,0x148000,0x800}};
     if (name == "mine-entrance") return {{0x4f8000,0x018000,0xc00}};
     if (name == "switch") return {{0x4e8000,0x188000,0x400}, {0x488000,0x158000,0x400}};
     if (name == "field") return {{0x548000,0x248000,0x800}, {0x4a8000,0x268000,0xc00}};

@@ -4,6 +4,9 @@
 namespace woe {
 Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize) {
     Level level(LevelData::load(archive,number,librarySize),number);
+    level.exploration_.resize(128*128);
+    for (unsigned y=0;y<128;++y) for (unsigned x=0;x<128;++x)
+        level.exploration_[128*y+x]=level.LevelData::attribute(x,y,6);
     level.occupants_.assign(128 * 128, -1);
     for (std::size_t i = 0; i < level.instances().entities.size(); ++i) {
         const auto& record = level.instances().entities[i];
@@ -15,12 +18,20 @@ Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize)
 }
 
 std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
+    if (plane==6 && x<128 && y<128) return exploration_[128*y+x];
     const auto stored = script_ && (plane == 3 || plane == 9)
         ? script_->attribute(x, y, plane) : LevelData::attribute(x, y, plane);
     return plane == 9 ? doors.passage(x, y, stored) : stored;
 }
 
+void Level::reveal(unsigned x,unsigned y) {
+    auto& cell=exploration_.at(128*y+x);
+    const auto mapped=std::uint8_t((cell&1) | ((attribute(x,y,4)+1)<<1));
+    if (mapped!=cell) { cell=mapped; ++explorationRevision_; }
+}
+
 bool Level::publish(ScriptEffects effects) {
+    if (effects.reposition) reposition_=effects.reposition;
     if (effects.nextLevel) requestedLevel_ = number_ + 1;
     for (auto& command:effects.hud) hudCommands_.push_back(std::move(command));
     return effects.handledUse;
@@ -34,15 +45,24 @@ void Level::initialize_script() {
 }
 
 bool Level::update_interaction(unsigned ticks, bool use, const UseTargets& targets) {
-    if (number_ != 0 || requestedLevel_) return false;
+    update_periodic(ticks);
+    return update_use(ticks,use,targets);
+}
+
+void Level::update_periodic(unsigned ticks) {
+    if (number_ != 0 || requestedLevel_) return;
     initialize_script();
-    if (requestedLevel_) return false;
-    useWait_ -= std::min(ticks, useWait_);
     scriptTicks_ += ticks;
-    if (scriptTicks_ >= 0x40) {
+    if (!requestedLevel_ && scriptTicks_ >= 0x40) {
         publish(script_->run(ScriptEvent::periodic, {}, doors.panels_));
         scriptTicks_ = 0;
     }
+}
+
+bool Level::update_use(unsigned ticks, bool use, const UseTargets& targets) {
+    if (number_ != 0 || requestedLevel_) return false;
+    initialize_script();
+    useWait_ -= std::min(ticks,useWait_);
     return use && !requestedLevel_ && interact(targets,true);
 }
 bool Level::use_from_pointer(const UseTargets& targets) {

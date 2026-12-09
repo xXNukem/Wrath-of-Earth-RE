@@ -13,8 +13,8 @@ void check(bool valid,const char* why) { if (!valid) throw std::runtime_error(wh
 bool same(CameraPose a,CameraPose b) {
     return a.heading==b.heading && a.x==b.x && a.y==b.y;
 }
-CameraPose replay(Level& level,const CameraProjection& projection,unsigned frameMS) {
-    PlaySimulation sim({64u<<16,64u<<16,0},level,projection);
+CameraPose replay(Level& level,const CameraProjection& projection,unsigned frameMS,PlaySession& session) {
+    PlaySimulation sim({64u<<16,64u<<16,0},level,projection,session);
     sim.reset(0);
     for (unsigned t=0;t<=1000;++t) {
         if (t==10 || t==45 || t==113 || t==387 || t==448 || t==810) {
@@ -40,9 +40,36 @@ int main(int argc,char** argv) try {
     TextureLibrary lib(dir/"WOE.LIB");
     auto level=Level::load(archive,0,lib.size());
     auto camera=CameraProjection::load(archive);
-    check(same(replay(level,camera,7),replay(level,camera,111)),"frame-dependent trajectory");
+    PlaySession session(dir), other(dir);
+    check(same(replay(level,camera,7,session),replay(level,camera,111,other)),"frame-dependent trajectory");
+    PlaySession live(dir);
+    PlaySimulation atSpawn(level.start_pose(),level,camera,live);
+    live.player.condition(SuitSystem::battery)=0x1000;
+    atSpawn.reset(0);
+    atSpawn.advance(16*ms);
+    check(live.player.condition(SuitSystem::battery)==0x1019,"live player recharge at spawn");
+    atSpawn.reset(5000*ms);
+    check(live.player.condition(SuitSystem::battery)==0x1019,"focus reset suit condition");
     const CameraPose start{64u<<16,64u<<16,0};
-    PlaySimulation sim(start,level,camera);
+    for (auto modifier:{SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT}) {
+        PlaySimulation strafe(start,level,camera,session);
+        strafe.reset(0);
+        strafe.key(SDL_SCANCODE_LALT,true);
+        strafe.key(SDL_SCANCODE_LEFT,true);
+        strafe.advance(16*ms);
+        check(strafe.pose().heading==0 && strafe.pose().y==start.y+0x800,"Alt+Left");
+        strafe.key(modifier,true);
+        strafe.key(SDL_SCANCODE_RIGHT,true);
+        strafe.advance(32*ms);
+        check(strafe.pose().y==start.y+0x1400,"Shift strafe and left priority");
+        strafe.key(SDL_SCANCODE_LEFT,false);
+        strafe.advance(48*ms);
+        check(strafe.pose().y==start.y+0x800 && strafe.pose().x==start.x,"Alt+Right");
+        strafe.key(SDL_SCANCODE_LALT,false);
+        strafe.advance(64*ms);
+        check(strafe.pose().heading==4096-32 && strafe.pose().y==start.y+0x800,"Shift turn after Alt release");
+    }
+    PlaySimulation sim(start,level,camera,session);
     sim.reset(0);
     sim.key(SDL_SCANCODE_D,true);
     sim.key(SDL_SCANCODE_LEFT,true);

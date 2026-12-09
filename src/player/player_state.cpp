@@ -1,0 +1,109 @@
+#include "player/player_state.h"
+#include "resources/game_random.h"
+#include <algorithm>
+#include <fstream>
+#include <stdexcept>
+
+namespace woe {
+namespace {
+constexpr unsigned full=0xffff;
+void subtract(std::uint16_t& value,unsigned loss) {
+    value-=std::min<unsigned>(value,loss);
+}
+}
+
+PlayerState::PlayerState(const std::filesystem::path& path,std::uint8_t difficulty)
+    : difficulty_(difficulty) {
+    systems_.fill(full);
+    std::ifstream exe(path,std::ios::binary);
+    const auto read=[&](unsigned offset,auto& bytes) {
+        exe.seekg(0xf9c0+offset);
+        if (!exe.read(reinterpret_cast<char*>(bytes.data()),bytes.size()))
+            throw std::runtime_error("Incomplete WOE.EXE player environment tables");
+    };
+    read(0x1f56,radiation_.threshold);
+    read(0x1f66,temperature_.threshold);
+    read(0x1f76,radiation_.severity);
+    read(0x1f86,temperature_.severity);
+    std::array<std::uint8_t,512> bytes;
+    read(0x265e,bytes);
+    for (unsigned i=0;i<chargingRate_.size();++i)
+        chargingRate_[i]=bytes[2*i] | (unsigned(bytes[2*i+1])<<8);
+}
+
+InstrumentStatus PlayerState::hud_status() const {
+    const auto value=condition(SuitSystem::hud);
+    if (value<=0x2000) return InstrumentStatus::offline;
+    if (value<=0x8000) return InstrumentStatus::impaired;
+    return InstrumentStatus::healthy;
+}
+InstrumentStatus PlayerState::radar_status() const {
+    constexpr InstrumentStatus bands[]={InstrumentStatus::offline,InstrumentStatus::impaired,
+                                        InstrumentStatus::healthy,InstrumentStatus::healthy};
+    return bands[condition(SuitSystem::radar)>>14];
+}
+
+void PlayerState::expose(const Exposure& exposure,unsigned index,std::uint8_t& flash,GameRandom& random) {
+    const auto severity=exposure.severity[index];
+    if (!severity) return;
+    const bool extreme=(severity&0x80)!=0;
+    if (!extreme && random.next()<=exposure.threshold[index]) return;
+    flash=std::min<unsigned>(63,flash+16);
+    if (damageSuppressed) return;
+    if (extreme) { // F20Fh
+        for (auto& system:systems_) subtract(system,0x4000);
+        subtract(health,0x4000);
+        return;
+    }
+    // Environmental entries 38h–3Ah of FS:1EF9. F244h uses 16-bit shifts.
+    constexpr std::array<unsigned,3> strength{1,3,3};
+    auto loss=std::uint16_t(strength.at(severity-0x38)<<((difficulty_+8)&31));
+    subtract(condition(SuitSystem::shield),loss);
+    loss=std::uint16_t(loss*2);
+    for (int attempt=0;attempt<10;++attempt) {
+        const auto slot=(random.next()&14)/2;
+        if (slot && systems_[slot]) {
+            subtract(systems_[slot],loss);
+            break;
+        }
+    }
+    if ((unsigned(random.next())<<8)>=condition(SuitSystem::bioSupport))
+        subtract(health,loss>>2);
+}
+
+void PlayerState::recharge(std::uint16_t gain) {
+    if (!gain) return;
+    auto& battery=condition(SuitSystem::battery);
+    const unsigned sum=unsigned(battery)+gain;
+    if (sum<=full) {
+        battery=sum;
+        return;
+    }
+    // 3B31h visits all eight words using the old battery until DX is committed.
+    unsigned remaining=sum-full;
+    while (remaining) {
+        const unsigned before=remaining;
+        for (auto& system:systems_) {
+            if (system==full) continue;
+            system=std::min<unsigned>(full,system+4);
+            if (!--remaining) break;
+        }
+        if (remaining==before) break;
+    }
+    battery=full;
+}
+
+void PlayerState::update(std::uint16_t ticks,std::uint8_t light,std::uint8_t terrain,GameRandom& random) {
+    exposureTicks_+=ticks;
+    if (exposureTicks_>=64) {
+        exposureTicks_=0;
+        expose(radiation_,terrain&15,radiationFlash_,random);
+        expose(temperature_,terrain>>4,temperatureFlash_,random);
+        radiationFlash_-=std::min<unsigned>(2,radiationFlash_);
+        temperatureFlash_-=std::min<unsigned>(2,temperatureFlash_);
+    }
+    const auto units=std::uint16_t((std::uint32_t(ticks)*chargingRate_[light])>>5);
+    const unsigned efficiency=0x8000+(condition(SuitSystem::bioSupport)>>1);
+    recharge((std::uint32_t(units)*efficiency)>>16);
+}
+}

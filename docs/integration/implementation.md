@@ -524,7 +524,8 @@ WoE decodes stream six, resolves Space, owns script state and loads 001 at its s
 | 1A, 26 | IM-019E connected the scenario message queue and briefing text to the HUD. |
 | 20–25 | Wait/animate, restore H4.PCX, load Hn.PCX, redraw, select animation and draw a VGA line. IM-019E integrated the level 000 briefing and helmet restoration. IM-030 owns menu and configuration callers. |
 | 2C, 37 | IM-028 owns the positional sound cue (2C). 37 selects an SPC. Its playback role determines the dependency on IM-028 (sound effects) or IM-029 (music). [SPC evidence](../original/woe-rsc.md#rsc-008--spc-and-other-proprietary-resources) |
-| Actions 02, 0B–19, 1B–1F, 27–2B, 2D–36, 38 and expressions 03–0A, 0D, 0F, 11–1D | These reject the event. Assign individual codes when their function is established. Player states and special movement belong to IM-020. Classify palette effects by their original use, including infrared (IM-027), transitions (IM-021), HUD (IM-019) or menus (IM-030). |
+| Action 02 | IM-020C applies the destination and clears voluntary motion after the event commits. [Player motion](../systems/player-motion.md#im-020c--special-movement) |
+| Actions 0B–19, 1B–1F, 27–2B, 2D–36, 38 and expressions 03–0A, 0D, 0F, 11–1D | These reject the event. Assign individual codes when their function is established. Player states and special movement belong to IM-020. Classify palette effects by their original use, including infrared (IM-027), transitions (IM-021), HUD (IM-019) or menus (IM-030). |
 
 ### IM-019B — HUD graphics resources
 
@@ -561,16 +562,31 @@ WoE passed all 43 tests in Debug and all 43 in Release with Metal enabled. Vorte
 | Milestone | HUD dependency at closure |
 |---|---|
 | IM-018 / IM-019 | 05h acknowledges use. Its five-draw visual countdown remains an IM-019 exception. [Original counter](../systems/scenario-interaction.md#im-018c--efectos-del-guion) |
-| IM-020 · Player state | Supply live suit power, vitality and instrument condition to the gauges and fault displays. |
+| IM-020 · Player state | IM-020D connected live suit power, vitality and instrument condition to the gauges and fault displays. |
 | IM-021 · Level transitions | Restore the destination level and its palette during travel. The initial 000 briefing already restores H4. |
 | IM-022 · Inventory and pickup | Connect pickup and selected-object script requests to the inventory, including access items. |
 | IM-023 · Weapons and projectiles | Supply the selected weapon, its charge and the hand/weapon frames displayed inside the visor. |
 | IM-024 · Enemies and AI | Supply live enemy state for contact tracking and identification as enemies move or change state. |
 | IM-025 · Combat, damage and death | Publish damage, vitality changes and death state for the affected instruments. |
-| IM-026 · Special game mechanics | Resolve powered scans, energy consumption and resulting exploration edits in A6 for the automap. |
+| IM-026 · Special game mechanics | IM-020D completed the powered scans and A6 exploration edits previously assigned here. [DOS comparison](../systems/hud.md#im-020d--estado-del-traje-y-sonar) |
 | IM-027 · Infrared vision | Service the infrared request using the equipment state and corresponding view palette. |
 | IM-028 / IM-029 · Sound and music | Play scenario and presentation cues. Classify each SPC by its sound or music role. |
 | IM-030 · Menus and configuration | Integrate presentation instructions used by menu and configuration callers. |
+
+### IM-020E — Player state and special movement closure
+
+The player accepted the manual checks for special movement, A9 displacement, instruments and sonar. The regression tests replay the IM-020A–D measurements, including exposure at 64 PIT ticks, gains of 51 battery and 204 shield units under the measured conditions, and an eight-tick A9 displacement of 1400h in level 008. The sonar replay checks the entire A6 map, remaining charge and next random sample. [State and movement evidence](../systems/player-motion.md#im-020a--player-state-and-special-movement) · [HUD faults and sonar evidence](../systems/hud.md#im-020d--estado-del-traje-y-sonar)
+
+Each play session owns one `PlayerState` for health and all eight suit conditions and one DOS random stream. The environment and sonar update that state. HUD instruments read it. Script action 02h repositions the same `PlayerMotion` that processes controls and collisions. Under VORTEX-ARCH-001, WoE owns these rules and the explored map. Vortex supplies input, ray traversal, animation intervals and indexed composition for the shared CPU/Metal presentation. Both builds use the clean local Vortex checkout at the pinned revision `f3c3431`. [Play session](../../src/app/play_input.h) · [Gameplay update](../../src/app/play_input.cpp) · [HUD inputs](../../src/render/hud_state.h)
+
+Debug and Release each passed all 48 WoE tests. CPU and Metal matched pixel for pixel at three scene poses, scales 1×–5× and both shading settings. Both backends also passed the existing helmet and briefing references. The full CTest logs are in `build/im020e-Debug-tests.log` and `build/im020e-Release-tests.log`.
+
+| Pending milestone | Integration with player state and HUD |
+|---|---|
+| IM-022 · Inventory and pickup | Supply collected and selected items for inventory display and scripted use. |
+| IM-023 · Weapons and projectiles | Supply the equipped weapon, its charge and visor frames. |
+| IM-025 · Combat, damage and death | Apply combat damage to the existing health, shield and suit values and handle death. |
+| IM-027 · Infrared vision | Connect the infrared request and existing system condition to view activation and palette selection. |
 
 ### IM-016G.2B physical sprite sampling
 

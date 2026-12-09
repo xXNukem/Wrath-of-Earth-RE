@@ -16,15 +16,18 @@ int main(int argc,char** argv) try {
     const auto assets=std::filesystem::path(argv[1]);
     auto world=LevelAssets::load(assets);
     Helmet helmet(assets,Viewport(1));
-    HudSession hud(helmet.resources());
+    PlaySession session(assets);
     const auto pose=world.level.start_pose();
-    PlaySimulation sim(pose,world.level,world.camera);
+    PlaySimulation sim(pose,world.level,world.camera,session);
+    HudSession hud(helmet.resources(),session.random,session.player,sim.sonar);
     const std::vector<std::uint32_t> backdrop(256*164,0x123456ff);
     const auto normal=helmet.compose(backdrop);
     sim.attach_hud(hud);
+    session.player.condition(SuitSystem::battery)=0x1000;
     sim.reset(0);
     sim.advance(32000000);
     require(sim.elapsed_ticks()==0,"Gameplay advanced during the briefing");
+    require(session.player.condition(SuitSystem::battery)==0x1000,"Suit advanced during the briefing");
     const auto step=[&](unsigned ticks){while(ticks--) hud.advance(1);};
     require(hud.modal(),"Missing initialization briefing");
     for (unsigned i=0;i<512 && hud.page.drawing.empty();++i) step(1);
@@ -73,7 +76,24 @@ int main(int argc,char** argv) try {
     hud.move(-12,8);hud.button(2,pose);
     require(!hud.state.mapOrigin,"Map centre");
     hud.move(164,-100);hud.button(2,pose);
-    require(hud.state.scanRadius==2,"Radius button");
+    require(sim.sonar.radius()==2,"Radius button");
+    sim.reset(0);
+    sim.key(SDL_SCANCODE_TAB,true);
+    sim.key(SDL_SCANCODE_RIGHT,true);
+    sim.key(SDL_SCANCODE_UP,true);
+    sim.advance(16000000);
+    require(hud.state.mapOrigin && sim.pose().x==pose.x && sim.pose().y==pose.y &&
+            sim.pose().heading==pose.heading,"Tab scroll leaked into motion");
+    const auto origin=*hud.state.mapOrigin;
+    sim.key(SDL_SCANCODE_R,true);
+    sim.advance(32000000);
+    require(sim.sonar.radius()==3 && (*hud.state.mapOrigin)[1]==origin[1] &&
+            sim.pose().heading==pose.heading,"Radius must consume Up before Tab panning");
+    sim.key(SDL_SCANCODE_TAB,false);
+    sim.advance(48000000);
+    require(sim.pose().heading!=pose.heading && sim.pose().x==pose.x && sim.pose().y==pose.y,
+            "Radius must retain horizontal turning");
+    sim.reset(48000000);
     sim.key(SDL_SCANCODE_F1,true);
     require(hud.state.mode==HudMode::search,"F1 search");
     const auto mine=test_poses("mine-entrance").front();
@@ -103,5 +123,21 @@ int main(int argc,char** argv) try {
     hud.contrast(-25);
     require(helmet.set_contrast(hud.state,world.palette,world.planes.colors),"Missed contrast change");
     require(!helmet.set_contrast(hud.state,world.palette,world.planes.colors),"Redundant palette upload");
+    sim.key(SDL_SCANCODE_F5,true);
+    sim.key(SDL_SCANCODE_8,true);
+    require(hud.state.selectedSystem==7,"systems keyboard selection");
+    hud.move(40-(*hud.state.cursor)[0],29-(*hud.state.cursor)[1]);
+    hud.button(2,sim.pose());
+    require(!hud.state.selectedSystem,"systems pointer selection");
+    sim.key(SDL_SCANCODE_F6,true);
+    sim.sonarVisibility=[&](CameraPose p)->const SonarCells& { return scene.sonar_visibility(p); };
+    session.player.condition(SuitSystem::battery)=0x3000;
+    sim.reset(0);
+    sim.key(SDL_SCANCODE_S,true);sim.advance(16000000);
+    require(session.player.condition(SuitSystem::battery)<0x80,"S failed to spend live battery");
+    hud.move(54-(*hud.state.cursor)[0],69-(*hud.state.cursor)[1]);
+    session.player.condition(SuitSystem::battery)=0x3000;
+    hud.button(2,sim.pose());sim.advance(32000000);
+    require(session.player.condition(SuitSystem::battery)<0x80,"SONAR area failed to spend live battery");
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

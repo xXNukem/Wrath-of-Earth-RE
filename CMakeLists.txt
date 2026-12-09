@@ -12,6 +12,7 @@ find_package(SDL3 CONFIG REQUIRED)
 add_library(woe_resources STATIC
     src/resources/rsc_archive.cpp
     src/resources/shade_tables.cpp
+    src/resources/game_random.cpp
     src/resources/hud_bank.cpp
     src/resources/hud_resources.cpp
     src/resources/hud_screen.cpp
@@ -33,7 +34,7 @@ target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 add_library(woe_camera STATIC src/geometry/camera.cpp)
 target_link_libraries(woe_camera PUBLIC woe_world Vortex::CPU)
 
-add_library(woe_player STATIC src/player/player_motion.cpp src/player/collision.cpp src/app/hud_session.cpp)
+add_library(woe_player STATIC src/player/sonar.cpp src/player/player_state.cpp src/player/player_motion.cpp src/player/collision.cpp src/app/hud_session.cpp)
 target_link_libraries(woe_player PUBLIC woe_camera PRIVATE Vortex::Core)
 
 add_library(woe_scene STATIC
@@ -49,7 +50,7 @@ add_library(woe_scene STATIC
     src/render/planes/horizontal_planes.cpp
     src/render/walls/secondary_faces.cpp)
 target_include_directories(woe_scene PUBLIC src)
-target_link_libraries(woe_scene PUBLIC Vortex::CPU woe_camera)
+target_link_libraries(woe_scene PUBLIC Vortex::CPU woe_player)
 
 if(TARGET Vortex::GPU)
     target_sources(woe_scene PRIVATE src/integration/gpu_scene.cpp)
@@ -58,7 +59,7 @@ if(TARGET Vortex::GPU)
 endif()
 
 add_executable(WrathOfEarthRE src/app/main.cpp src/app/play_input.cpp)
-target_link_libraries(WrathOfEarthRE PRIVATE woe_scene woe_player Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
+target_link_libraries(WrathOfEarthRE PRIVATE woe_scene Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
 if(WIN32 AND TARGET SDL3::SDL3-shared)
     add_custom_command(TARGET WrathOfEarthRE POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
@@ -94,11 +95,16 @@ if(BUILD_TESTING)
     add_test(NAME hud_bank_synthetic COMMAND Python3::Interpreter -B
         "${PROJECT_SOURCE_DIR}/tests/hud_bank_synthetic.py" $<TARGET_FILE:hud_resources_test>)
     if(EXISTS "${rsc_original}" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+        add_executable(player_state_test tests/player_state.cpp)
+        target_link_libraries(player_state_test PRIVATE woe_player)
+        add_test(NAME player_state_dos COMMAND player_state_test "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
         add_executable(hud_session_test tests/hud_session.cpp src/app/play_input.cpp)
-        target_link_libraries(hud_session_test PRIVATE woe_player woe_scene Vortex::InputSDL)
+        target_link_libraries(hud_session_test PRIVATE woe_scene Vortex::InputSDL)
         add_test(NAME hud_script_session COMMAND hud_session_test "${PROJECT_SOURCE_DIR}/original")
         add_executable(hud_instruments_test tests/hud_instruments.cpp)
         target_link_libraries(hud_instruments_test PRIVATE woe_scene)
+        add_test(NAME hud_systems_dos COMMAND hud_instruments_test "${PROJECT_SOURCE_DIR}/original" systems)
+        add_test(NAME hud_faults_dos COMMAND hud_instruments_test "${PROJECT_SOURCE_DIR}/original" faults)
         add_test(NAME hud_instrument_updates COMMAND hud_instruments_test "${PROJECT_SOURCE_DIR}/original" transition)
         add_test(NAME hud_resources COMMAND hud_resources_test "${PROJECT_SOURCE_DIR}/original")
         set(hud_captures "${PROJECT_SOURCE_DIR}/research/validation/im019a/captures")
@@ -157,6 +163,14 @@ if(BUILD_TESTING)
         target_link_libraries(sprite_probe PRIVATE woe_world)
         add_test(NAME sprites_000 COMMAND Python3::Interpreter -B
             "${PROJECT_SOURCE_DIR}/tests/sprites_000.py" $<TARGET_FILE:sprite_probe> "${rsc_original}" "${woe_library}")
+        if(EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+            add_executable(sonar_test tests/sonar.cpp)
+            target_link_libraries(sonar_test PRIVATE woe_scene)
+            add_test(NAME sonar_dos COMMAND sonar_test "${PROJECT_SOURCE_DIR}/original")
+            add_executable(player_special_motion_test tests/player_special_motion.cpp src/app/play_input.cpp)
+            target_link_libraries(player_special_motion_test PRIVATE woe_player Vortex::InputSDL)
+            add_test(NAME player_special_motion COMMAND player_special_motion_test "${PROJECT_SOURCE_DIR}/original")
+        endif()
         add_executable(play_input_test tests/play_input.cpp src/app/play_input.cpp)
         target_link_libraries(play_input_test PRIVATE woe_player Vortex::InputSDL)
         add_test(NAME play_input COMMAND play_input_test "${PROJECT_SOURCE_DIR}/original")
@@ -188,11 +202,11 @@ if(BUILD_TESTING)
     endif()
 
     add_executable(doors_test tests/doors.cpp src/app/play_input.cpp)
-    target_link_libraries(doors_test PRIVATE woe_player woe_scene Vortex::InputSDL)
+    target_link_libraries(doors_test PRIVATE woe_scene Vortex::InputSDL)
     add_test(NAME doors_synthetic COMMAND doors_test)
     if(EXISTS "${rsc_original}" AND EXISTS "${woe_library}" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
         add_executable(wall_interaction_test tests/wall_interaction.cpp src/app/play_input.cpp)
-        target_link_libraries(wall_interaction_test PRIVATE woe_player woe_scene Vortex::InputSDL)
+        target_link_libraries(wall_interaction_test PRIVATE woe_scene Vortex::InputSDL)
         add_test(NAME wall_interaction_dos COMMAND wall_interaction_test "${PROJECT_SOURCE_DIR}/original")
         add_test(NAME doors_dos_50_51 COMMAND doors_test "${PROJECT_SOURCE_DIR}/original")
         add_test(NAME doors_dos_collision COMMAND doors_test "${PROJECT_SOURCE_DIR}/original" collision)

@@ -33,3 +33,11 @@ La prueba de reproducción contrasta 4 301 índices en la captura 009, 3 672
 1Ah conserva ocho ranuras, duración y retrato. Espacio ante (79,0), cara 1, encola «MINE ENTRANCE LOCKED» durante 768 ticks y después un mensaje con F1. F9 recupera el anterior. El sonido referenciado, la recogida de objetos, sus guiones, el infrarrojo y el barrido que consume energía dependen de sus sistemas de juego.
 
 En el briefing, 20h espera hasta superar 2560 o 1280 ticks, o recibir una pulsación. El retrato cambia cada 25 ticks. 23h limpia las anotaciones, 21h recupera H4 y 3B78h escribe la paleta durante 24 retornos verticales. Las pruebas comparan ambas páginas y el fundido con DOSBox-X. [Primera página](../../research/validation/im019e/references/briefing-1.png) · [Segunda página](../../research/validation/im019e/references/briefing-2.png) · [Fundido](../../research/validation/im019a/captures/woe_008.raw1.png)
+
+## IM-020D — Estado del traje y sonar
+
+El HUD lee salud y las ocho palabras del traje del jugador. F5 permite seleccionar un sistema con 1–8, Tab+flechas verticales o el botón derecho sobre su nombre. B140h representa la condición con una barra de `1+(valor>>10)` píxeles. Con la batería en 5100h se contrastaron en DOS los nombres, el esquema y la barra. [Prueba de regiones](../../tests/hud_instruments.cpp) · [Captura indexada](../../research/validation/im020d/systems.idx)
+
+8C5Ah atiende el pulso pendiente antes del barrido local. Con el controlador sano y batería suficiente descuenta 3000h y recorre A7 por filas, incluidas las paredes alcanzadas. Una petición sin fondos se consume. Un controlador averiado retiene la petición y la última celda. Al cambiar de celda, el coste para radios 1–8 es 0, 80h, 100h, 200h, 400h, 800h, 1000h y 2000h. El radio baja hasta poder pagarse. Cada muestra válida consume un byte aleatorio. Si `(byte<<8)<radar`, escribe `((A4+1)*2)|(A6&1)` como byte.
+
+En 000, con radar 8000h, batería 3100h y radio 3, DOS consumió 321 muestras de A7 y 49 locales. La batería terminó a cero. La prueba compara las 16 384 celdas y el siguiente byte aleatorio. Con controlador degradado, tres dibujos consecutivos dejaron el cursor aleatorio en 5, 10 y 15 y la desviación de brújula en +1, 0 y −1. [Mediciones DOS](../../research/validation/im020d/observations.txt) · [Prueba del sonar](../../tests/sonar.cpp)

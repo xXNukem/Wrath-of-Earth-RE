@@ -1,4 +1,5 @@
 #include "resources/level_stream.h"
+#include "level_fixture.h"
 #include "world/level.h"
 #include "resources/texture_library.h"
 #include "resources/rsc_archive.h"
@@ -9,21 +10,7 @@
 #include <stdexcept>
 
 namespace {
-using Bytes = std::vector<std::uint8_t>;
-
-class Codes {
-public:
-    void put(unsigned code, unsigned width = 9) {
-        while (width) {
-            if (used == 0) bytes.push_back(0);
-            bytes.back() |= ((code >> --width) & 1u) << (7 - used);
-            used = (used + 1) % 8;
-        }
-    }
-    Bytes bytes;
-private:
-    unsigned used = 0;
-};
+using namespace level_fixture;
 
 void check(bool condition) {
     if (!condition) throw std::runtime_error("Unexpected synthetic level result");
@@ -62,27 +49,6 @@ void decoder_test() {
     rejects<std::runtime_error>([&] { woe::decode_level_stream(wide.bytes, 10); });
 }
 
-woe::Level load_fixture(const Bytes& decoded, std::uint64_t library_size, const Bytes& tail = {0xcc}) {
-    Codes codes;
-    for (auto byte : decoded) codes.put(byte);
-    codes.put(256);
-    codes.bytes.insert(codes.bytes.end(), tail.begin(), tail.end());
-    Bytes directory(27);
-    directory[0] = 1;
-    for (unsigned i = 0; i < 4; ++i) directory[2 + i] = codes.bytes.size() >> (8 * i);
-    directory[10] = 27;
-    directory[14] = directory[15] = directory[16] = '0';
-    const auto path = "im003-synthetic.rsc";
-    std::ofstream out(path, std::ios::binary);
-    out.write(reinterpret_cast<const char*>(directory.data()), directory.size());
-    out.write(reinterpret_cast<const char*>(codes.bytes.data()), codes.bytes.size());
-    out.close();
-    check(bool(out));
-    woe::RscArchive archive(path);
-    rejects<std::out_of_range>([&] { woe::Level::load(archive, 12, library_size); });
-    return woe::Level::load(archive, 0, library_size);
-}
-
 void script_rollback(Bytes decoded) {
     // Two linked field panels at (12,7) and (13,7).
     constexpr unsigned directory = 0x29c00;
@@ -98,30 +64,24 @@ void script_rollback(Bytes decoded) {
     // then reject the event. A leaked variable would bypass this branch on retry.
     script.insert(script.end(), {0,0xff,0xff,0,0, 1,0x0e,0,3,0,0,
                                  7,0,3,0,1, 3,0,12,0,7,0,19, 6,0,0,0,0,
-                                 8,0,1,0,42, 5,9,0,77, 0xff});
+                                 8,0,1,0,42, 2,0,33,0,123,0,0, 5,9,0,77, 0xff});
     script[0x1b] = static_cast<std::uint8_t>(script.size());
     script.push_back(4);
 
-    Bytes tail;
-    for (unsigned stream = 2; stream <= 6; ++stream) {
-        Codes payload;
-        if (stream == 6) for (auto byte : script) payload.put(byte);
-        payload.put(256);
-        tail.push_back(0xff);
-        tail.insert(tail.end(), payload.bytes.begin(), payload.bytes.end());
-    }
+    const auto tail=scenario_tail(script);
     auto level = load_fixture(decoded, 8192, tail);
     const auto appearance = level.attribute(12,7,3);
     const auto before = level.panels();
     for (int attempt = 0; attempt < 2; ++attempt) {
         rejects<std::runtime_error>([&] { level.update_interaction(4,true,{}); });
-        check(!level.requested_level() && level.attribute(12,7,3) == appearance);
+        check(!level.take_reposition() && !level.requested_level() && level.attribute(12,7,3) == appearance);
         for (std::size_t i = 0; i < before.size(); ++i) {
             check(level.panels()[i].raw == before[i].raw);
             check(level.attribute(12+i,7,9) == level.LevelData::attribute(12+i,7,9));
         }
     }
 }
+
 
 }
 
@@ -147,6 +107,8 @@ int main() try {
     decoded[0x29801] = 0x10;
     script_rollback(decoded);
     auto level = load_fixture(decoded, 8192);
+    woe::RscArchive archive("im003-synthetic.rsc");
+    rejects<std::out_of_range>([&] { woe::Level::load(archive,12,8192); });
     check(level.decoded() == decoded && level.resource().back() == 0xcc);
     check(!level.occupied(0, 0));
     for (int signX : {-1, 1}) for (int signY : {-1, 1}) {

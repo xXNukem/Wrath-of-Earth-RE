@@ -30,6 +30,7 @@ struct HudCommand {
 struct ScriptEffects {
     bool handledUse{};
     bool nextLevel{};
+    std::optional<CameraPose> reposition;
     std::vector<HudCommand> hud;
 };
 

@@ -145,6 +145,12 @@ private:
                 pc_ = next;
                 break;
             }
+            case 0x02: { // 6A23h writes AL to the cell byte and 8000h to its fraction.
+                const auto x=expr(0), y=expr(0), heading=expr(0);
+                effects_.reposition=CameraPose{((x&255u)<<16)|0x8000,((y&255u)<<16)|0x8000,
+                                               static_cast<std::uint16_t>(heading)};
+                break;
+            }
             case 0x03: {
                 const auto x = expr(0), y = expr(0), appearance = expr(0);
                 write(script_.appearance_[cell(x,y)], appearance);

@@ -50,9 +50,10 @@ Helmet::Helmet(const std::filesystem::path& directory, Viewport world)
 }
 
 bool Helmet::set_contrast(const HudReadouts& state,NormalPalette& worldPalette,std::array<std::uint32_t,256>& worldColors) {
-    if (contrastRamp_==state.contrastRamp && brightness_==state.brightness) return false;
+    const auto brightness=state.brightness>>(state.controller()!=InstrumentStatus::healthy);
+    if (contrastRamp_==state.contrastRamp && brightness_==brightness) return false;
     contrastRamp_=state.contrastRamp;
-    brightness_=state.brightness;
+    brightness_=brightness;
     const auto& ramp=resources_->contrastRamps.at(contrastRamp_);
     for (unsigned i=1;i<=15;++i) {
         auto& dac=worldPalette.dac[i];

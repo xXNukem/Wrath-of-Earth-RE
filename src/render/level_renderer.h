@@ -2,6 +2,7 @@
 
 #include "geometry/camera.h"
 #include "render/frame.h"
+#include "player/sonar.h"
 #include "render/hud_state.h"
 #include "world/level_script.h"
 #include <filesystem>
@@ -23,6 +24,7 @@ public:
     LevelRenderer(const LevelAssets&&, unsigned, int = 1) = delete;
     ~LevelRenderer();
     std::optional<HudContact> hud_contact() const;
+    const SonarCells& sonar_visibility(CameraPose);
     UseTargets use_targets() const;
     std::optional<std::size_t> door_target() const;
 #ifdef WOE_GPU

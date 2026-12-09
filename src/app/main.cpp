@@ -31,12 +31,14 @@ struct PlayLevel {
     woe::WallFrame frame;
     bool worldPrepared{};
 
-    PlayLevel(unsigned number, std::optional<woe::CameraPose> start, unsigned threads, int scale)
+    PlayLevel(unsigned number, std::optional<woe::CameraPose> start, unsigned threads, int scale, woe::PlaySession& session)
         : assets(woe::LevelAssets::load("original", number)), scene(assets, threads, scale),
-          simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera) {}
+          simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera, session) {
+        simulation.sonarVisibility=[this](woe::CameraPose p)->const woe::SonarCells& { return scene.sonar_visibility(p); };
+    }
 };
 
-int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shading, bool single_frame, unsigned briefingPage, unsigned threads, const char* capture, std::vector<woe::CameraPose> poses)
+int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shading, bool single_frame, unsigned briefingPage, unsigned threads, const char* capture, unsigned startLevel, std::vector<woe::CameraPose> poses)
 {
     using namespace woe;
     const Viewport view(scale);
@@ -91,22 +93,24 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
 #endif
     using vortex::input::SDLInput;
     SDLInput input(window.get(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
+                   SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_LALT,SDL_SCANCODE_RALT,
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
                    SDL_SCANCODE_ESCAPE,SDL_SCANCODE_SPACE},0);
+    PlaySession session("original");
     const auto enterLevel = [&](unsigned number, std::optional<CameraPose> start) {
-        auto level = std::make_unique<PlayLevel>(number, start, threads, scale);
+        auto level = std::make_unique<PlayLevel>(number, start, threads, scale, session);
 #ifdef WOE_GPU
         if (gpu) level->scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
 #endif
         if (helmet && (!single_frame || briefingPage)) {
-            level->hud.emplace(helmet->resources());
+            level->hud.emplace(helmet->resources(),session.random,session.player,level->simulation.sonar);
             level->hud->select(mode);
             level->simulation.attach_hud(*level->hud);
         }
         return level;
     };
     std::size_t waypoint = 0;
-    auto level = enterLevel(0, poses.empty() ? std::optional<CameraPose>{} : poses.front());
+    auto level = enterLevel(startLevel, poses.empty() ? std::optional<CameraPose>{} : poses.front());
     if (briefingPage) {
         auto& hud=*level->hud;
         // Sample the real initialization program at its first portrait update on each page.
@@ -120,6 +124,8 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
         if (waits!=briefingPage) throw std::runtime_error("Missing requested briefing page");
     }
     HudReadouts still;
+    still.player=&session.player;
+    still.sonar=&level->simulation.sonar;
     still.mode=mode;
     still.cursor=HudPoint{160,120};
     const auto prepareHud=[&](CameraPose pose) {
@@ -222,7 +228,7 @@ int main(int argc, char** argv)
     bool single = false, gpu = false, world_only = false;
     auto mode=woe::HudMode::search;
     auto shading = woe::Shading::original_static;
-    unsigned threads = 0, briefingPage=0;
+    unsigned threads = 0, briefingPage=0, startLevel=0;
     int scale=1;
     std::vector<woe::CameraPose> poses;
     const char* capture = nullptr;
@@ -251,14 +257,15 @@ int main(int argc, char** argv)
         else if (arg == "--pose" && i + 1 < argc) {
             const std::string_view name(argv[++i]);
             poses = woe::test_poses(name);
-            if (poses.empty() && name != "initial") { SDL_Log("Unknown level-000 pose"); return 1; }
+            startLevel = name == "drift-008" ? 8 : 0;
+            if (poses.empty() && name != "initial") { SDL_Log("Unknown test pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--pose initial|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
     }
-    if (briefingPage && (!single || world_only)) { SDL_Log("--briefing-page requires a HUD smoke test"); return 1; }
+    if (briefingPage && (!single || world_only || startLevel!=0)) { SDL_Log("--briefing-page requires a HUD smoke test"); return 1; }
     int result = 1;
-    try { result = run(scale,gpu,world_only,mode,shading, single, briefingPage, threads, capture, poses); }
+    try { result = run(scale,gpu,world_only,mode,shading, single, briefingPage, threads, capture, startLevel, poses); }
     catch (const std::exception& e) { SDL_Log("%s", e.what()); }
     SDL_Quit();
     return result;

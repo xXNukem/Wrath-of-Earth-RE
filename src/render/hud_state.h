@@ -1,4 +1,6 @@
 #pragma once
+#include "player/player_state.h"
+#include "player/sonar.h"
 #include <array>
 #include <cstdint>
 #include <functional>
@@ -13,22 +15,28 @@ struct HudContact {
 };
 using HudPoint = std::array<int,2>;
 
-enum class InstrumentStatus { healthy, impaired, offline };
 enum class HudTextInk : std::uint8_t { normal=0x31, alternate=0x35 };
+
+class HudPanelPlayback;
 
 // Read-only presentation inputs. Text is the DOS glyph/control stream.
 // Message identity restarts a portrait even if the speaker is unchanged.
 // The message owner supplies the shared DOS random stream (2D44h).
 struct HudReadouts {
     HudMode mode = HudMode::search;
-    InstrumentStatus compassStatus{}, strideStatus{}, needleStatus{}, coordinateXStatus{}, coordinateYStatus{};
-    bool controllerOffline{}, compact{};
+    const PlayerState* player{};
+    const Sonar* sonar{};
+    const HudPanelPlayback* playback{};
+    unsigned selectedSystem{};
+    bool compact{};
+    InstrumentStatus controller() const { return player ? player->hud_status() : InstrumentStatus::healthy; }
+    InstrumentStatus radar() const { return player ? player->radar_status() : InstrumentStatus::healthy; }
     unsigned contrastRamp=1, brightness=100;
     std::optional<HudPoint> cursor;
     std::optional<HudContact> contact;
     // 8F7Eh selects a charge word or FFFFh for the unselected slot.
     // The two terrain gauges always read A5 directly from the level.
-    std::optional<std::uint16_t> selectedCharge, powerA61E, suitA610, vitality98DA;
+    std::optional<std::uint16_t> selectedCharge;
     HudTextInk messageInk=HudTextInk::normal;
     std::vector<std::uint8_t> message;
     struct Speaker { unsigned bank; std::uint64_t messageId; };
@@ -37,14 +45,12 @@ struct HudReadouts {
     std::optional<std::array<std::uint8_t,48*48>> noise;
     std::uint64_t noiseRevision{};
     std::function<std::uint8_t()> randomByte;
-    // Published A6 exploration edits, versioned by the map owner. Without
-    // this provider read the current level plane, including its initial marks.
+    // A replay can supply a captured DOS A6 plane. Gameplay reads the live level.
     std::function<std::uint8_t(unsigned,unsigned)> exploredCell;
     std::uint64_t explorationRevision{};
     bool alternateMarker{};
     int sceneRowOffset=-1; // (GS:16A5A + 20h) paragraphs / 16; resting value at 4802h.
     std::optional<HudPoint> mapOrigin;
-    std::optional<unsigned> scanRadius;
     std::array<std::optional<HudPoint>,26> mapMarks{};
 };
 }

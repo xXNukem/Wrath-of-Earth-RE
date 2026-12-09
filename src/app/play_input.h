@@ -1,16 +1,25 @@
 #pragma once
 #include "player/player_motion.h"
+#include "player/player_state.h"
 #include "app/hud_session.h"
 #include <SDL3/SDL_events.h>
 #include <vortex/input/sdl_input.h>
 
 namespace woe {
+// Session state survives level changes, focus changes and HUD presentation.
+struct PlaySession {
+    explicit PlaySession(const std::filesystem::path& directory)
+        : player(directory/"WOE.EXE"),random(directory/"WOE.RSC") {}
+    PlayerState player;
+    GameRandom random;
+};
+
 // SDL timestamps and SDL_GetTicksNS share a time base. Process transitions in
 // order so late presentation cannot apply a new key state to earlier steps.
 class PlaySimulation {
 public:
-    PlaySimulation(CameraPose pose,Level& level,const CameraProjection& camera)
-        : player_(pose),level_(level),camera_(camera) {}
+    PlaySimulation(CameraPose pose,Level& level,const CameraProjection& camera, PlaySession& session)
+        : player_(pose),level_(level),camera_(camera),session_(session) {}
     void reset(std::uint64_t now);
     void advance(std::uint64_t now);
     void key(SDL_Scancode code,bool down);
@@ -20,6 +29,8 @@ public:
     void attach_hud(HudSession&);
     bool modal() const { return hud_ && hud_->modal(); }
     void relocate(CameraPose pose, std::uint64_t now);
+    Sonar sonar;
+    Sonar::Visibility sonarVisibility;
     void set_door_target(std::optional<std::size_t> door) { targets_ = {door, {}}; }
     void set_use_targets(UseTargets targets) { targets_ = targets; }
     int scene_row_offset() const { return player_.scene_row_offset(); }
@@ -31,10 +42,12 @@ private:
     bool hudControl_{}, radiusControl_{};
     std::array<bool,4> arrows_{};
     void map_keys();
+    bool apply_reposition();
     MotionInput motion() const;
     PlayerMotion player_;
     Level& level_;
     const CameraProjection& camera_;
+    PlaySession& session_;
     UseTargets targets_;
     bool useHeld_{};
     MotionClock clock_;
@@ -42,7 +55,7 @@ private:
     std::uint64_t elapsedTicks_{};
     unsigned pendingTicks_{};
     MotionInput actions_{};
-    bool shiftLeft_{},shiftRight_{};
+    bool shiftLeft_{},shiftRight_{},altLeft_{},altRight_{};
     double mouseRemainder_{};
 };
 

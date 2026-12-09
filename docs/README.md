@@ -26,8 +26,8 @@ decisions must be distinguished from original behaviour.
 | [WOE.RSC](original/woe-rsc.md) | Resource container format and inventory |
 | [Driver loader](original/driver-loader.md) | Host overlay selection, memory and invocation |
 | [Driver payloads](original/driver-payloads.md) | DRV inventory, setup dispatch, shared state and CFG |
-| [Player motion](systems/player-motion.md) | Digital speed, heading, translation budgets and timer units |
-| [HUD and helmet](systems/hud.md) | IM-019A–F resources, helmet, instruments, active areas, briefing and DOS references |
+| [Player motion](systems/player-motion.md) | IM-013 motion, IM-020 player state, forced movement, terrain and suit power |
+| [HUD and helmet](systems/hud.md) | IM-019 helmet, instruments, active areas and briefing. IM-020D suit faults, sonar and DOS comparisons |
 | [Scenario interaction](systems/scenario-interaction.md) | Level 000 switches, field controls and restricted access |
 | [Normal-view renderer](systems/normal-renderer.md) | Camera, grid traversal, sky and secondary faces |
 | [Driver debugger](original/driver-debugger.md) | DOSBox-X validation at the far-call boundary |
