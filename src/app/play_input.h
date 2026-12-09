@@ -1,6 +1,6 @@
 #pragma once
 #include "player/player_motion.h"
-#include "world/level_script.h"
+#include "app/hud_session.h"
 #include <SDL3/SDL_events.h>
 #include <vortex/input/sdl_input.h>
 
@@ -15,11 +15,23 @@ public:
     void advance(std::uint64_t now);
     void key(SDL_Scancode code,bool down);
     void mouse(float dx);
+    void pointer(float dx,float dy);
+    void button(unsigned event);
+    void attach_hud(HudSession&);
+    bool modal() const { return hud_ && hud_->modal(); }
     void relocate(CameraPose pose, std::uint64_t now);
     void set_door_target(std::optional<std::size_t> door) { targets_ = {door, {}}; }
     void set_use_targets(UseTargets targets) { targets_ = targets; }
+    int scene_row_offset() const { return player_.scene_row_offset(); }
+    std::uint16_t stride_phase() const { return player_.stride_phase(); }
+    std::uint64_t elapsed_ticks() const { return elapsedTicks_; }
     CameraPose pose() const { return player_.pose(); }
 private:
+    HudSession* hud_{};
+    bool hudControl_{}, radiusControl_{};
+    std::array<bool,4> arrows_{};
+    void map_keys();
+    MotionInput motion() const;
     PlayerMotion player_;
     Level& level_;
     const CameraProjection& camera_;
@@ -27,6 +39,7 @@ private:
     bool useHeld_{};
     MotionClock clock_;
     std::uint64_t last_{};
+    std::uint64_t elapsedTicks_{};
     unsigned pendingTicks_{};
     MotionInput actions_{};
     bool shiftLeft_{},shiftRight_{};
@@ -35,5 +48,5 @@ private:
 
 enum class InputResult { ready, quit, capture_failed, next_pose };
 InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation, bool& active,
-                              bool poseTour = false);
+                              bool poseTour = false, float scaleX = 1, float scaleY = 1);
 }

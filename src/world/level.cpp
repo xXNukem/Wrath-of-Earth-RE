@@ -20,17 +20,22 @@ std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
     return plane == 9 ? doors.passage(x, y, stored) : stored;
 }
 
+bool Level::publish(ScriptEffects effects) {
+    if (effects.nextLevel) requestedLevel_ = number_ + 1;
+    for (auto& command:effects.hud) hudCommands_.push_back(std::move(command));
+    return effects.handledUse;
+}
+
+void Level::initialize_script() {
+    if (number_!=0 || script_) return;
+    LevelScript script(*this);
+    publish(script.run(ScriptEvent::initialize, {}, doors.panels_));
+    script_.emplace(std::move(script));
+}
+
 bool Level::update_interaction(unsigned ticks, bool use, const UseTargets& targets) {
     if (number_ != 0 || requestedLevel_) return false;
-    const auto publish = [&](ScriptEffects effects) {
-        if (effects.nextLevel) requestedLevel_ = number_ + 1;
-        return effects.handledUse;
-    };
-    if (!script_) {
-        LevelScript script(*this);
-        publish(script.run(ScriptEvent::initialize, {}, doors.panels_));
-        script_.emplace(std::move(script));
-    }
+    initialize_script();
     if (requestedLevel_) return false;
     useWait_ -= std::min(ticks, useWait_);
     scriptTicks_ += ticks;
@@ -38,15 +43,21 @@ bool Level::update_interaction(unsigned ticks, bool use, const UseTargets& targe
         publish(script_->run(ScriptEvent::periodic, {}, doors.panels_));
         scriptTicks_ = 0;
     }
-    if (!use || requestedLevel_) return false;
+    return use && !requestedLevel_ && interact(targets,true);
+}
+bool Level::use_from_pointer(const UseTargets& targets) {
+    initialize_script();
+    return script_ && !requestedLevel_ && interact(targets,false);
+}
+bool Level::interact(const UseTargets& targets,bool keyboard) {
     if (targets.door && doors.state(*targets.door) == 0u) {
         doors.use(*targets.door); // A closed locked leaf consumes the same key as an opening leaf.
         return true;
     }
-    if (useWait_) return false;
-    const auto effects = script_->run(ScriptEvent::use, targets.wall, doors.panels_);
-    useWait_ = 0x100;
-    return publish(effects);
+    if (keyboard && useWait_) return false;
+    auto effects = script_->run(ScriptEvent::use, targets.wall, doors.panels_);
+    if (keyboard) useWait_ = 0x100;
+    return publish(std::move(effects));
 }
 
 bool Level::occupied(std::int64_t x, std::int64_t y) const {

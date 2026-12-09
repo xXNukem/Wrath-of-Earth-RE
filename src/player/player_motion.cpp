@@ -66,13 +66,14 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
     const int factor=input.fast ? 2 : 1;
     auto next=*this;
     auto& speed=next.longitudinal_;
+    if (input.visorSpeed) speed=*input.visorSpeed;
     if (input.backward) speed=std::min(speed+increment,0x10e0*factor);
     if (input.forward) speed=std::max(speed-increment,-0x21c0*factor);
     // The second directional action overwrites the first if both are held.
     const int side=input.turnRight ? -1 : int(input.turnLeft);
-    const int turn=input.strafe ? 0 : side*0x400*factor;
+    const int turn=input.visorTurn.value_or(input.strafe ? 0 : side*0x400*factor);
     const int strafe=input.strafe ? -side : int(input.strafeRight)-int(input.strafeLeft);
-    const int lateral=strafe*0x10e0*factor;
+    const int lateral=input.visorStrafe.value_or(strafe*0x10e0*factor);
     auto& p=next.pose_;
     p.heading=(p.heading+unsigned(input.mouseTurn)+shifted_product(turn,ticks,8))&4095;
     next.forward_.prepare(projection,p.heading);
@@ -87,10 +88,26 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
             next.lateral_.advance(p,level,lateral>0,l);
         }
     }
+    // 3848h consumes elapsed IRQ ticks before longitudinal decay.
+    if (speed || lateral) {
+        constexpr int rows[]={-6,-6,-5,-5,-4,-3,-2,-1,0,-1,-2,-3,-4,-5,-5,-6};
+        const auto fast=[](int v){return v < -0x2d10 || v >= 0x2d10;};
+        const auto amount=ticks*(fast(speed) || fast(lateral) ? 2u:1u);
+        next.bobTicks_+=amount;
+        if (next.bobTicks_>=16) {
+            next.bobPhase_=(next.bobPhase_+next.bobTicks_/16)%16;
+            next.bobRows_=rows[next.bobPhase_];
+            next.bobTicks_%=16;
+        }
+    } else {
+        next.bobPhase_=0;
+        next.bobRows_+=(-3>next.bobRows_)-(-3<next.bobRows_);
+    }
     if (speed) {
         const int decay=terrain(level,p)>>4;
         speed=speed>0 ? std::max(0,speed-decay) : std::min(0,speed+decay);
     }
+    next.stridePhase_ = std::uint16_t(next.stridePhase_ + speed);
     *this=next;
 }
 }

@@ -18,10 +18,19 @@ struct UseTargets {
 // The host indexes the sixth stream's LE16 event directory by byte offset.
 enum class ScriptEvent : unsigned { periodic = 0, use = 6, initialize = 0x12 };
 
+enum class HudOpcode { message=0x1a, wait=0x20, restore, screen, redraw, portrait, line, text };
+struct HudCommand {
+    HudOpcode op;
+    std::array<unsigned,5> args{};
+    unsigned duration{};
+    std::vector<std::uint8_t> glyphs;
+};
+
 // Publish host actions only after the bytecode event has returned successfully.
 struct ScriptEffects {
     bool handledUse{};
     bool nextLevel{};
+    std::vector<HudCommand> hud;
 };
 
 class LevelScript {

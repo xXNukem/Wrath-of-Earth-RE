@@ -7,13 +7,16 @@
 namespace woe {
 void PlaySimulation::reset(std::uint64_t now) {
     last_=now;
+    arrows_={};
+    hudControl_=radiusControl_=false;
+    if (hud_) hud_->focus_lost();
     clock_={};
     pendingTicks_=0;
     mouseRemainder_=0;
     actions_={};
     useHeld_=false;
     shiftLeft_=shiftRight_=false;
-    player_=PlayerMotion(player_.pose());
+    player_.stop();
 }
 
 void PlaySimulation::advance(std::uint64_t now) {
@@ -24,19 +27,98 @@ void PlaySimulation::advance(std::uint64_t now) {
         last_+=elapsed;
         pendingTicks_+=clock_.ticks(std::chrono::nanoseconds(elapsed));
         while (pendingTicks_>=ticksPerUpdate) {
+            pendingTicks_-=ticksPerUpdate;
+            if (modal()) { hud_->advance(ticksPerUpdate); continue; }
+            map_keys();
             actions_.mouseTurn=int(std::trunc(mouseRemainder_));
             mouseRemainder_-=actions_.mouseTurn;
             level_.update_interaction(ticksPerUpdate, useHeld_, targets_);
             if (level_.requested_level()) return;
-            player_.update(actions_,ticksPerUpdate,level_,camera_);
+            elapsedTicks_ += ticksPerUpdate;
+            auto commands=level_.take_hud_commands();
+            if (hud_) {
+                hud_->submit(std::move(commands));
+                hud_->advance(ticksPerUpdate);
+                if (modal()) continue;
+            }
+            player_.update(motion(),ticksPerUpdate,level_,camera_);
             const auto pose = player_.pose();
             level_.doors.update(ticksPerUpdate, pose.x >> 16, pose.y >> 16);
-            pendingTicks_-=ticksPerUpdate;
         }
     }
 }
 
+void PlaySimulation::attach_hud(HudSession& hud) {
+    hud_=&hud;
+    level_.initialize_script();
+    hud_->submit(level_.take_hud_commands());
+}
+
+void PlaySimulation::map_keys() {
+    if (!hud_ || hud_->state.mode!=HudMode::automap) return;
+    if (!hudControl_) { hud_->repeat_pan(pose()); return; }
+    constexpr HudAction handlers[]={HudAction::panLeft,HudAction::panRight,HudAction::panUp,HudAction::panDown};
+    for (unsigned i=0;i<4;++i) if (arrows_[i]) hud_->map_action(handlers[i],pose());
+}
+
+MotionInput PlaySimulation::motion() const {
+    auto input=actions_;
+    input.forward=input.forward || arrows_[2];
+    input.backward=input.backward || arrows_[3];
+    if (!hud_) return input;
+    if (hud_->state.mode==HudMode::automap && (hudControl_ || radiusControl_))
+        input.turnLeft=input.turnRight=input.forward=input.backward=false;
+    if (!hud_->dragging()) return input;
+    const auto point=*hud_->state.cursor;
+    const auto r=hud_->movement_region();
+    if (r==0 || r==4 || r==5) input.visorSpeed=(point[1]-91)*138;
+    if (r==2) input.visorSpeed=(point[1]-130)*140;
+    if (r==1) input.visorStrafe=(point[0]-223)*182;
+    if (r==3) input.visorStrafe=(point[0]-97)*177;
+    if (r==4 || r==6) input.visorTurn=(97-point[0])*15;
+    if (r==5 || r==7) input.visorTurn=(223-point[0])*16;
+    return input;
+}
+
+void PlaySimulation::button(unsigned event) {
+    if (hud_) hud_->button(event,pose(),[&]{
+        level_.use_from_pointer(targets_);
+        hud_->submit(level_.take_hud_commands());
+    });
+}
+void PlaySimulation::pointer(float dx,float dy) {
+    if (hud_) hud_->move(dx,dy); else mouse(dx);
+}
+
 void PlaySimulation::key(SDL_Scancode code,bool down) {
+    if (modal()) {
+        if (down) hud_->dismiss();
+        return;
+    }
+    constexpr SDL_Scancode keys[]={SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN};
+    for (unsigned i=0;i<4;++i) if (code==keys[i]) arrows_[i]=down;
+    if (hud_) {
+        if (code==SDL_SCANCODE_TAB) hudControl_=down;
+        if (code==SDL_SCANCODE_R) radiusControl_=down;
+        if (down) {
+            if (code>=SDL_SCANCODE_F1 && code<=SDL_SCANCODE_F7)
+                hud_->select(static_cast<HudMode>(code-SDL_SCANCODE_F1));
+            if (code==SDL_SCANCODE_PAGEUP) hud_->contrast(5);
+            if (code==SDL_SCANCODE_PAGEDOWN) hud_->contrast(-5);
+            if (code==SDL_SCANCODE_INSERT) hud_->cycle_mode(1);
+            if (code==SDL_SCANCODE_DELETE) hud_->cycle_mode(-1);
+            if (code==SDL_SCANCODE_F9) hud_->previous_message();
+            if (hud_->state.mode==HudMode::automap) {
+                if (code==SDL_SCANCODE_M) hud_->map_action(HudAction::mark,pose());
+                if (code==SDL_SCANCODE_C) hud_->map_action(HudAction::clear,pose());
+                if (code==SDL_SCANCODE_HOME || code==SDL_SCANCODE_KP_7) hud_->map_action(HudAction::centre,pose());
+                if (code==SDL_SCANCODE_S) { hud_->map_action(HudAction::scan,pose()); return; }
+                if (radiusControl_ && code==SDL_SCANCODE_UP) hud_->map_action(HudAction::radius,pose());
+                if (radiusControl_ && code==SDL_SCANCODE_DOWN)
+                    hud_->state.scanRadius=((*hud_->state.scanRadius+6)&7)+1;
+            }
+        }
+    }
     switch (code) {
         case SDL_SCANCODE_SPACE: useHeld_=down; break;
         case SDL_SCANCODE_W: actions_.forward=down; break;
@@ -63,7 +145,7 @@ void PlaySimulation::relocate(CameraPose pose, std::uint64_t now) {
     targets_ = {};
 }
 
-InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation, bool& active, bool poseTour) {
+InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation, bool& active, bool poseTour,float scaleX,float scaleY) {
     using vortex::input::SDLInput;
     SDL_Event event;
     while (SDL_PollEvent(&event)) {
@@ -75,17 +157,23 @@ InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& si
             continue;
         }
         if (event.type==SDL_EVENT_KEY_DOWN && event.key.windowID==input.windowId() &&
-            event.key.scancode==SDL_SCANCODE_ESCAPE) return InputResult::quit;
+            event.key.scancode==SDL_SCANCODE_ESCAPE && !simulation.modal()) return InputResult::quit;
         if (!active) continue;
         if ((event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) &&
-            event.key.windowID==input.windowId() && !event.key.repeat) {
+            event.key.windowID==input.windowId() && (!event.key.repeat || simulation.modal())) {
             simulation.advance(event.key.timestamp);
-            if (poseTour && event.type==SDL_EVENT_KEY_DOWN && event.key.scancode==SDL_SCANCODE_F6)
+            if (poseTour && event.type==SDL_EVENT_KEY_DOWN && event.key.scancode==SDL_SCANCODE_F12 && !simulation.modal())
                 return InputResult::next_pose;
             simulation.key(event.key.scancode,event.type==SDL_EVENT_KEY_DOWN);
         } else if (event.type==SDL_EVENT_MOUSE_MOTION && event.motion.windowID==input.windowId()) {
             simulation.advance(event.motion.timestamp);
-            simulation.mouse(event.motion.xrel);
+            simulation.pointer(event.motion.xrel*scaleX,event.motion.yrel*scaleY);
+        } else if ((event.type==SDL_EVENT_MOUSE_BUTTON_DOWN || event.type==SDL_EVENT_MOUSE_BUTTON_UP) &&
+                   event.button.windowID==input.windowId()) {
+            simulation.advance(event.button.timestamp);
+            const unsigned release=event.type==SDL_EVENT_MOUSE_BUTTON_UP?128:0;
+            if (event.button.button==SDL_BUTTON_LEFT) simulation.button(release+1);
+            if (event.button.button==SDL_BUTTON_RIGHT) simulation.button(release+2);
         }
     }
     const auto captureStatus=input.updateCapture(true);

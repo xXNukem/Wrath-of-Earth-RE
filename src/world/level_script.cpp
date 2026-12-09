@@ -38,7 +38,7 @@ public:
             block(0);
         }
         undo_.clear();
-        return effects_;
+        return std::move(effects_);
     }
 
     // An invalid operand or unknown instruction rolls back this event, including linked writes.
@@ -177,16 +177,35 @@ private:
                 write(r[5], 0);
                 break;
             }
-            // Known operand counts. Effects outside scenario interaction are left unexecuted.
-            case 0x21: case 0x23: break;
-            case 0x20: case 0x22: case 0x24: case 0x26: case 0x37:
-                expr(0); break;
-            case 0x1a: discard(3); break;
+            case 0x1a: case 0x20: case 0x21: case 0x22: case 0x23:
+            case 0x24: case 0x25: case 0x26:
+                hudCommand(static_cast<HudOpcode>(op));
+                break;
+            case 0x37: expr(0); break; // Audio host.
             case 0x2c: discard(4); break;
-            case 0x25: discard(5); break;
             default: throw std::runtime_error("Unsupported level script action " + std::to_string(op));
             }
         }
+    }
+    void hudCommand(HudOpcode op) {
+        HudCommand command{op,{},0,{}};
+        const unsigned count = op == HudOpcode::line ? 5 : op == HudOpcode::message ? 3 :
+            (op == HudOpcode::redraw || op == HudOpcode::restore) ? 0 : 1;
+        for (unsigned i=0; i<count; ++i) command.args[i]=expr(0);
+        if (op==HudOpcode::text || op==HudOpcode::message) {
+            const auto next=pc_;
+            pc_=0x16;
+            const auto directory=word();
+            pc_=directory+2*command.args[op==HudOpcode::text ? 0 : 2];
+            pc_=word();
+            command.duration=word();
+            for (auto c=byte(); c!=0xff; c=byte()) {
+                if ((c>44 || (c==44 && op==HudOpcode::message)) && c<0xfc) throw std::runtime_error("Invalid scenario glyph");
+                command.glyphs.push_back(c);
+            }
+            pc_=next;
+        }
+        effects_.hud.push_back(std::move(command));
     }
     void discard(unsigned count) {
         while (count--) expr(0);

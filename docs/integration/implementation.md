@@ -20,7 +20,7 @@ The historical RE-001 through RE-009 investigations remain indexed in the [resea
 
 ## Building the reconstruction
 
-Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 historically used Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. IM-017 currently requires a local Vortex checkout containing the projected-segment extension on top of the published pin.
+Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 historically used Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. IM-019C requires a local Vortex checkout with integer-line traversal and inset overlay support on top of the published pin.
 
 From the repository root on macOS or Linux with a single-configuration generator:
 
@@ -498,11 +498,11 @@ From the repository root, run one command per session (the Release build below i
 ./build/im017-public-release/WrathOfEarthRE --pose controls
 ```
 
-Tap Space at each control. Allow one second between uses. F6 cycles through the viewpoints in the same game. Append `--gpu` for Metal on macOS.
+Tap Space at each control. Allow one second between uses. F12 cycles through the viewpoints in the same game. Append `--gpu` for Metal on macOS.
 
-- **Switch** changes the wall and unlocks door 188. Press F6 and use the door. Return to the switch to relock it.
-- **Field** disables nine linked panels. F6 shows the affected passage. Repeat the circuit to restore the field.
-- **Controls** visits three separate switches and then door 180. Activate each switch, advance with F6 and use the door after the next periodic update. Skipping a switch keeps the door locked.
+- **Switch** changes the wall and unlocks door 188. Press F12 and use the door. Return to the switch to relock it.
+- **Field** disables nine linked panels. F12 shows the affected passage. Repeat the circuit to restore the field.
+- **Controls** visits three separate switches and then door 180. Activate each switch, advance with F12 and use the door after the next periodic update. Skipping a switch keeps the door locked.
 
 Action 09h enters the next scene using its stored arrival pose. Script execution remains scoped to 000. The same pinned Vortex renderer supports both scenes. [DOS handlers and pending dependencies](../systems/scenario-interaction.md#im-018c--efectos-del-guion)
 
@@ -514,15 +514,63 @@ WoE decodes stream six, resolves Space, owns script state and loads 001 at its s
 
 #### Pending interpreter dependencies
 
+[IM-019A documents the DOS HUD and the level 000 briefing caller.](../systems/hud.md)
+
 | Instruction or entry (hex) | Remaining work and roadmap milestone |
 |---|---|
-| 05 | The acknowledgement works. Drawing and counting down the original use indicator belongs to IM-019 (HUD and helmet). |
+| 05 | The script acknowledges use. IM-019F records the outstanding five-draw visual acknowledgement below. |
 | 09 | The implemented 000→001 exit and arrival pose are the baseline for IM-021 (level transitions), including the outstanding transition palette. |
 | +02 entry | Using identifier 8 at (117,72) depends on IM-022 (inventory and item pickup). Ordinary Space leaves the access locked. |
-| 1A, 26 | Queue and draw in-game messages through IM-019. |
-| 20–25 | Wait/animate, restore H4.PCX, load Hn.PCX, redraw, select animation and draw a VGA line. In-game HUD/helmet uses belong to IM-019 and menu/configuration uses to IM-030, according to the original caller. |
+| 1A, 26 | IM-019E connected the scenario message queue and briefing text to the HUD. |
+| 20–25 | Wait/animate, restore H4.PCX, load Hn.PCX, redraw, select animation and draw a VGA line. IM-019E integrated the level 000 briefing and helmet restoration. IM-030 owns menu and configuration callers. |
 | 2C, 37 | IM-028 owns the positional sound cue (2C). 37 selects an SPC. Its playback role determines the dependency on IM-028 (sound effects) or IM-029 (music). [SPC evidence](../original/woe-rsc.md#rsc-008--spc-and-other-proprietary-resources) |
 | Actions 02, 0B–19, 1B–1F, 27–2B, 2D–36, 38 and expressions 03–0A, 0D, 0F, 11–1D | These reject the event. Assign individual codes when their function is established. Player states and special movement belong to IM-020. Classify palette effects by their original use, including infrared (IM-027), transitions (IM-021), HUD (IM-019) or menus (IM-030). |
+
+### IM-019B — HUD graphics resources
+
+`woe_resources` exposes [HudResources::load](../../src/resources/hud_resources.h) for a caller-owned RSC archive and reference executable. H4 supplies the indexed screen and embedded palette. The existing normal-palette reader applies the executable's DAC ramp. The DOS aperture uses FFh inside the viewport. The frame piece has explicit opaque runs, including covered zero indices.
+
+The first two streams of 999 decode through the existing 64×64 sprite reader. Its third stream indexes 97 pieces by pairs of little-endian command and pixel offsets. Slots 28–30 and 47–61 use bytes. BB74h reads the others low nibble first, retaining nibble phase across runs and VGA planes. Piece width includes encoded empty columns. Height extends from the origin through the last covered row.
+
+Release tests compare the bank with the DOS memory references and check frame placement, compass, portrait and message glyphs against the [IM-019A captures](../systems/hud.md). The selected Vortex checkout matches the pin `c2f5e35`. WoE owns the DOS format readers.
+
+### IM-019C — Static helmet during play
+
+Run `./build/Release/WrathOfEarthRE --gpu --scale 2` from the repository root for the helmet with Metal on macOS. Omit `--gpu` for CPU rendering. Add `--world-only` to reproduce the earlier viewport-only capture commands.
+
+WoE prepares H4, the visor opening and the opaque runs of piece 30 once per session. Vortex composes the indexed assets and overlays the same logical layer over the independent world texture or CPU framebuffer. The 4:3 window starts at 640×480. At 1× each scene sample occupies 2×2 pixels. At 2×–5× the visor retains every internal scene sample. Resizing uses nearest sampling and letterboxing.
+
+The local engine is based on `c2f5e35` with changes in Core integer lines, overlay layout, the GPU overlay pass and shader, and their tests. The B234h vertical convention omits the bottom endpoint. A coincident pair emits zero pixels with that convention; the engine avoids the DOS zero-counter wraparound. Dynamic instruments and hands remain pending.
+
+### IM-019D — Live helmet instruments
+
+Run `./build/Release/WrathOfEarthRE --gpu --scale 2` for search mode. Add `--automap` to inspect the automap at startup. Movement and turning drive both views. The still-capture path samples 128 PIT ticks at the initial pose to allow the panel transition and bars to settle.
+
+WoE retains indexed instrument patches, the static frame and one prepared logical layer. Changed bounds restore the frame and replay intersecting patches in DOS order. CPU and Metal consume that layer through the IM-019C overlay paths. WoE owns the DOS phase tables, panel layouts, thresholds and split portrait selection. The local VortexEngine checkout based on `c2f5e35` adds a sampled tick interval in Core and exposes the native projected center in Render. The same center serves sprite sampling and target labels at all scales.
+
+The simulation supplies pose, stride and view displacement. The scene supplies eligible projected entities. Two gauges read the current level cell. The remaining four accept optional values from equipment and player systems. The map uses the original A6 level plane and accepts versioned exploration edits. Messages and portraits accept a glyph stream, speaker identity and shared random source at the presentation boundary. IM-019E connects the live script queue to the HUD and restores the helmet after the level 000 briefing. Energy-dependent scanning awaits the player equipment state. [DOS comparisons and controls](../systems/hud.md)
+
+### IM-019F — HUD closure
+
+The player confirmed the manual checks for the helmet, indicators, automap, briefing and interactions. The automated checks reuse the DOS captures and memory samples from IM-019A–E. They cover H4, the masked pieces of 999, fonts, cursors, instruments, portraits, active areas, message timing and H4 restoration. Both CPU and Metal reproduce the reference helmet regions and complete briefing pages at scales 1×–5×. [DOS evidence](../systems/hud.md) · [Session replay](../../tests/hud_session.cpp) · [Briefing comparison](../../tests/hud_briefing_dos.py)
+
+Under VORTEX-ARCH-001, WoE owns the DOS resources, coordinates, draw order, script and player inputs. Both backends use the same prepared HUD layer and regional updates. Vortex supplies indexed blits, integer lines, animation intervals, sprite projection and overlay composition. All three projects use the local VortexEngine checkout at the pinned revision `c2f5e35` with the IM-019C/D extensions. [Shared preparation](../../src/render/helmet.cpp) · [Regional updates](../../src/render/hud_instruments.cpp) · [Vortex selection](../../cmake/Vortex.cmake)
+
+WoE passed all 43 tests in Debug and all 43 in Release with Metal enabled. Vortex passed all 27 Release tests, including integer lines, overlay residency, sprite sampling and animation intervals. Extremis RE (`f1dd755`) passed all 48 application tests in Release against the same engine, including the original HUD and GPU presentation. Local CTest logs are in `build/im019f-*-tests.log`.
+
+| Milestone | HUD dependency at closure |
+|---|---|
+| IM-018 / IM-019 | 05h acknowledges use. Its five-draw visual countdown remains an IM-019 exception. [Original counter](../systems/scenario-interaction.md#im-018c--efectos-del-guion) |
+| IM-020 · Player state | Supply live suit power, vitality and instrument condition to the gauges and fault displays. |
+| IM-021 · Level transitions | Restore the destination level and its palette during travel. The initial 000 briefing already restores H4. |
+| IM-022 · Inventory and pickup | Connect pickup and selected-object script requests to the inventory, including access items. |
+| IM-023 · Weapons and projectiles | Supply the selected weapon, its charge and the hand/weapon frames displayed inside the visor. |
+| IM-024 · Enemies and AI | Supply live enemy state for contact tracking and identification as enemies move or change state. |
+| IM-025 · Combat, damage and death | Publish damage, vitality changes and death state for the affected instruments. |
+| IM-026 · Special game mechanics | Resolve powered scans, energy consumption and resulting exploration edits in A6 for the automap. |
+| IM-027 · Infrared vision | Service the infrared request using the equipment state and corresponding view palette. |
+| IM-028 / IM-029 · Sound and music | Play scenario and presentation cues. Classify each SPC by its sound or music role. |
+| IM-030 · Menus and configuration | Integrate presentation instructions used by menu and configuration callers. |
 
 ### IM-016G.2B physical sprite sampling
 

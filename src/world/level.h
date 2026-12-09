@@ -14,10 +14,16 @@ public:
     std::optional<unsigned> requested_level() const { return requestedLevel_; }
     // A selected closed door or script action 05h consumes the use.
     bool update_interaction(unsigned ticks, bool use, const UseTargets& targets);
+    bool use_from_pointer(const UseTargets& targets);
+    void initialize_script();
+    std::vector<HudCommand> take_hud_commands() { return std::exchange(hudCommands_, {}); }
     bool occupied(std::int64_t x,std::int64_t y) const;
 private:
     Level(LevelData data, unsigned number) : LevelData(std::move(data)),
         doors(number == 0 ? LevelDoors(instances().panels) : LevelDoors{}), number_(number) {}
+    std::vector<HudCommand> hudCommands_;
+    bool publish(ScriptEffects effects);
+    bool interact(const UseTargets&, bool keyboard);
     unsigned number_;
     std::optional<unsigned> requestedLevel_;
     std::optional<LevelScript> script_;

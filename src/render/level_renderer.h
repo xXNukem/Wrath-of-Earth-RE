@@ -2,6 +2,7 @@
 
 #include "geometry/camera.h"
 #include "render/frame.h"
+#include "render/hud_state.h"
 #include "world/level_script.h"
 #include <filesystem>
 #include <optional>
@@ -21,9 +22,11 @@ public:
     LevelRenderer(const LevelAssets& assets, unsigned threads, int scale=1);
     LevelRenderer(const LevelAssets&&, unsigned, int = 1) = delete;
     ~LevelRenderer();
+    std::optional<HudContact> hud_contact() const;
     UseTargets use_targets() const;
     std::optional<std::size_t> door_target() const;
 #ifdef WOE_GPU
+    void refresh_gpu_palette();
     void initialize_gpu(SDL_GPUDevice* device);
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
                     Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr);

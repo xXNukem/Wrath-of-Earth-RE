@@ -5,9 +5,12 @@ function(woe_add_vortex)
     set(VORTEX_ENABLE_SDL3 ON)
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG c2f5e352becab0118162183288fe2ff58a0e44ac
+        GIT_TAG f3c34310579f42513fec510b4a0bba7e5256b076
     )
     FetchContent_MakeAvailable(vortex)
+    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/graphics/integer_line.h")
+        message(FATAL_ERROR "IM-019C requires the Vortex checkout with integer lines and inset overlays. Set FETCHCONTENT_SOURCE_DIR_VORTEX to that checkout.")
+    endif()
     if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/render/first_person/raycast/projected_segment.h")
         message(FATAL_ERROR "IM-017 requires the Vortex projected-segment extension. Configure with -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/updated/VortexEngine.")
     endif()

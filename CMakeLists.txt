@@ -12,6 +12,9 @@ find_package(SDL3 CONFIG REQUIRED)
 add_library(woe_resources STATIC
     src/resources/rsc_archive.cpp
     src/resources/shade_tables.cpp
+    src/resources/hud_bank.cpp
+    src/resources/hud_resources.cpp
+    src/resources/hud_screen.cpp
     src/resources/panorama.cpp
     src/resources/projection_tables.cpp
     src/resources/plane_tables.cpp
@@ -30,7 +33,7 @@ target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 add_library(woe_camera STATIC src/geometry/camera.cpp)
 target_link_libraries(woe_camera PUBLIC woe_world Vortex::CPU)
 
-add_library(woe_player STATIC src/player/player_motion.cpp src/player/collision.cpp)
+add_library(woe_player STATIC src/player/player_motion.cpp src/player/collision.cpp src/app/hud_session.cpp)
 target_link_libraries(woe_player PUBLIC woe_camera PRIVATE Vortex::Core)
 
 add_library(woe_scene STATIC
@@ -39,6 +42,8 @@ add_library(woe_scene STATIC
     src/render/sprites/sprite_raster.cpp
     src/render/sprites/sprite_preparation.cpp
     src/render/level_assets.cpp
+    src/render/hud_instruments.cpp
+    src/render/helmet.cpp
     src/render/level_renderer.cpp
     src/render/walls/primary_walls.cpp
     src/render/planes/horizontal_planes.cpp
@@ -84,6 +89,52 @@ if(BUILD_TESTING)
     add_test(NAME level_synthetic COMMAND level_test)
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(hud_resources_test tests/hud_resources.cpp)
+    target_link_libraries(hud_resources_test PRIVATE woe_resources)
+    add_test(NAME hud_bank_synthetic COMMAND Python3::Interpreter -B
+        "${PROJECT_SOURCE_DIR}/tests/hud_bank_synthetic.py" $<TARGET_FILE:hud_resources_test>)
+    if(EXISTS "${rsc_original}" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+        add_executable(hud_session_test tests/hud_session.cpp src/app/play_input.cpp)
+        target_link_libraries(hud_session_test PRIVATE woe_player woe_scene Vortex::InputSDL)
+        add_test(NAME hud_script_session COMMAND hud_session_test "${PROJECT_SOURCE_DIR}/original")
+        add_executable(hud_instruments_test tests/hud_instruments.cpp)
+        target_link_libraries(hud_instruments_test PRIVATE woe_scene)
+        add_test(NAME hud_instrument_updates COMMAND hud_instruments_test "${PROJECT_SOURCE_DIR}/original" transition)
+        add_test(NAME hud_resources COMMAND hud_resources_test "${PROJECT_SOURCE_DIR}/original")
+        set(hud_captures "${PROJECT_SOURCE_DIR}/research/validation/im019a/captures")
+        if(EXISTS "${hud_captures}/woe_008.raw1.png" AND EXISTS "${hud_captures}/woe_009.raw1.png"
+           AND EXISTS "${hud_captures}/woe_011.raw1.png")
+            set(helmet_backends cpu)
+            if(TARGET Vortex::GPU)
+                list(APPEND helmet_backends gpu)
+            endif()
+            foreach(backend IN LISTS helmet_backends)
+                set(briefing_refs "${PROJECT_SOURCE_DIR}/research/validation/im019e/references")
+                if(EXISTS "${briefing_refs}/briefing-1.png" AND EXISTS "${briefing_refs}/briefing-2.png")
+                    add_test(NAME briefing_${backend}_dos COMMAND Python3::Interpreter -B
+                        "${PROJECT_SOURCE_DIR}/tests/hud_briefing_dos.py" $<TARGET_FILE:WrathOfEarthRE>
+                        $<TARGET_FILE:hud_session_test> "${PROJECT_SOURCE_DIR}/original"
+                        "${PROJECT_SOURCE_DIR}/research/validation" ${backend})
+                    set_tests_properties(briefing_${backend}_dos PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+                endif()
+                add_test(NAME helmet_${backend}_reference COMMAND Python3::Interpreter -B
+                    "${PROJECT_SOURCE_DIR}/tests/helmet_reference.py" $<TARGET_FILE:WrathOfEarthRE>
+                    "${PROJECT_SOURCE_DIR}/original" ${backend} "${hud_captures}" $<TARGET_FILE:hud_instruments_test>)
+                set_tests_properties(helmet_${backend}_reference PROPERTIES WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}")
+            endforeach()
+            set(hud_validation "${PROJECT_SOURCE_DIR}/research/validation")
+            if(EXISTS "${hud_validation}/im019d/map.gs" AND EXISTS "${hud_validation}/im019d/entrance/entrance.gs"
+               AND EXISTS "${hud_validation}/im019d/captures/woe_003.raw1.png")
+                add_test(NAME hud_instrument_dos COMMAND Python3::Interpreter -B
+                    "${PROJECT_SOURCE_DIR}/tests/hud_instrument_captures.py" $<TARGET_FILE:hud_instruments_test>
+                    "${PROJECT_SOURCE_DIR}/original" "${hud_validation}")
+            endif()
+            add_test(NAME hud_dos_captures COMMAND Python3::Interpreter -B
+                "${PROJECT_SOURCE_DIR}/tests/hud_captures.py" $<TARGET_FILE:hud_resources_test>
+                "${PROJECT_SOURCE_DIR}/original" "${hud_captures}")
+        endif()
+    endif()
+
     add_executable(graphics_probe tests/graphics_probe.cpp)
     target_link_libraries(graphics_probe PRIVATE woe_world)
     add_test(NAME graphics_synthetic COMMAND Python3::Interpreter -B

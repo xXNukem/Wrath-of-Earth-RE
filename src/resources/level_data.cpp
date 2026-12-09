@@ -79,6 +79,26 @@ std::vector<Sprite> LevelData::sprites() const {
     return decode_sprites(bank, table);
 }
 
+MapLegend LevelData::map_legend() const {
+    const auto bytes=read_following_stream(resource_,first_end_,4,0x10000);
+    const auto word=[&](std::size_t pos){return unsigned(bytes.at(pos)) | unsigned(bytes.at(pos+1))<<8;};
+    const auto text=[&](unsigned pos){
+        if (pos>=bytes.size()) throw std::runtime_error("Invalid map label offset");
+        const auto start=bytes.begin()+pos;
+        const auto end=std::find(start,bytes.end(),0xff);
+        if (end==bytes.end()) throw std::runtime_error("Unterminated map label");
+        if (std::any_of(start,end,[](auto code){return code>=44 && code<252;}))
+            throw std::runtime_error("Invalid map label glyph");
+        return MapLegend::Text(start,end);
+    };
+    MapLegend legend;
+    if (word(0)==0xffff) return legend;
+    legend.title=text(word(0));
+    for (std::size_t pos=2;word(pos)!=0xffff;pos+=4)
+        legend.places.push_back({bytes[pos],bytes[pos+1],text(word(pos+2))});
+    return legend;
+}
+
 std::vector<std::uint8_t> LevelData::script_stream() const {
     return read_following_stream(resource_, first_end_, 5, 0x10000);
 }

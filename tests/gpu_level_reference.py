@@ -20,7 +20,7 @@ with tempfile.TemporaryDirectory() as directory:
     from itertools import product
     for scale, pose, unshaded in product(range(1,6), ('initial', '79.5,3.5', '25.5,19.5'), (False, True)):
         path = Path(directory) / 'frame.bmp'
-        args = [sys.argv[1], '--pose', pose, '--scale', str(scale), '--smoke-test', '--capture', str(path)]
+        args = [sys.argv[1], '--world-only', '--pose', pose, '--scale', str(scale), '--smoke-test', '--capture', str(path)]
         if unshaded:
             args.append('--unshaded')
         subprocess.run(args + ['--serial'], check=True,

@@ -119,6 +119,7 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
     for (auto &col : output.columns)
         col.clear();
     useTarget.reset();
+    contact.reset();
     for (const auto &node : order_) {
         if (node.panel) {
             const auto &panel = panels_[node.index];
@@ -126,9 +127,13 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
             if (panel.segment.crossesCenter && node.depth <= 0x18000 && assets.level.doors.state(index) == 0u)
                 useTarget = index; // Last eligible node wins, including a locked door.
             append_panel(records[index], panel.segment, panel.split, assets, hits, view, shading, output.columns);
-        } else
-            vortex::sprites::appendIndexedSpriteSpans(spriteView, batch.bank, scratch.sprites[node.index],
-                                                      output);
+        } else {
+            const auto& sprite = scratch.sprites[node.index];
+            const auto friendly = batch.objects[sprite.placement].friendlyContact;
+            if (friendly && sprite.depth > 0x11f9a && unsigned(sprite.logicalCenter) < scene_width)
+                contact = HudContact{sprite.logicalCenter, sprite.half_size, *friendly};
+            vortex::sprites::appendIndexedSpriteSpans(spriteView, batch.bank, sprite, output);
+        }
     }
     return output.columns;
 }

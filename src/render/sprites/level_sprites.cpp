@@ -25,7 +25,8 @@ LevelSprites::LevelSprites(const Level& level) {
         const auto light = level.attribute(entity.cell_x(), entity.cell_y(), 0);
         const auto facing = entity.direction_selector() ? std::optional(entity.orientation()) : std::nullopt;
         entities_.push_back({entity.x(), entity.y(), entity.base(), entity.group(), light,
-                             facing, entity.effect() >= 0x80 && entity.effect() != 0xff, {}});
+                             facing, entity.effect() >= 0x80 && entity.effect() != 0xff, {},
+                             (entity.flags() & 1) ? std::nullopt : std::optional<bool>(entity.flags() >= 0x80)});
     }
     visible_.reserve(cells_.size() + entities_.size());
 }

@@ -73,6 +73,8 @@ LevelRenderer::LevelRenderer(const LevelAssets& assets, unsigned threads, int sc
 
 std::optional<std::size_t> LevelRenderer::door_target() const { return state_->panels.useTarget; }
 
+std::optional<HudContact> LevelRenderer::hud_contact() const { return state_->panels.contact; }
+
 UseTargets LevelRenderer::use_targets() const { return {door_target(), state_->wallTarget}; }
 
 LevelRenderer::~LevelRenderer() = default;
@@ -91,6 +93,10 @@ WallFrame render_level_zero(const std::filesystem::path& directory, unsigned thr
 void LevelRenderer::initialize_gpu(SDL_GPUDevice* device) {
     auto& s=*state_;
     s.gpu=std::make_unique<GpuScene>(device,s.assets.textures,s.assets.planes,s.assets.sky,s.view,s.assets.shade_tables);
+}
+
+void LevelRenderer::refresh_gpu_palette() {
+    if (state_->gpu) state_->gpu->refresh_palette(state_->assets.planes,state_->assets.sky);
 }
 
 void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites) {

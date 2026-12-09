@@ -16,6 +16,8 @@ private:
 struct MotionInput {
     bool forward{}, backward{}, turnLeft{}, turnRight{}, strafe{}, fast{}, strafeLeft{}, strafeRight{};
     int mouseTurn{};
+    // Signed channel words assigned by DOS visor mouse regions at 2393h–2427h.
+    std::optional<int> visorSpeed, visorStrafe, visorTurn;
 };
 
 class PlayerMotion {
@@ -23,6 +25,10 @@ public:
     explicit PlayerMotion(CameraPose start) : pose_(start) {}
     CameraPose pose() const { return pose_; }
     int longitudinal_speed() const { return longitudinal_; }
+
+    std::uint16_t stride_phase() const { return stridePhase_; }
+    int scene_row_offset() const { return bobRows_+2; }
+    void stop() { longitudinal_=0; forward_={}; lateral_={}; }
 
     // Each axial step independently checks the leading edge of the player footprint.
     void update(MotionInput input, std::uint16_t ticks, const Level&, const CameraProjection&);
@@ -34,7 +40,10 @@ private:
         void advance(CameraPose&,const Level&,bool reverse,unsigned& remaining);
     };
     CameraPose pose_;
+    std::uint16_t stridePhase_{}; // GS:98BE, updated after longitudinal decay.
     int longitudinal_{};
+    int bobRows_=-3;
+    unsigned bobPhase_{},bobTicks_{};
     Stepper forward_, lateral_;
 };
 }

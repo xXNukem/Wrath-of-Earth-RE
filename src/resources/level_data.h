@@ -12,6 +12,13 @@
 namespace woe {
 class RscArchive;
 
+struct MapLegend {
+    using Text = std::vector<std::uint8_t>;
+    struct Place { unsigned x,y; Text name; };
+    Text title;
+    std::vector<Place> places;
+};
+
 class LevelData {
 public:
     static LevelData load(RscArchive& archive, unsigned number, std::uint64_t library_size);
@@ -22,6 +29,7 @@ public:
     std::vector<Sprite> sprites() const;
     const LevelInstances& instances() const { return instances_; }
     std::vector<std::uint8_t> script_stream() const;
+    MapLegend map_legend() const;
     CameraPose start_pose() const;
     std::vector<std::uint8_t> panorama_stream() const;
     const auto& decoded() const { return decoded_; }

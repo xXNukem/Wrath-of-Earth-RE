@@ -1,0 +1,107 @@
+#include "app/hud_session.h"
+#include "app/test_poses.h"
+#include "render/level_renderer.h"
+#include "app/play_input.h"
+#include "render/helmet.h"
+#include "render/level_assets.h"
+#include <fstream>
+#include <iostream>
+
+namespace {
+void require(bool v,const char* s) { if (!v) throw std::runtime_error(s); }
+}
+int main(int argc,char** argv) try {
+    using namespace woe;
+    if (argc!=2 && argc!=3) return 2;
+    const auto assets=std::filesystem::path(argv[1]);
+    auto world=LevelAssets::load(assets);
+    Helmet helmet(assets,Viewport(1));
+    HudSession hud(helmet.resources());
+    const auto pose=world.level.start_pose();
+    PlaySimulation sim(pose,world.level,world.camera);
+    const std::vector<std::uint32_t> backdrop(256*164,0x123456ff);
+    const auto normal=helmet.compose(backdrop);
+    sim.attach_hud(hud);
+    sim.reset(0);
+    sim.advance(32000000);
+    require(sim.elapsed_ticks()==0,"Gameplay advanced during the briefing");
+    const auto step=[&](unsigned ticks){while(ticks--) hud.advance(1);};
+    require(hud.modal(),"Missing initialization briefing");
+    for (unsigned i=0;i<512 && hud.page.drawing.empty();++i) step(1);
+    require(hud.page.screen==0 && hud.page.drawing.size()==5,"First briefing page");
+    const auto capture=[&](int page) {
+        helmet.present(hud.page);
+        if(argc!=3) return;
+        const auto& pixels=helmet.compose(std::vector<std::uint32_t>(256*164));
+        std::ofstream out(std::string(argv[2])+std::to_string(page),std::ios::binary);
+        for(int y=0;y<240;++y) for(int x=0;x<320;++x) {
+            const auto v=pixels[2*y*640+2*x];
+            out.put(char(v>>24));out.put(char(v>>16));out.put(char(v>>8));
+        }
+    };
+    step(24);
+    require(!hud.page.portrait,"Portrait updated before 25 ticks");
+    step(1);
+    require(hud.page.portrait==5,"Incorrect briefing speaker");
+    capture(1);
+    step(2560-25);
+    require(hud.page.drawing.front().args[0]==2,"First wait expired early");
+    step(1);
+    require(hud.page.drawing.size()==5 && hud.page.drawing.front().args[0]==283,"Second briefing page");
+    step(50);capture(2);
+    // Expiration uses >, a fresh key press also releases the wait.
+    sim.key(SDL_SCANCODE_SPACE,true);
+    for (unsigned i=0;i<128 && hud.page.light!=6;++i) step(1);
+    require(hud.page.fadingOut && hud.page.light==6,"H0 palette transition");
+    capture(3);
+    step(300);
+    require(!hud.modal() && hud.state.message.empty(),"Helmet restoration");
+    helmet.present(hud.page);
+    require(helmet.compose(backdrop)==normal,"Briefing pixels survived H4 restoration");
+    sim.key(SDL_SCANCODE_SPACE,false);
+    sim.key(SDL_SCANCODE_F6,true);
+    require(hud.state.mode==HudMode::automap,"F6 automap");
+    hud.move(-108,-39);  // Inside MARK.
+    require(!hud.button(130,pose) && !hud.state.mapMarks[0],"Release activated an area");
+    require(hud.button(2,pose) && hud.state.mapMarks[0]==HudPoint{int(pose.x>>16),int(pose.y>>16)},"MARK press");
+    hud.button(2,pose);
+    require(!hud.state.mapMarks[1],"Duplicate mark");
+    hud.move(0,14);hud.button(2,pose);
+    require(!hud.state.mapMarks[0],"CLEAR press");
+    hud.move(20,33);hud.button(2,pose); // Inclusive upper left corner of right arrow.
+    require(bool(hud.state.mapOrigin),"Right arrow boundary");
+    hud.move(-12,8);hud.button(2,pose);
+    require(!hud.state.mapOrigin,"Map centre");
+    hud.move(164,-100);hud.button(2,pose);
+    require(hud.state.scanRadius==2,"Radius button");
+    sim.key(SDL_SCANCODE_F1,true);
+    require(hud.state.mode==HudMode::search,"F1 search");
+    const auto mine=test_poses("mine-entrance").front();
+    LevelRenderer scene(world,1);
+    scene.render(mine);
+    const auto target=scene.use_targets();
+    require(target.wall && target.wall->x==79 && target.wall->y==0 && target.wall->face==1,"Mine test pose");
+    sim.relocate(mine,0);
+    sim.set_use_targets(target);
+    sim.key(SDL_SCANCODE_SPACE,true);
+    sim.advance(16000000);
+    sim.key(SDL_SCANCODE_SPACE,false);
+    std::vector<std::uint8_t> locked;
+    for (char c:std::string("MINE ENTRANCE LOCKED")) locked.push_back(c==' '?253:c-'A');
+    require(hud.state.message==locked && !hud.state.speaker,"Locked entrance text");
+    helmet.update(world.level,mine,world.camera.direction(mine.heading),sim.stride_phase(),sim.elapsed_ticks(),hud.state);
+    capture(4);
+    step(768); require(!hud.state.message.empty(),"Message expired early");
+    step(1); require(hud.state.message.empty(),"Message did not expire");
+    step(7); require(hud.state.speaker && hud.state.speaker->bank==1,"Queued portrait");
+    const auto identity=hud.state.speaker->messageId;
+    sim.key(SDL_SCANCODE_F9,true);
+    hud.advance(4);
+    require(hud.state.message==locked && !hud.state.speaker,"Previous message");
+    step(768+1+7);
+    require(hud.state.speaker && hud.state.speaker->messageId!=identity,"Portrait did not restart");
+    hud.contrast(-25);
+    require(helmet.set_contrast(hud.state,world.palette,world.planes.colors),"Missed contrast change");
+    require(!helmet.set_contrast(hud.state,world.palette,world.planes.colors),"Redundant palette upload");
+    return 0;
+} catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

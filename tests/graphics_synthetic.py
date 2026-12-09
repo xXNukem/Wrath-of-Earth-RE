@@ -73,5 +73,6 @@ def test(root):
     rejects()
 
 
-with tempfile.TemporaryDirectory() as directory:
-    test(Path(directory))
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory() as directory:
+        test(Path(directory))
