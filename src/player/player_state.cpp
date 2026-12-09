@@ -71,32 +71,50 @@ void PlayerState::expose(const Exposure& exposure,unsigned index,std::uint8_t& f
         subtract(health,loss>>2);
 }
 
-void PlayerState::recharge(std::uint16_t gain) {
-    if (!gain) return;
+bool PlayerState::heal(unsigned gain) {
+    if (health == full) return false;
+    health = std::min(full, health + gain);
+    return true;
+}
+
+bool PlayerState::activate_ecm() {
+    auto& battery = condition(SuitSystem::battery);
+    const bool powered = battery >= 0xc000;
+    battery = static_cast<std::uint16_t>(battery - 0xc000);
+    ecmIntervals_ = 0x80;
+    return powered;
+}
+
+bool PlayerState::recharge(std::uint16_t gain) {
+    if (!gain) return false;
     auto& battery=condition(SuitSystem::battery);
     const unsigned sum=unsigned(battery)+gain;
     if (sum<=full) {
         battery=sum;
-        return;
+        return true;
     }
     // 3B31h visits all eight words using the old battery until DX is committed.
+    bool changed=battery!=full;
     unsigned remaining=sum-full;
     while (remaining) {
         const unsigned before=remaining;
         for (auto& system:systems_) {
             if (system==full) continue;
+            changed=true;
             system=std::min<unsigned>(full,system+4);
             if (!--remaining) break;
         }
         if (remaining==before) break;
     }
     battery=full;
+    return changed;
 }
 
 void PlayerState::update(std::uint16_t ticks,std::uint8_t light,std::uint8_t terrain,GameRandom& random) {
     exposureTicks_+=ticks;
     if (exposureTicks_>=64) {
         exposureTicks_=0;
+        if (ecmIntervals_) --ecmIntervals_;
         expose(radiation_,terrain&15,radiationFlash_,random);
         expose(temperature_,terrain>>4,temperatureFlash_,random);
         radiationFlash_-=std::min<unsigned>(2,radiationFlash_);

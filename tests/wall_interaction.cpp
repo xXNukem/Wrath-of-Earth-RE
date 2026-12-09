@@ -30,7 +30,7 @@ void replay(const char* root) {
     const auto& panels = level.doors.panels();
     const auto before = scene.render(button);
     PlaySession session(root);
-    PlaySimulation sim(button,level,assets.camera,session);
+    PlaySimulation sim(button,level,assets.camera,session,assets.items);
     std::uint64_t now = 0;
     sim.reset(now);
     const auto press = [&](UseTargets targets) {

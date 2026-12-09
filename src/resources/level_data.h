@@ -37,9 +37,12 @@ public:
     const auto& decoded() const { return decoded_; }
     const auto& resource() const { return resource_; }
 
+protected:
+    std::uint8_t& attribute_byte(unsigned x,unsigned y,unsigned plane);
+    std::uint8_t& face_material_byte(unsigned appearance,unsigned side,unsigned byte);
+    LevelInstances instances_;
 private:
     LevelData() = default;
-    LevelInstances instances_;
     unsigned number_{};
     std::size_t first_end_ = 0;
     std::vector<std::uint8_t> resource_;

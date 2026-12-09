@@ -19,7 +19,7 @@ struct HudGlyph {
 enum class HudAction : unsigned {
     none=0, use=0x2430, drag=0x2bb0, release=0x2b7c, previousMessage=0x4cbc,
     nextMode=0x2da0, previousMode=0x2db1, increaseContrast=0x3520, decreaseContrast=0x34e9,
-    infrared=0x35f4, pickup=0xbc00, objectEvent=0x681f, compact=0x3614,
+    infrared=0x35f4, dropItem=0xbc88, useItem=0xbcdc, pickup=0xbc00, objectEvent=0x681f, compact=0x3614,
     panLeft=0xb698, panRight=0xb6c4, panUp=0xb6f0, panDown=0xb71c, centre=0xb748,
     radius=0xc18c, mark=0xb780, clear=0xb874, scan=0xb8d4
 };
@@ -37,6 +37,8 @@ struct HudResources {
     std::array<Panel,65> panels;
     using Text = std::vector<std::uint8_t>;
     Text modeLabel, xLabel, yLabel, radiusLabel, hostileLabel, friendlyLabel;
+    Text emptySlot, countdownLabel, countdownTime;
+    std::array<Text,4> inventoryCommands; // DROP and USE, split at their highlighted shortcuts.
     std::array<Text,8> systemNames;
     std::array<Text,7> modeNames;
     std::array<Text,6> mapCommands;
@@ -44,7 +46,7 @@ struct HudResources {
     std::array<std::uint8_t,11> panelOpen, panelClose, panelNext;
     std::array<std::uint8_t,7> panelShift;
     struct ActiveArea { unsigned left,top,right,bottom; HudAction handler; unsigned releaseOnly,event; };
-    std::vector<ActiveArea> sharedAreas, mapAreas, systemAreas;
+    std::vector<ActiveArea> sharedAreas, mapAreas, systemAreas, inventoryAreas;
     std::array<std::array<std::uint8_t,45>,4> contrastRamps;
     HudScreen helmet;
     NormalPalette palette;

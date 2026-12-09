@@ -79,7 +79,8 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
                    SDL_SCANCODE_ESCAPE,SDL_SCANCODE_SPACE},0);
     PlaySession session("original");
-    PlayLevel level("original",startLevel,poses.empty() ? std::optional<CameraPose>{} : poses.front(),threads,scale,session);
+    PlayLevel level("original",startLevel,poses.empty() ? std::optional<CameraPose>{} : poses.front(),threads,scale,session,
+                    helmet ? helmet->shared_bank() : nullptr);
 #ifdef WOE_GPU
     if (gpu) level.scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
 #endif
@@ -112,6 +113,7 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
             helmet->present(level.hud->page,&level.hud->campaign);
             if (level.hud->page.screen>=0 || level.hud->campaign.active() || level.simulation.game_result()) return;
         }
+        if (level.hud) level.simulation.prepare_item_readouts(level.scene.use_targets());
         auto& hud=level.hud?level.hud->state:still;
         hud.contact=level.scene.hud_contact();
         hud.sceneRowOffset=level.simulation.scene_row_offset();
@@ -157,7 +159,7 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
 #ifdef WOE_GPU
         if (gpu) {
             if (!SDL_FlushRenderer(renderer.get())) return fail("GPU synchronization");
-            if (redrawWorld) level.scene.render_gpu(worldTarget,pose,shading);
+            if (redrawWorld) level.scene.render_gpu(worldTarget,pose,shading,nullptr,level.simulation.elapsed_ticks());
             if (helmet) prepareHud(pose);
             if (helmet && !helmet->compose(*overlay,worldTarget,target)) return fail("GPU helmet");
             if (capture) {
@@ -173,7 +175,7 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
         } else
 #endif
         {
-            if (redrawWorld) level.frame=level.scene.render(pose,shading);
+            if (redrawWorld) level.frame=level.scene.render(pose,shading,nullptr,LevelObjects::all,level.simulation.elapsed_ticks());
             const auto& frame=level.frame;
             if (helmet) prepareHud(pose);
             const auto& pixels = helmet ? helmet->compose(frame.pixels) : frame.pixels;
@@ -241,11 +243,11 @@ int main(int argc, char** argv)
         else if (arg == "--pose" && i + 1 < argc) {
             const std::string_view name(argv[++i]);
             poses = woe::test_poses(name);
-            startLevel = name == "drift-008" ? 8 : 0;
+            startLevel = name == "alien-key" ? 10 : name == "drift-008" ? 8 : 0;
             if (poses.empty() && name != "initial") { SDL_Log("Unknown test pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--replay 003-exit|003-alt|00B-final] [--pose initial|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--replay 000-cards|003-exit|003-alt|00B-final|005-module|009-medipack|009-artifact] [--pose initial|alien-key|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
     }
     if (briefingPage && (!single || world_only || startLevel!=0)) { SDL_Log("--briefing-page requires a HUD smoke test"); return 1; }
     if (replay!=woe::CampaignReplay::none) {

@@ -120,6 +120,7 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
         col.clear();
     useTarget.reset();
     centeredPanels.clear();
+    centeredCells.clear();
     contact.reset();
     for (const auto &node : order_) {
         if (node.panel) {
@@ -132,6 +133,9 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
             append_panel(records[index], panel.segment, panel.split, assets, hits, view, shading, output.columns);
         } else {
             const auto& sprite = scratch.sprites[node.index];
+            const auto cell=batch.objects[sprite.placement].cellIndex;
+            if (cell && sprite.depth<=0x18000 && sprite.logicalCenter>=64 && sprite.logicalCenter<=190)
+                centeredCells.push_back(*cell);
             const auto friendly = batch.objects[sprite.placement].friendlyContact;
             if (friendly && sprite.depth > 0x11f9a && unsigned(sprite.logicalCenter) < scene_width)
                 contact = HudContact{sprite.logicalCenter, sprite.half_size, *friendly};

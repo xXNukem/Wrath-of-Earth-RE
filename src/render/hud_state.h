@@ -18,6 +18,8 @@ using HudPoint = std::array<int,2>;
 enum class HudTextInk : std::uint8_t { normal=0x31, alternate=0x35 };
 
 class HudPanelPlayback;
+class Inventory;
+struct ItemCatalog;
 
 // Read-only presentation inputs. Text is the DOS glyph/control stream.
 // Message identity restarts a portrait even if the speaker is unchanged.
@@ -26,6 +28,10 @@ struct HudReadouts {
     HudMode mode = HudMode::search;
     const PlayerState* player{};
     const Sonar* sonar{};
+    const Inventory* inventory{};
+    const ItemCatalog* items{};
+    std::optional<std::uint8_t> groundItem;
+    bool pickupHint{}, speakerNearby{};
     const HudPanelPlayback* playback{};
     unsigned selectedSystem{};
     bool compact{};

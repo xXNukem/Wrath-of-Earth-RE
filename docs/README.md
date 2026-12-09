@@ -29,6 +29,7 @@ decisions must be distinguished from original behaviour.
 | [Player motion](systems/player-motion.md) | IM-013 motion, IM-020 player state, forced movement, terrain and suit power |
 | [HUD and helmet](systems/hud.md) | IM-019 helmet, instruments, active areas and briefing. IM-020D suit faults, sonar and DOS comparisons |
 | [Scenario interaction](systems/scenario-interaction.md) | Level 000 switches, field controls and restricted access |
+| [Inventory and item use](systems/inventory.md) | IM-022A–F item descriptors, ground sprites, slots, consumables, HUD, access scripts, DOS evidence and final validation |
 | [Level progression](systems/level-progression.md) | IM-021A–E exits, arrival poses, persistence, campaign endings, replay commands and phase two acceptance |
 | [Normal-view renderer](systems/normal-renderer.md) | Camera, grid traversal, sky and secondary faces |
 | [Driver debugger](original/driver-debugger.md) | DOSBox-X validation at the far-call boundary |

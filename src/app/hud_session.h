@@ -37,7 +37,8 @@ public:
     void map_action(HudAction handler,CameraPose);
     unsigned movement_region() const;
     bool dragging() const { return dragging_; }
-    std::function<void()> requestInfrared, requestPickup, requestObjectScript;
+    std::function<void()> requestInfrared, requestPickup, requestObjectScript, requestDrop, requestItemUse;
+    std::function<void(unsigned)> selectSlot;
 private:
     const HudResources& resources_;
     GameRandom& random_;
@@ -49,7 +50,7 @@ private:
     HudAction heldPan_{};
     std::deque<HudCommand> program_;
     std::uint16_t waitLimit_{},waitTicks_{};
-    enum class Phase { ready, fadeOut, fadeIn, wait } phase_=Phase::ready;
+    enum class Phase { ready, fadeOut, fadeIn, wait, conversation } phase_=Phase::ready;
     int nextScreen_{};
     unsigned fadeClock_{},retrace_{},portraitBank_{};
     bool startBlack_{};

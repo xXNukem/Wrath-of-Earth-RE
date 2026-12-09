@@ -66,6 +66,14 @@ void HudSession::execute() {
             if (slot==tail_) begin_message();
             break;
         }
+        case HudOpcode::conversation:
+            change_page(4);
+            std::replace(cmd.glyphs.begin(),cmd.glyphs.end(),std::uint8_t{44},std::uint8_t{254});
+            page.drawing.push_back({HudOpcode::text,{},0,std::move(cmd.glyphs)});
+            waitLimit_=cmd.duration;
+            waitTicks_=0;
+            phase_=Phase::conversation;
+            break;
         case HudOpcode::wait:
             waitLimit_=static_cast<std::uint16_t>(cmd.args[0]);
             waitTicks_=0;
@@ -101,13 +109,19 @@ void HudSession::execute() {
 }
 void HudSession::dismiss() {
     if (campaign.active()) campaign.skip();
-    else if (phase_==Phase::wait) { phase_=Phase::ready; execute(); }
+    else if (phase_==Phase::conversation && (waitTicks_>=0x500 || waitTicks_>=waitLimit_)) {
+        change_page(-1);
+        phase_=Phase::ready;
+        execute();
+    } else if (phase_==Phase::wait) { phase_=Phase::ready; execute(); }
 }
 void HudSession::advance(unsigned ticks) {
     for (unsigned i=0;i<ticks && modal();++i) {
         if (campaign.active()) {
             campaign.tick();
             if (!campaign.active()) execute();
+        } else if (phase_==Phase::conversation) {
+            if (++waitTicks_>=waitLimit_) dismiss();
         } else if (phase_==Phase::wait) {
             if (portraitInterval_.advance(1,25)) {
                 face_.next(resources_,state.randomByte);
@@ -254,6 +268,10 @@ bool HudSession::button(unsigned event,CameraPose pose,const std::function<void(
                 || (r.releaseOnly && !(event&128)) || (r.event!=255 && r.event!=event)) continue;
             const auto code=static_cast<unsigned>(r.handler);
             if (code>=0xb910 && code<=0xb948) { state.selectedSystem=(code-0xb910)/8; continue; }
+            if (code>=0xb950 && code<=0xb998) {
+                if (selectSlot) selectSlot((code-0xb950)/8);
+                continue;
+            }
             switch (r.handler) {
             case HudAction::drag: dragging_=true; break;
             case HudAction::release: heldPan_=HudAction::none; if (event==129) dragging_=false; break;
@@ -266,6 +284,8 @@ bool HudSession::button(unsigned event,CameraPose pose,const std::function<void(
             case HudAction::increaseContrast: contrast(25); break;
             case HudAction::decreaseContrast: contrast(-25); break;
             case HudAction::infrared: if (requestInfrared) requestInfrared(); break;
+            case HudAction::dropItem: if (requestDrop) requestDrop(); break;
+            case HudAction::useItem: if (requestItemUse) requestItemUse(); break;
             case HudAction::pickup: if (requestPickup) requestPickup(); break;
             case HudAction::objectEvent: if (requestObjectScript) requestObjectScript(); break;
             case HudAction::compact: state.compact=!state.compact; break;
@@ -279,6 +299,7 @@ bool HudSession::button(unsigned event,CameraPose pose,const std::function<void(
     dispatch(resources_.sharedAreas);
     if (state.controller()!=InstrumentStatus::offline) {
         if (state.mode==HudMode::automap) dispatch(resources_.mapAreas);
+        if (state.mode==HudMode::inventory) dispatch(resources_.inventoryAreas);
         if (state.mode==HudMode::systems) dispatch(resources_.systemAreas);
     }
     return use;

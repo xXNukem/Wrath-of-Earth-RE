@@ -1,4 +1,5 @@
 #include "render/hud_instruments.h"
+#include "player/inventory.h"
 #include "render/level_assets.h"
 #include "resources/rsc_archive.h"
 #include <fstream>
@@ -53,6 +54,25 @@ int main(int argc,char** argv) try {
         if (fixture=="dos009") inputs.contact=woe::HudContact{189,6,false};
         const unsigned end=fixture=="dos011"?128:160;
         for (unsigned tick=0;tick<=end;tick+=4) update(tick);
+    } else if (fixture=="module" || fixture=="empty-selection" || fixture=="artifact" ||
+               fixture=="artifact-two" || fixture=="artifact-one" || fixture=="empty-inventory" || fixture=="dropped") {
+        woe::Inventory inventory;
+        inputs.mode=woe::HudMode::inventory;
+        inputs.inventory=&inventory;
+        inputs.items=&assets.items;
+        if (fixture!="empty-inventory") {
+            unsigned id=13;
+            if (fixture=="artifact" || fixture=="dropped") id=0x2d;
+            if (fixture=="artifact-two") id=0x36;
+            if (fixture=="artifact-one") id=0x37;
+            inventory.insert(id);
+        }
+        if (fixture=="empty-selection" || fixture=="dropped") inventory.select(1);
+        if (fixture=="dropped") {
+            inputs.groundItem=13;
+            inputs.pickupHint=true;
+        }
+        for (unsigned tick=0;tick<=160;tick+=4) update(tick);
     } else if (fixture=="systems") {
         inputs.mode=woe::HudMode::systems;
         inputs.selectedSystem=7;

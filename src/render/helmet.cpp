@@ -27,7 +27,7 @@ vortex::OverlayLayout layout(Viewport world) {
 Helmet::Helmet(const std::filesystem::path& directory, Viewport world)
     : directory_(directory),layout_(layout(world)), layer_(HudScreen::width*HudScreen::height), margins_(HudScreen::height,0) {
     RscArchive archive(directory / "WOE.RSC");
-    resources_=std::make_unique<HudResources>(HudResources::load(archive,directory / "WOE.EXE"));
+    resources_=std::make_shared<HudResources>(HudResources::load(archive,directory / "WOE.EXE"));
     const auto& hud=*resources_;
     auto& palette=palette_;
     // DOSBox-X expands the six-bit VGA DAC by replicating its high two bits.

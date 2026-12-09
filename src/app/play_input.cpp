@@ -69,6 +69,7 @@ void PlaySimulation::advance(std::uint64_t now) {
                 if (level_.requested_level() && !modal()) return;
                 continue;
             }
+            level_.advance_countdown(ticksPerUpdate);
             sonar.update(level_,pose(),session_.player,session_.random,sonarVisibility);
             if (hud_) hud_->advance_instruments(ticksPerUpdate,level_,pose());
             map_keys();
@@ -99,8 +100,12 @@ void PlaySimulation::advance(std::uint64_t now) {
             if (result_) return;
             if (modal()) continue;
             const unsigned x=player_.pose().x>>16, y=player_.pose().y>>16;
-            if (x<128 && y<128)
+            if (x<128 && y<128) {
+                const auto ecm=session_.player.ecm_intervals();
                 session_.player.update(ticksPerUpdate,level_.attribute(x,y,0),level_.attribute(x,y,5),session_.random);
+                if (ecm && !session_.player.ecm_intervals()) submit({{HudOpcode::message,{},0x400,items_.ecmDrained}});
+                collect_automatic();
+            }
         }
     }
 }
@@ -113,8 +118,119 @@ bool PlaySimulation::apply_reposition() {
     return true;
 }
 
+void PlaySimulation::pickup_message(unsigned id, unsigned duration) {
+    if (!hud_) return;
+    submit({{HudOpcode::message,{},duration,items_.pickup_text(id)}});
+}
+
+void PlaySimulation::talk() {
+    if (result_ || modal() || level_.requested_level()) return;
+    if (auto id=level_.nearby_speaker(pose())) {
+        level_.item_event(ScriptEvent::object,*id & 255,pose());
+        submit(level_.take_hud_commands());
+    }
+}
+
+void PlaySimulation::pickup() {
+    if (result_ || modal() || level_.requested_level()) return;
+    auto& ground=level_.ground_objects();
+    if (ground.empty()) return;
+    const auto here=pose();
+    const auto it=std::find_if(ground.begin(),ground.end(),[&](const GroundObject& object) {
+        const auto& item=items_.items.at(object.id());
+        return object.raw[1]==(here.x>>16) && object.raw[2]==(here.y>>16) && item.admitted && !item.automatic;
+    });
+    unsigned id=0xfa;
+    if (it!=ground.end()) {
+        id=it->id();
+        if (!session_.inventory.insert(id)) return;
+        ground.erase(it);
+    }
+    level_.item_event(ScriptEvent::pickup,id,here,targets_);
+    submit(level_.take_hud_commands());
+    if (id!=0xfa) pickup_message(id,0x200);
+}
+
+void PlaySimulation::drop_selected() {
+    auto& inventory=session_.inventory;
+    const auto slot=inventory.selected();
+    const auto id=inventory.slots()[slot];
+    const auto here=pose();
+    if (id==Inventory::empty || (here.x>>16)>=128 || (here.y>>16)>=128) return;
+    level_.ground_objects().push_back({{id,std::uint8_t(here.x>>16),std::uint8_t(here.y>>16)}});
+    inventory.clear(slot);
+    level_.item_event(ScriptEvent::drop,id,here,targets_);
+    submit(level_.take_hud_commands());
+}
+
+void PlaySimulation::use_selected() {
+    auto& inventory=session_.inventory;
+    const auto id=inventory.slots()[inventory.selected()];
+    if (id==Inventory::empty) return;
+    if (id==0x17) {
+        const auto& text=session_.player.activate_ecm() ? items_.ecmReady : items_.ecmLow;
+        submit({{HudOpcode::message,{},0x400,text}});
+    } else if (id==0x2d || id==0x36 || id==0x37) {
+        session_.player.restore_suit();
+        if (id==0x37) inventory.clear(inventory.selected());
+        else inventory.replace_selected(id==0x2d ? 0x36 : 0x37);
+    } else if (id!=0x16 && id!=0x18) {
+        level_.item_event(ScriptEvent::itemUse,id,pose(),targets_);
+        submit(level_.take_hud_commands());
+    }
+}
+
+std::vector<GroundObject>::iterator PlaySimulation::ground_candidate() {
+    const auto here=pose();
+    auto& ground=level_.ground_objects();
+    return std::find_if(ground.begin(),ground.end(),[&](const GroundObject& object){
+        return object.raw[1]==(here.x>>16) && object.raw[2]==(here.y>>16) &&
+               items_.items.at(object.id()).admitted;
+    });
+}
+
+void PlaySimulation::collect_automatic() {
+    // BEAEh stops at the first admitted object in the player's cell, even when full.
+    const auto it=ground_candidate();
+    if (it==level_.ground_objects().end()) return;
+    const auto id=it->id();
+    const auto& item=items_.items.at(id);
+    if (!item.automatic) return;
+    const unsigned gain=unsigned(item.magnitude)<<8;
+    bool consumed=false;
+    if (item.effect==2) consumed=session_.player.recharge(gain);
+    if (item.effect>=4 && item.effect<=6) consumed=session_.player.heal(gain);
+    if (consumed) {
+        level_.ground_objects().erase(it);
+        pickup_message(id,0x180);
+    }
+}
+
+void PlaySimulation::prepare_item_readouts(const UseTargets& targets) {
+    if (!hud_) return;
+    auto& state=hud_->state;
+    const auto it=ground_candidate();
+    const bool space=session_.inventory.count(Inventory::empty)!=0;
+    state.speakerNearby=level_.nearby_speaker(pose()).has_value();
+    state.groundItem.reset();
+    state.pickupHint=false;
+    if (it!=level_.ground_objects().end()) {
+        state.groundItem=it->id();
+        state.pickupHint=space && !items_.items.at(it->id()).automatic;
+    } else if (space || level_.ground_objects().empty()) {
+        state.pickupHint=level_.pickup_hint(pose(),targets);
+    }
+}
+
 void PlaySimulation::attach_hud(HudSession& hud) {
     hud_=&hud;
+    hud.state.inventory=&session_.inventory;
+    hud.state.items=&items_;
+    hud.selectSlot=[this](unsigned slot) { session_.inventory.select(slot); };
+    hud.requestDrop=[this] { drop_selected(); };
+    hud.requestItemUse=[this] { use_selected(); };
+    hud.requestObjectScript=[this] { talk(); };
+    hud.requestPickup=[this] { pickup(); };
     level_.initialize_script(player_.pose());
     apply_reposition();
     submit(level_.take_hud_commands());
@@ -136,7 +252,7 @@ MotionInput PlaySimulation::motion() const {
     input.forward=(input.forward || arrows_[2]) && !(map && radiusControl_);
     input.backward=(input.backward || arrows_[3]) && !(map && radiusControl_);
     if (!hud_) return input;
-    if (hud_->state.mode==HudMode::systems && hudControl_) input.forward=input.backward=false;
+    if ((hud_->state.mode==HudMode::systems || hud_->state.mode==HudMode::inventory) && hudControl_) input.forward=input.backward=false;
     if (map && hudControl_) {
         input.turnLeft=input.turnRight=input.forward=input.backward=false;
         input.strafeLeft=input.strafeRight=false;
@@ -170,7 +286,9 @@ void PlaySimulation::key(SDL_Scancode code,bool down) {
         hud_->dismiss();
         return;
     }
-    if (result_) return;
+    if (result_ || level_.requested_level()) return;
+    if (down && code==SDL_SCANCODE_T) { talk(); return; }
+    if (down && code==SDL_SCANCODE_P) { pickup(); return; }
     constexpr SDL_Scancode keys[]={SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_UP,SDL_SCANCODE_DOWN};
     for (unsigned i=0;i<4;++i) if (code==keys[i]) arrows_[i]=down;
     if (hud_) {
@@ -184,6 +302,14 @@ void PlaySimulation::key(SDL_Scancode code,bool down) {
             if (code==SDL_SCANCODE_INSERT) hud_->cycle_mode(1);
             if (code==SDL_SCANCODE_DELETE) hud_->cycle_mode(-1);
             if (code==SDL_SCANCODE_F9) hud_->previous_message();
+            if (hud_->state.mode==HudMode::inventory) {
+                if (code==SDL_SCANCODE_D) { drop_selected(); return; }
+                if (code==SDL_SCANCODE_U) { use_selected(); return; }
+                if (code>=SDL_SCANCODE_1 && code<=SDL_SCANCODE_0)
+                    session_.inventory.select(code-SDL_SCANCODE_1);
+                if (hudControl_ && code==SDL_SCANCODE_UP) session_.inventory.next();
+                if (hudControl_ && code==SDL_SCANCODE_DOWN) session_.inventory.previous();
+            }
             if (hud_->state.mode==HudMode::systems) {
                 if (code>=SDL_SCANCODE_1 && code<=SDL_SCANCODE_8)
                     hud_->state.selectedSystem=code-SDL_SCANCODE_1;
@@ -228,6 +354,7 @@ void PlaySimulation::enter_level(std::uint64_t now) {
     pendingTicks_=0;
     targets_={};
     player_.arrive(level_.start_pose());
+    level_.bind_inventory(session_.inventory,items_);
     if (hud_) hud_->change_level();
     level_.initialize_script(pose());
     apply_reposition();

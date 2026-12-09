@@ -19,6 +19,7 @@ public:
     Helmet(const std::filesystem::path& directory, Viewport world);
     void reset() { instruments_.reset(); pageGeneration_.reset(); showingPage_=false; campaignPixels_=nullptr; channels_=nullptr; }
     const HudResources& resources() const { return *resources_; }
+    std::shared_ptr<const HudBank> shared_bank() const { return {resources_, &resources_->bank}; }
     void present(const HudPage& page,CampaignPresentation* campaign=nullptr);
     bool set_contrast(const HudReadouts&,NormalPalette& worldPalette,std::array<std::uint32_t,256>& worldColors);
     void update(const Level& level,CameraPose pose,ColumnRay direction,unsigned stride,
@@ -47,7 +48,7 @@ private:
     const auto& overlay() const { return campaignPixels_ ? *campaignPixels_ : showingPage_ ? pagePixels_ : layer_; }
     vortex::OverlayLayout layout_;
     vortex::OverlayCoordinates coordinates_;
-    std::unique_ptr<HudResources> resources_;
+    std::shared_ptr<const HudResources> resources_;
     std::array<std::uint32_t,256> palette_{};
     HudInstruments instruments_;
     std::vector<std::uint32_t> layer_, background_, output_;

@@ -91,6 +91,7 @@ void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources&
         }
     };
     areas(0x1d2b,hud.sharedAreas,12);
+    areas(0x4f71,hud.inventoryAreas,12);
     areas(0x4f0f,hud.systemAreas,8);
     areas(0x4e4b,hud.mapAreas,9);
     auto label = [&](unsigned address) {
@@ -115,6 +116,10 @@ void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources&
     labels(0x5011,hud.modeNames);
     labels(0x532b,hud.systemNames);
     hud.modeLabel=label(0x53eb);
+    hud.countdownLabel=label(0x4e3);
+    hud.countdownTime=label(0x4ed);
+    hud.emptySlot=label(0x52b1);
+    hud.inventoryCommands={label(0x52ad),label(0x52a6),label(0x52af),label(0x52aa)};
     hud.xLabel=label(0x507d);
     hud.yLabel=label(0x5086);
     hud.radiusLabel=label(0x53f0);

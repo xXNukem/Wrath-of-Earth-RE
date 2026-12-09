@@ -1,6 +1,7 @@
 #pragma once
 #include "player/player_motion.h"
 #include "player/player_state.h"
+#include "player/inventory.h"
 #include "app/hud_session.h"
 #include <SDL3/SDL_events.h>
 #include <vortex/input/sdl_input.h>
@@ -11,6 +12,7 @@ struct PlaySession {
     explicit PlaySession(const std::filesystem::path& directory)
         : player(directory/"WOE.EXE"),random(directory/"WOE.RSC") {}
     PlayerState player;
+    Inventory inventory;
     GameRandom random;
     std::shared_ptr<ScenarioState> scenario = std::make_shared<ScenarioState>();
 };
@@ -19,8 +21,8 @@ struct PlaySession {
 // order so late presentation cannot apply a new key state to earlier steps.
 class PlaySimulation {
 public:
-    PlaySimulation(CameraPose pose,Level& level,const CameraProjection& camera, PlaySession& session)
-        : player_(pose),level_(level),camera_(camera),session_(session) {}
+    PlaySimulation(CameraPose pose,Level& level,const CameraProjection& camera, PlaySession& session, const ItemCatalog& items)
+        : items_(items),player_(pose),level_(level),camera_(camera),session_(session) { level_.bind_inventory(session_.inventory,items_); }
     void reset(std::uint64_t now);
     void advance(std::uint64_t now);
     void key(SDL_Scancode code,bool down);
@@ -28,6 +30,7 @@ public:
     void pointer(float dx,float dy);
     void button(unsigned event);
     void attach_hud(HudSession&);
+    void prepare_item_readouts(const UseTargets&);
     bool modal() const { return hud_ && hud_->modal(); }
     // Publish outgoing presentation before the application replaces the current level.
     bool ready_to_load();
@@ -54,6 +57,14 @@ private:
     void map_keys();
     bool apply_reposition();
     MotionInput motion() const;
+    void pickup();
+    void talk();
+    void drop_selected();
+    void use_selected();
+    std::vector<GroundObject>::iterator ground_candidate();
+    void collect_automatic();
+    void pickup_message(unsigned id, unsigned duration);
+    const ItemCatalog& items_;
     PlayerMotion player_;
     Level& level_;
     const CameraProjection& camera_;

@@ -36,10 +36,19 @@ struct PanelInstance {
     unsigned slot() const { return raw[4] | (unsigned(raw[5]) << 8); }
 };
 
+struct GroundObject {
+    static constexpr unsigned node_type = 5;
+    std::array<std::uint8_t, 3> raw; // ID, cell X, cell Y in level list order.
+    unsigned id() const { return raw[0]; }
+    std::int32_t x() const { return raw[1] * 65536 + 32768; }
+    std::int32_t y() const { return raw[2] * 65536 + 32768; }
+};
+
 struct LevelInstances {
     std::vector<PanelInstance> panels;
     std::vector<CellSpriteInstance> cells;
     std::vector<EntitySpriteInstance> entities;
+    std::vector<GroundObject> ground;
 };
 
 LevelInstances decode_instances(const std::vector<std::uint8_t>& decoded);

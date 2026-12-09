@@ -1,4 +1,5 @@
 #include "render/level_assets.h"
+#include "resources/hud_bank.h"
 #include <map>
 
 namespace woe {
@@ -25,17 +26,19 @@ TextureSlots read_slots(TextureLibrary& library, const Level& next, const LevelA
 }
 }
 
-LevelAssets::LevelAssets(const std::filesystem::path& directory, unsigned number, std::shared_ptr<ScenarioState> session)
+LevelAssets::LevelAssets(const std::filesystem::path& directory, unsigned number, std::shared_ptr<ScenarioState> session, std::shared_ptr<const HudBank> bank)
     : archive_(directory/"WOE.RSC"), library_(directory/"WOE.LIB"),
       session_(session ? std::move(session) : std::make_shared<ScenarioState>()),
       level(Level::load(archive_,number,library_.size(),session_)),
+      items(ItemCatalog::load(archive_,directory/"WOE.EXE")),
+      commonBank(bank ? std::move(bank) : std::make_shared<HudBank>(HudBank::load(archive_))),
       palette(NormalPalette::load(archive_,directory/"WOE.EXE")), shade_tables(archive_),
       camera(CameraProjection::load(archive_)), slopes(load_grid_slopes(archive_)),
       planes(load_plane_tables(archive_,palette)), textures(read_slots(library_,level)),
       sky(Panorama::load(level.panorama_stream(),archive_)) {}
 
-LevelAssets LevelAssets::load(const std::filesystem::path& directory, unsigned number, std::shared_ptr<ScenarioState> session) {
-    return LevelAssets(directory,number,std::move(session));
+LevelAssets LevelAssets::load(const std::filesystem::path& directory, unsigned number, std::shared_ptr<ScenarioState> session, std::shared_ptr<const HudBank> bank) {
+    return LevelAssets(directory,number,std::move(session),std::move(bank));
 }
 
 LevelContents LevelAssets::prepare_level(unsigned number) {

@@ -47,6 +47,17 @@ int main(int argc, char** argv) {
     for (const auto& entity : instances.entities)
         require(entity.node_type == 4 && entity.base() < bank.size(), "Entity base");
 
+    constexpr std::array<std::uint64_t,12> floorHashes{
+        0x4dde2313c00b3e8full, 0x6b886325d3259e09ull, 0xb4273569c1cdad1aull, 0x6602d1ccf24e620bull,
+        0xf0b6ad7f13105370ull, 0xaae06928bb5ab57eull, 0x6e768f65b3280ffaull, 0x6de76e0f7590ad39ull,
+        0xd2286ea69d3d499bull, 0xee0dc900468e48eeull, 0x743a518d2352c9f6ull, 0x31019f71a7fea261ull};
+    for (unsigned i = 0; i < floorHashes.size(); ++i) {
+        const auto data = woe::LevelData::load(archive, i, std::filesystem::file_size(argv[2]));
+        require(fingerprint(data.instances().ground) == floorHashes[i], "Original floor records");
+    }
+    const auto& first = level.ground_objects().front();
+    require(first.id() == 4 && first.x() == 0x2b8000 && first.y() == 0x1f8000, "Ground placement");
+
     unsigned occupied = 0;
     for (unsigned y = 0; y < 128; ++y)
         for (unsigned x = 0; x < 128; ++x)
@@ -83,6 +94,15 @@ int main(int argc, char** argv) {
     damaged = level.decoded();
     damaged[0x29c09] = 0xff; // Type 4 offset exceeds its block.
     expect_invalid(damaged);
+    damaged = level.decoded();
+    damaged[0x29c17] = 255; // Last list exceeds the payload, which has no following descriptor.
+    expect_invalid(damaged);
+    const auto floor = 0x29c18 + 0x408c; // First level-000 floor record.
+    for (unsigned field = 0; field < 3; ++field) {
+        damaged = level.decoded();
+        damaged.at(floor + field) = field == 0 ? 77 : 128;
+        expect_invalid(damaged);
+    }
     damaged.resize(0x31417);
     expect_invalid(damaged);
 }

@@ -2,6 +2,7 @@
 #include "render/walls/wall_pass.h"
 #include "render/planes/horizontal_planes.h"
 #include "render/level_assets.h"
+#include "resources/hud_bank.h"
 #include "render/panels/level_panels.h"
 #include "render/sprites/level_sprites.h"
 #ifdef WOE_GPU
@@ -56,18 +57,19 @@ struct LevelRenderer::State {
     }
 
     State(const LevelAssets& data, unsigned threads, Viewport viewport)
-        : assets(data), level_sprites(data.level), initial_pose(initial_camera_pose(data.level)),
+        : assets(data), level_sprites(data.level,data.commonBank->sprites), initial_pose(initial_camera_pose(data.level)),
           workers(threads), view(viewport) {}
 
     const SpriteColumns& objects(CameraPose pose,ColumnRay forward,Shading shading,
-                                 const std::vector<WallHit>& hits,const SpriteBatch* override) {
+                                 const std::vector<WallHit>& hits,const SpriteBatch* override,std::uint64_t ticks) {
         panels.useTarget.reset();
         panels.centeredPanels.clear();
+        panels.centeredCells.clear();
         if(override) return sprite_spans(*override,pose,forward,assets.shade_tables,view,shading,hits,sprite_scratch);
-        return panels.prepare(assets,visited,level_sprites.visible(visited),pose,forward,view,shading,hits,sprite_scratch);
+        return panels.prepare(assets,visited,level_sprites.visible(visited,assets.level,assets.items,ticks),pose,forward,view,shading,hits,sprite_scratch);
     }
 
-    WallFrame render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families);
+    WallFrame render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks);
 };
 
 LevelRenderer::LevelRenderer(const LevelAssets& assets, unsigned threads, int scale)
@@ -90,13 +92,13 @@ const SonarCells& LevelRenderer::sonar_visibility(CameraPose pose) {
 
 std::optional<HudContact> LevelRenderer::hud_contact() const { return state_->panels.contact; }
 
-UseTargets LevelRenderer::use_targets() const { return {door_target(), state_->wallTarget, state_->panels.centeredPanels}; }
+UseTargets LevelRenderer::use_targets() const { return {door_target(), state_->wallTarget, state_->panels.centeredPanels,0xff,state_->panels.centeredCells}; }
 
 LevelRenderer::~LevelRenderer() = default;
 
 void LevelRenderer::prepare_level(const LevelContents& next) {
     auto& s=*state_;
-    LevelSprites sprites(next.level);
+    LevelSprites sprites(next.level,s.assets.commonBank->sprites);
     const auto arrival=next.level.start_pose();
 #ifdef WOE_GPU
     if (s.gpu) s.gpu->replace_materials(next.textures,s.assets.planes,next.sky);
@@ -109,8 +111,8 @@ void LevelRenderer::prepare_level(const LevelContents& next) {
     s.initial_pose=arrival;
 }
 
-WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,LevelObjects families) {
-    return state_->render(view.value_or(state_->initial_pose), shading, sprites,families);
+WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks) {
+    return state_->render(view.value_or(state_->initial_pose), shading, sprites,families,ticks);
 }
 
 WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
@@ -129,7 +131,7 @@ void LevelRenderer::refresh_gpu_palette() {
     if (state_->gpu) state_->gpu->replace_materials(state_->assets.textures,state_->assets.planes,state_->assets.sky);
 }
 
-void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites) {
+void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,std::uint64_t ticks) {
     auto& s=*state_;
     if (!s.gpu) throw std::logic_error("GPU scene is uninitialized");
     auto pose=view.value_or(s.initial_pose);
@@ -139,11 +141,11 @@ void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> 
                              s.workers,s.geometry,GpuScene::plane_interval,s.gpu.get(),
                              shading == Shading::original_static ? &s.assets.shade_tables : nullptr, &s.planeScratch);
     s.gpu->draw(target,s.assets.level,s.geometry.hits,s.secondary,shading,
-                s.objects(pose,forward,shading,s.geometry.hits,sprites));
+                s.objects(pose,forward,shading,s.geometry.hits,sprites,ticks));
 }
 #endif
 
-WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families) {
+WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks) {
     const auto* shades = shading == Shading::original_static ? &assets.shade_tables : nullptr;
     WallFrame frame{std::vector<std::uint32_t>(view.width()*view.height(),packOpaqueRgb(0,0,0)), std::vector<WallHit>(view.width()),
                     std::vector<std::uint8_t>(view.width()*view.horizon())};
@@ -152,8 +154,8 @@ WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const S
     compose_secondary(assets.level,assets.textures,assets.planes.colors,secondary,workers,frame,shades,spans,samples);
     draw_primary_walls(assets.textures, assets.planes, view, shades, workers, frame,spans,samples);
     std::optional<SpriteBatch> isolated;
-    if(families==LevelObjects::sprites_only && !sprites) { isolated.emplace(level_sprites.visible(visited)); sprites=&*isolated; }
-    const auto& columns=objects(pose,forward,shading,frame.hits,sprites);
+    if(families==LevelObjects::sprites_only && !sprites) { isolated.emplace(level_sprites.visible(visited,assets.level,assets.items,ticks)); sprites=&*isolated; }
+    const auto& columns=objects(pose,forward,shading,frame.hits,sprites,ticks);
     if(!vortex::sprites::composeIndexedSpriteColumns(columns,assets.planes.colors,workers,spans,
                                                      view.width(),view.height(),frame.pixels))
         throw std::logic_error("Invalid object span batch");

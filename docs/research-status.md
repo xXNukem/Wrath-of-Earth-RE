@@ -2,6 +2,18 @@
 
 ## Current milestone
 
+IM-022 is closed. Debug and Release each passed all 64 WoE tests, including the 00A→00B exit with the alien key collected in play and the inventory HUD on CPU and Metal. [Manual acceptance, validation and outstanding dependencies](systems/inventory.md#cierre-de-im-022)
+
+IM-022E connects item and scenario events to the session inventory. The original scripts control card acceptance, item consumption, and the 00A exit with an unselected alien key. [Access tests and manual controls](systems/inventory.md#im-022e--accesos-y-progresión)
+
+IM-022D connects the ten inventory rows, selected icon, pickup prompt and original mouse buttons to session actions. Seven DOS frames cover selection, use and discard at scales 1×–5× on CPU and Metal. [Inventory HUD and controls](systems/inventory.md#im-022d--inventario-en-el-casco)
+
+IM-022C connects manual and automatic pickup, slot use and discard to the live ground list. CPU and Metal share its sprite preparation. [DOS comparisons and manual replay controls](systems/inventory.md#im-022c--acciones-durante-la-partida)
+
+IM-022B loads the item catalog and all twelve ground lists. The session keeps its slots and selection across level changes. [Model ownership and references](integration/implementation.md#im-022b--inventory-and-ground-objects)
+
+IM-022A traced the original inventory and floor lists. DOSBox-X confirmed pickup, discard, persistence across 005→006, slot selection, consumable effects and the access checks in 000 and 00A. [Item data, script operations and measurements](systems/inventory.md)
+
 IM-021E closed IM-021 and phase two. Debug and Release each passed all 57 WoE tests, including CPU and Metal presentation. IM-022 covers inventory and pickup, the next campaign dependency. [Phase two closure and outstanding work](systems/level-progression.md#cierre-de-la-segunda-fase)
 
 IM-021D.2 corrected the lower WO/DE image using direct DOSBox-X scanout. Pixel comparisons also cover the top of the panorama and the helmet opening. [Defeat screen](systems/level-progression.md#im-021d2--pantalla-de-derrota) · [Sky evidence](systems/normal-renderer.md#extensions-and-open-identifications)

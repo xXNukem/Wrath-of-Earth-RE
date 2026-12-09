@@ -33,10 +33,10 @@ public:
     void refresh_gpu_palette();
     void initialize_gpu(SDL_GPUDevice* device);
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
-                    Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr);
+                    Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr, std::uint64_t ticks = 0);
 #endif
     WallFrame render(std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static,
-                     const SpriteBatch* sprites = nullptr, LevelObjects objects = LevelObjects::all);
+                     const SpriteBatch* sprites = nullptr, LevelObjects objects = LevelObjects::all, std::uint64_t ticks = 0);
 
 private:
     struct State;

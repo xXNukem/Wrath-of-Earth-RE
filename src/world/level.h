@@ -9,13 +9,24 @@ class Level : public LevelData {
 public:
     static Level load(RscArchive&,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session = {});
     LevelDoors doors;
+    auto& ground_objects() { return instances_.ground; }
+    const auto& ground_objects() const { return instances_.ground; }
     const auto& panels() const { return doors.panels(); }
     std::uint8_t attribute(unsigned x, unsigned y, unsigned plane) const;
     std::optional<unsigned> requested_level() const { return requestedLevel_; }
     // A selected closed door or script action 05h consumes the use.
     bool update_interaction(unsigned ticks, bool use, const UseTargets& targets);
     bool update_use(unsigned ticks, bool use, const UseTargets& targets, CameraPose pose);
+    void bind_inventory(Inventory& inventory,const ItemCatalog& catalog) { items_.emplace(ScriptItems{inventory,catalog}); }
+    void item_event(ScriptEvent,unsigned id,CameraPose,UseTargets targets = {});
+    std::optional<unsigned> nearby_speaker(CameraPose) const;
+    bool pickup_hint(CameraPose,const UseTargets&);
     bool update_cell(CameraPose pose);
+    std::optional<std::array<unsigned,2>> countdown() const {
+        if (!session_->showCountdown) return {};
+        return std::array<unsigned,2>{session_->variables[509],session_->variables[510]};
+    }
+    void advance_countdown(unsigned ticks);
     void update_periodic(unsigned ticks, CameraPose pose);
     std::optional<CameraPose> take_reposition() { return std::exchange(reposition_, {}); }
     bool use_from_pointer(const UseTargets& targets, CameraPose pose);
@@ -25,6 +36,10 @@ public:
     std::uint64_t exploration_revision() const { return explorationRevision_; }
     bool occupied(std::int64_t x,std::int64_t y) const;
 private:
+    friend class LevelScript;
+    using LevelData::attribute_byte;
+    using LevelData::face_material_byte;
+    LevelInstances& script_instances() { return instances_; }
     Level(LevelData data, std::shared_ptr<ScenarioState> session) : LevelData(std::move(data)),
         doors(instances().panels), session_(std::move(session)) {}
     ScriptEffects execute(ScriptEvent event, CameraPose pose, const UseTargets& targets = {});
@@ -34,6 +49,7 @@ private:
     bool interact(const UseTargets&, bool keyboard, CameraPose pose);
     std::optional<unsigned> requestedLevel_;
     std::optional<LevelScript> script_;
+    std::optional<ScriptItems> items_;
     std::shared_ptr<ScenarioState> session_;
     std::optional<CameraPose> reposition_;
     unsigned scriptTicks_{}, useWait_{};

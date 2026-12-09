@@ -20,6 +20,9 @@ void compare_world(const Level& live,const Level& cold) {
     require(live.panels().size()==cold.panels().size(),"Panel count");
     for (unsigned i=0;i<live.panels().size();++i)
         require(live.panels()[i].raw==cold.panels()[i].raw && live.doors.state(i)==cold.doors.state(i),"Panel state");
+    require(std::equal(live.ground_objects().begin(), live.ground_objects().end(),
+                       cold.ground_objects().begin(), cold.ground_objects().end(),
+                       [](const auto& a, const auto& b) { return a.raw == b.raw; }), "Ground objects and order");
     const auto& entities=live.instances().entities;
     require(entities.size()==cold.instances().entities.size(),"Object count");
     for (unsigned i=0;i<entities.size();++i)
@@ -73,9 +76,21 @@ void test(const std::filesystem::path& directory,bool metal) {
     require(level.attribute(7,7,6)!=1,"005 exploration changed");
     level.update_use(256,true,{{},WallTarget{90,26,2},{}},simulation.pose());
     require(level.requested_level()==6,"005 original exit");
+    // DOS 005→006 retained item 0D. Use the model directly, independently of pickup controls.
+    require(session.inventory.insert(13) && session.inventory.insert(13), "Session inventory insertion");
+    session.inventory.select(1);
+    const auto originalGround = level.ground_objects();
+    level.ground_objects().clear();
+    const auto* catalog = &play.assets.items;
     play.change_level(*level.requested_level(),&helmet);
+    require(level.ground_objects().size() == 92 && session.inventory.slots()[0] == 13 &&
+            session.inventory.slots()[1] == 13 && session.inventory.selected() == 1 &&
+            &play.assets.items == catalog, "005 to 006 inventory and ground ownership");
     require(!variables[2] && variables[4]==5 && !hud.state.mapMarks[0],"006 script entry and marks");
     play.change_level(5,&helmet);
+    require(level.ground_objects().size() == 135 && std::equal(originalGround.begin(), originalGround.end(),
+            level.ground_objects().begin(), level.ground_objects().end(),
+            [](const auto& a, const auto& b) { return a.raw == b.raw; }), "005 floor on re-entry");
     require(level.panels().at(0).raw[8]==0 && level.instances().entities.at(0).dispatch()==0 &&
             level.attribute(7,7,6)==1 && variables[144]==0x39,"005 re-entry sentinels");
     play.change_level(3,&helmet);
@@ -95,6 +110,8 @@ void test(const std::filesystem::path& directory,bool metal) {
         play.worldPrepared=true;
         const auto before=variables;
         play.change_level(i,&helmet);
+        require(session.inventory.selected() == 1 && session.inventory.slots()[0] == 13 &&
+                session.inventory.slots()[1] == 13, "Campaign inventory persistence");
         const auto targets=play.scene.use_targets();
         require(!play.worldPrepared && play.frame.pixels.empty() && !targets.door && !targets.wall &&
                 targets.centeredPanels.empty() && !play.scene.hud_contact(),"Stale frame or target");

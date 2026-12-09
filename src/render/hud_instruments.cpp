@@ -1,4 +1,5 @@
 #include "render/hud_canvas.h"
+#include "player/inventory.h"
 #include "render/hud_instruments.h"
 #include "world/level.h"
 #include <vortex/core/graphics/frame_operations.h>
@@ -132,7 +133,7 @@ void HudInstruments::drawMap(const HudResources& h,const Level& level,CameraPose
 }
 
 void HudInstruments::drawTransitions(const HudResources& h,const HudPanelPlayback& panels) {
-    constexpr int panelIds[]={1,4,5,6,9,10,11,12,13,14,15,43,44,45,46,47,48,49,50,52,53,54,61};
+    constexpr int panelIds[]={1,4,5,6,9,10,11,12,13,14,15,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,52,53,54,61};
     for (auto id:panelIds) {
         const auto phase=panels.shown(id)?panels.phase(id):7;
         const auto slot=Slot(transition+id);
@@ -239,6 +240,43 @@ void HudInstruments::drawAutomap(const HudResources& h,CameraPose pose,ColumnRay
     });
 }
 
+void HudInstruments::drawInventory(const HudResources& h,const HudReadouts& state) {
+    const auto& active=panels(state);
+    for (unsigned i=0;i<Inventory::capacity;++i) {
+        const auto slot=Slot(inventoryRow+i);
+        if (!active.open(30+i) || !state.inventory || !state.items) { hide(slot); continue; }
+        const auto& panel=h.panels[30+i];
+        const auto id=state.inventory->slots()[i];
+        const bool selected=i==state.inventory->selected();
+        set(slot,panelBounds(panel),0,{id,selected},[&](Canvas c){
+            c.panel(panel);
+            const auto& name=id==Inventory::empty ? h.emptySlot : state.items->items.at(id).name;
+            c.text(h,name,36,30+14*i,selected?0x3d:0x31);
+        });
+    }
+    if (active.open(40) && state.inventory && state.items) {
+        const auto& panel=h.panels[40];
+        const auto id=state.inventory->slots()[state.inventory->selected()];
+        set(inventoryIcon,panelBounds(panel),254,{id},[&](Canvas c){
+            c.panel(panel);
+            if (id==Inventory::empty) return;
+            const auto icon=state.items->items.at(id).iconPiece;
+            if (icon) c.piece(h.bank.pieces.at(*icon),188,29);
+        });
+    } else hide(inventoryIcon);
+    for (unsigned i=0;i<2;++i) {
+        const auto slot=i==0?inventoryDrop:inventoryUse;
+        if (!active.open(41+i)) { hide(slot); continue; }
+        const auto& panel=h.panels[41+i];
+        set(slot,panelBounds(panel),0,{},[&](Canvas c){
+            c.panel(panel);
+            const int y=95+14*i;
+            c.text(h,h.inventoryCommands[2*i],i==0?222:224,y,0x3d);
+            c.text(h,h.inventoryCommands[2*i+1],i==0?227:228,y);
+        });
+    }
+}
+
 void HudInstruments::drawSystems(const HudResources& h,const HudReadouts& state) {
     const auto& active=panels(state);
     const auto selected=state.selectedSystem;
@@ -343,6 +381,20 @@ void HudInstruments::update(const HudResources& h,const Level& level,CameraPose 
         }
     }
 
+    if (state.speakerNearby) {
+        const auto& piece=h.bank.pieces[61];
+        set(talkIcon,{272,134,int(piece.width),int(piece.height)},254,{},[&](Canvas c){c.piece(piece,272,134);});
+    } else hide(talkIcon);
+    if (state.groundItem && state.items) {
+        const auto id=*state.groundItem;
+        set(groundName,{28,17,276,5},0,{id},[&](Canvas c){
+            c.text(h,state.items->items.at(id).name,28,17);
+        });
+    } else hide(groundName);
+    if (state.pickupHint) {
+        const auto& piece=h.bank.pieces[31];
+        set(pickupIcon,{272,155,int(piece.width),int(piece.height)},254,{},[&](Canvas c){c.piece(piece,272,155);});
+    } else hide(pickupIcon);
     drawGauges(h,state,blink);
 
     if (state.compact) {
@@ -365,7 +417,23 @@ void HudInstruments::update(const HudResources& h,const Level& level,CameraPose 
         }
     }
 
+    drawInventory(h,state);
     drawSystems(h,state);
+    const auto timer=level.countdown();
+    if (timer && !state.speaker && !state.noise) {
+        // 1766h writes FFh behind every glyph column on the lower VGA page.
+        const auto text=[&](Slot slot,int x,int y,const Bytes& label,int minutes,int seconds) {
+            int width=0;
+            for (auto c:label) width+=c==0xfd?4:h.glyphs.at(c).width+1;
+            set(slot,{x,y,width,5},-1,{minutes,seconds},[&](Canvas c){c.text(h,label,x,y);});
+        };
+        text(timerTitle,250,196,h.countdownLabel,0,0);
+        auto digits=h.countdownTime;
+        const auto minutes=(*timer)[0],seconds=(*timer)[1];
+        digits.at(0)=26+(minutes/10)%10; digits.at(1)=26+minutes%10;
+        digits.at(3)=26+(seconds/10)%10; digits.at(4)=26+seconds%10;
+        text(timerValue,260,205,digits,minutes,seconds);
+    } else { hide(timerTitle); hide(timerValue); }
     drawPortrait(h,state,elapsed);
     if (state.cursor) {
         const int x=(*state.cursor)[0],y=(*state.cursor)[1];

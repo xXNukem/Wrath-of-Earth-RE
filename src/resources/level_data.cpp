@@ -49,6 +49,15 @@ std::uint8_t LevelData::attribute(unsigned x, unsigned y, unsigned plane) const 
     return decoded_.at((plane / 2) * 0x8000 + y * 256 + (plane % 2) * 128 + x);
 }
 
+std::uint8_t& LevelData::attribute_byte(unsigned x,unsigned y,unsigned plane) {
+    if (x>=128 || y>=128 || plane>=10) throw std::out_of_range("Invalid script attribute coordinates");
+    return decoded_.at((plane/2)*0x8000+y*256+(plane%2)*128+x);
+}
+std::uint8_t& LevelData::face_material_byte(unsigned appearance,unsigned side,unsigned byte) {
+    if (appearance>=256 || side>=4 || byte>=2) throw std::out_of_range("Invalid script face material");
+    return decoded_.at(0x28800+8*appearance+2*side+byte);
+}
+
 std::optional<std::uint32_t> LevelData::library_offset(unsigned slot) const {
     if (slot >= slot_count) throw std::out_of_range("Invalid level library slot");
     const auto start = refs_start + 4 * slot;

@@ -571,7 +571,7 @@ WoE passed all 43 tests in Debug and all 43 in Release with Metal enabled. Vorte
 | IM-026 · Special game mechanics | IM-020D completed the powered scans and A6 exploration edits previously assigned here. [DOS comparison](../systems/hud.md#im-020d--estado-del-traje-y-sonar) |
 | IM-027 · Infrared vision | Service the infrared request using the equipment state and corresponding view palette. |
 | IM-028 / IM-029 · Sound and music | Play scenario and presentation cues. Classify each SPC by its sound or music role. |
-| IM-030 · Menus and configuration | Integrate presentation instructions used by menu and configuration callers. |
+| IM-030 · Menus and configuration | Integrate presentation instructions used by menu and configuration callers. Before public release, modernize input and provide configurable keyboard and mouse bindings, including inventory actions. |
 
 ### IM-020E — Player state and special movement closure
 
@@ -591,6 +591,10 @@ Debug and Release each passed all 48 WoE tests. CPU and Metal matched pixel for 
 ### IM-021E — Phase two closure
 
 The campaign validation covers eleven scripted exits, twelve destination loads, player and script state, resource replacement and the special presentations. The closure records the remaining progression dependencies and the IM-034 Metal memory measurement. [Phase two validation and dependencies](../systems/level-progression.md#cierre-de-la-segunda-fase)
+
+### IM-022B — Inventory and ground objects
+
+`PlaySession` owns the ten slots and their selection. The active level owns the ordered ground records in the fourth instance list. Loading a destination rebuilds that list and retains the session inventory and item catalog. WoE decodes the 77 descriptors and resolves their graphics against the existing 999 sprite and piece banks. The host icon table has 56 entries. IDs 38h–4Ch have no entry in that table. [DOS evidence and format](../systems/inventory.md) · [Resource and slot tests](../../tests/inventory.cpp)
 
 ### IM-016G.2B physical sprite sampling
 

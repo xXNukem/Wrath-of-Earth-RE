@@ -1,4 +1,4 @@
-#include "world/level_script.h"
+#include "world/level.h"
 #include <stdexcept>
 #include <algorithm>
 #include <string>
@@ -31,9 +31,9 @@ std::uint8_t LevelScript::attribute(unsigned x, unsigned y, unsigned plane) cons
 
 class LevelScript::Execution {
 public:
-    Execution(LevelScript& script, const UseTargets& targets, CameraPose pose, const LevelData& level,
-              std::vector<PanelInstance>& panels, ScenarioState& session)
-        : script_(script), targets_(targets), pose_(pose), level_(level), panels_(panels), session_(session) {}
+    Execution(LevelScript& script, const UseTargets& targets, CameraPose pose, Level& level,
+              std::vector<PanelInstance>& panels, ScenarioState& session, const ScriptItems* items)
+        : script_(script), targets_(targets), pose_(pose), level_(level), panels_(panels), session_(session), items_(items) {}
 
     ScriptEffects run(ScriptEvent event) {
         pc_ = static_cast<unsigned>(event);
@@ -42,6 +42,7 @@ public:
             pc_ = entry;
             block(0);
         }
+        if (slots_) items_->inventory.get() = *slots_;
         undo_.clear();
         return std::move(effects_);
     }
@@ -55,14 +56,25 @@ private:
     LevelScript& script_;
     const UseTargets& targets_;
     CameraPose pose_;
-    const LevelData& level_;
+    Level& level_;
     std::vector<PanelInstance>& panels_;
     ScenarioState& session_;
+    const ScriptItems* items_;
+    std::optional<Inventory> slots_; // Publish slot edits only when the whole event succeeds.
     ScriptEffects effects_;
     std::size_t pc_{};
     unsigned steps_{};
     std::vector<std::pair<std::uint8_t*, std::uint8_t>> undo_;
 
+    Inventory& edit_slots() {
+        if (!items_) throw PendingScriptOperation{};
+        if (!slots_) slots_=items_->inventory.get();
+        return *slots_;
+    }
+    void grant(unsigned id) {
+        if (!edit_slots().insert(id)) throw PendingScriptOperation{};
+        effects_.hud.push_back({HudOpcode::message,{},0x300,items_->catalog.get().pickup_text(id)});
+    }
     unsigned byte() { return script_.code_.at(pc_++); }
     unsigned word() {
         const auto low = byte();
@@ -119,6 +131,7 @@ private:
             const auto x = expr(depth+1), y = expr(depth+1);
             return script_.appearance_[cell(x,y)];
         }
+        case 0x0d: return targets_.eventId;
         case 0x0e: return session_.variables[expr(depth+1) & 0x3ff];
         case 0x0f: {
             const auto x1=expr(depth+1), y1=expr(depth+1), x2=expr(depth+1), y2=expr(depth+1);
@@ -134,15 +147,12 @@ private:
         }
         case 0x16: {
             const auto id=expr(depth+1)&255;
-            if (!session_.inventory) throw PendingScriptOperation{};
-            unsigned count=session_.inventory->count(id);
-            for (const auto& r:effects_.removals)
-                if (r.id==id && count) count=r.all ? 0 : count-1;
-            return count;
+            if (!items_) throw PendingScriptOperation{};
+            return (slots_ ? *slots_ : items_->inventory.get()).count(id);
         }
-        case 0x17: {
+        case 0x17: case 0x1a: {
             const auto index=expr(depth+1);
-            const auto& hits=targets_.centeredPanels;
+            const auto& hits=op==0x17 ? targets_.centeredPanels : targets_.centeredCells;
             return std::find(hits.begin(),hits.end(),index)!=hits.end() ? 0xffff : 0;
         }
         case 0x18: {
@@ -184,6 +194,20 @@ private:
             if (index == 0xff) return;
         }
         throw std::runtime_error("Cyclic script panel chain");
+    }
+
+    void rectangle(unsigned op) {
+        const auto x1=expr(0),y1=expr(0),x2=expr(0),y2=expr(0),value=expr(0);
+        if (std::max({x1,y1,x2,y2})>=128) throw std::out_of_range("Script map rectangle");
+        for (auto y=std::min(y1,y2);y<=std::max(y1,y2);++y)
+            for (auto x=std::min(x1,x2);x<=std::max(x1,x2);++x) {
+                if (op==0x2f) write(script_.appearance_[cell(x,y)],value);
+                else if (op==0x0e) write(level_.attribute_byte(x,y,1),value);
+                else {
+                    auto& terrain=level_.attribute_byte(x,y,5);
+                    write(terrain,(terrain&15)|(value<<4));
+                }
+            }
     }
 
     void block(unsigned depth) {
@@ -255,9 +279,75 @@ private:
             case 0x24: case 0x25: case 0x26:
                 hudCommand(static_cast<HudOpcode>(op));
                 break;
-            case 0x1d: case 0x27:
-                effects_.removals.push_back({expr(0)&255,op==0x27});
+            case 0x0b: {
+                const auto x=expr(0),y=expr(0),value=expr(0);
+                write(level_.attribute_byte(x,y,1),value);
                 break;
+            }
+            case 0x0e: case 0x14: case 0x2f: rectangle(op); break;
+            case 0x15: { // The sixth operand indexes the same scenario text directory as 26h.
+                discard(5);
+                const auto text=expr(0);
+                expr(0); // voice resource
+                HudCommand speech{HudOpcode::conversation};
+                read_text(speech,text);
+                effects_.hud.push_back(std::move(speech));
+                break;
+            }
+            case 0x16: {
+                const auto index=expr(0),enabled=expr(0);
+                auto& flags=level_.script_instances().entities.at(index).raw[16];
+                write(flags,(flags&0x7f)|(enabled?0x80:0));
+                break;
+            }
+            case 0x17: case 0x2d: {
+                const auto index=expr(0),x=expr(0),y=expr(0);
+                auto& list=level_.script_instances();
+                if (op==0x17) {
+                    auto& record=list.cells.at(index).raw;
+                    write(record[0],x); write(record[1],y);
+                } else {
+                    // A previous pickup can shorten the original indexed ground list.
+                    if (index>=list.ground.size()) break;
+                    auto& record=list.ground[index].raw;
+                    write(record[1],x); write(record[2],y);
+                }
+                break;
+            }
+            case 0x1b: {
+                auto& carried=level_.script_instances().entities.at(expr(0)).raw[19];
+                if (carried!=Inventory::empty) {
+                    grant(carried&0x7f);
+                    write(carried,Inventory::empty);
+                }
+                break;
+            }
+            case 0x1c: grant(expr(0)&0x7f); break;
+            case 0x28: write(session_.showCountdown,1); break;
+            case 0x2e: write(session_.pickupHint,expr(0)); break;
+            case 0x32: {
+                const auto id=expr(0),enabled=expr(0);
+                const auto& r=level_.instances().cells.at(id).raw;
+                auto& passage=script_.passage_[cell(r[0],r[1])];
+                write(passage,(passage&15)|(enabled?16:0));
+                break;
+            }
+            case 0x35: {
+                const auto appearance=expr(0),side=expr(0)&3,value=expr(0);
+                write(level_.face_material_byte(appearance,side,0),value);
+                write(level_.face_material_byte(appearance,side,1),value>>8);
+                break;
+            }
+            case 0x36: {
+                auto& slots=edit_slots();
+                slots.clear(slots.selected());
+                break;
+            }
+            case 0x1d: case 0x27: {
+                const auto id=expr(0)&255;
+                if (items_) edit_slots().remove(id,op==0x27);
+                break;
+            }
             case 0x29: case 0x2a: case 0x2b: case 0x38:
                 hudCommand(static_cast<HudOpcode>(op));
                 break;
@@ -275,19 +365,23 @@ private:
             (op == HudOpcode::redraw || op == HudOpcode::restore || op==HudOpcode::whiteFlash || op==HudOpcode::finale) ? 0 : 1;
         for (unsigned i=0; i<count; ++i) command.args[i]=expr(0);
         if (op==HudOpcode::text || op==HudOpcode::message) {
-            const auto next=pc_;
-            pc_=0x16;
-            const auto directory=word();
-            pc_=directory+2*command.args[op==HudOpcode::text ? 0 : 2];
-            pc_=word();
-            command.duration=word();
-            for (auto c=byte(); c!=0xff; c=byte()) {
-                if ((c>44 || (c==44 && op==HudOpcode::message)) && c<0xfc) throw std::runtime_error("Invalid scenario glyph");
-                command.glyphs.push_back(c);
-            }
-            pc_=next;
+            read_text(command,command.args[op==HudOpcode::text ? 0 : 2]);
         }
         effects_.hud.push_back(std::move(command));
+    }
+    void read_text(HudCommand& command,unsigned index) {
+        const auto next=pc_;
+        pc_=0x16;
+        const auto directory=word();
+        pc_=directory+2*index;
+        pc_=word();
+        command.duration=word();
+        for (auto c=byte(); c!=0xff; c=byte()) {
+            if ((c>44 || (c==44 && command.op==HudOpcode::message)) && c<0xfc)
+                throw std::runtime_error("Invalid scenario glyph");
+            command.glyphs.push_back(c);
+        }
+        pc_=next;
     }
     void discard(unsigned count) {
         while (count--) expr(0);
@@ -295,9 +389,9 @@ private:
 };
 
 ScriptEffects LevelScript::run(ScriptEvent event, const UseTargets& targets, CameraPose pose,
-                               const LevelData& level, std::vector<PanelInstance>& panels, ScenarioState& session) {
+                               Level& level, std::vector<PanelInstance>& panels, ScenarioState& session, const ScriptItems* items) {
     try {
-        return Execution(*this,targets,pose,level,panels,session).run(event);
+        return Execution(*this,targets,pose,level,panels,session,items).run(event);
     } catch (const PendingScriptOperation&) {
         return {};
     }

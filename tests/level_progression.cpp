@@ -11,13 +11,6 @@ void require(bool ok, const char* message) {
     if (!ok) throw std::runtime_error(message);
 }
 
-// Controlled input to the interpreter boundary, as in the IM-021A probes.
-struct InventoryProbe : ScriptInventory {
-    unsigned held{};
-    unsigned count(unsigned id) const override { return id==46 ? held : 0; }
-    void remove(unsigned id, bool) noexcept override { if (id==46) held=0; }
-};
-
 CameraPose center(unsigned x, unsigned y) {
     return {(x<<16)+0x8000,(y<<16)+0x8000,0};
 }
@@ -44,6 +37,21 @@ void progression_limits() {
     try { last.update_interaction(4,true,{}); }
     catch (const std::out_of_range&) { rejected=true; }
     require(rejected && !last.requested_level() && last.attribute(1,2,3)==0,"Transition beyond 00B");
+    Inventory inventory;
+    ItemCatalog catalog{};
+    auto badGrant=attempt(0,{3,0,1,0,2,0,42,0x1c,0,0x0d,0x1c,0,0x7f,4});
+    badGrant.bind_inventory(inventory,catalog);
+    rejected=false;
+    try { badGrant.update_interaction(4,true,{}); }
+    catch (const std::out_of_range&) { rejected=true; }
+    require(rejected && !inventory.count(13) && badGrant.attribute(1,2,3)==0 &&
+            badGrant.take_hud_commands().empty(),"Invalid item grant committed a partial event");
+    for (unsigned i=0;i<Inventory::capacity;++i) inventory.insert(7);
+    auto full=attempt(0,{3,0,1,0,2,0,42,0x1c,0,13,4});
+    full.bind_inventory(inventory,catalog);
+    full.update_interaction(4,true,{});
+    require(inventory.count(7)==10 && full.attribute(1,2,3)==0 &&
+            full.take_hud_commands().empty(),"Full inventory published a scripted grant");
     std::filesystem::remove("im021b-limits.rsc");
 }
 
@@ -56,7 +64,7 @@ void campaign(const char* root) {
     };
     PlaySession play(root);
     const auto& session=play.scenario;
-    InventoryProbe inventory;
+
     unsigned next=0;
     for (unsigned i=0;i<LevelData::level_count;++i) {
         require(next==i,"Wrong successor");
@@ -109,7 +117,7 @@ void campaign(const char* root) {
             use(90,26,2); blocked();
             session->variables[2]=5;
             play.player.health=0xb321;
-            PlaySimulation sim(p,level,assets.camera,play);
+            PlaySimulation sim(p,level,assets.camera,play,assets.items);
             sim.reset(0);
             sim.set_use_targets({{},WallTarget{90,26,2},{}});
             // The previous unsuccessful use started the original 100h-tick cooldown.
@@ -121,7 +129,7 @@ void campaign(const char* root) {
         case 6: {
             require(!session->variables[2] && session->variables[4]==5,"006 initialization after 005");
             level.update_cell(center(55,114)); blocked();
-            PlaySimulation sim(center(56,114),level,assets.camera,play);
+            PlaySimulation sim(center(56,114),level,assets.camera,play,assets.items);
             sim.reset(0);
             sim.advance(16000000);
             break;
@@ -140,11 +148,17 @@ void campaign(const char* root) {
             use(19,127,1); blocked(); use(19,127,2); break;
         }
         case 9: use(0,44,3); break;
-        case 10:
+        case 10: {
+            PlaySimulation sim(p,level,assets.camera,play,assets.items);
             use(106,127,2); blocked();
-            session->inventory=&inventory; use(106,127,2); blocked();
-            inventory.held=1; use(106,127,2);
-            require(!inventory.held,"Item removal was not committed"); break;
+            sim.relocate(center(22,121),0);
+            sim.key(SDL_SCANCODE_P,true);
+            require(play.inventory.count(46)==1,"Key pickup at DOS position");
+            play.inventory.select(9);
+            use(106,127,2);
+            require(!play.inventory.count(46),"Item removal was not committed");
+            break;
+        }
         case 11:
             level.update_cell(p); level.update_periodic(64,p); blocked();
             require(session->variables[257]==2,"Final entry script"); return;

@@ -32,8 +32,6 @@ void Level::reveal(unsigned x,unsigned y) {
 }
 
 bool Level::publish(ScriptEffects effects) {
-    if (session_->inventory)
-        for (const auto& removal : effects.removals) session_->inventory->remove(removal.id, removal.all);
     if (effects.reposition) reposition_=effects.reposition;
     if (effects.nextLevel) requestedLevel_ = number() + 1;
     for (auto& command:effects.hud) hudCommands_.push_back(std::move(command));
@@ -41,14 +39,28 @@ bool Level::publish(ScriptEffects effects) {
 }
 
 ScriptEffects Level::execute(ScriptEvent event, CameraPose pose, const UseTargets& targets) {
-    return script_->run(event,targets,pose,*this,doors.panels_,*session_);
+    return script_->run(event,targets,pose,*this,doors.panels_,*session_,items_ ? &*items_ : nullptr);
 }
 
 void Level::initialize_script(CameraPose pose) {
     if (script_) return;
-    LevelScript script(*this);
-    publish(script.run(ScriptEvent::initialize,{},pose,*this,doors.panels_,*session_));
-    script_.emplace(std::move(script));
+    session_->showCountdown=0;
+    script_.emplace(*this);
+    try { publish(execute(ScriptEvent::initialize,pose)); }
+    catch (...) { script_.reset(); throw; }
+}
+
+void Level::item_event(ScriptEvent event, unsigned id, CameraPose pose, UseTargets targets) {
+    initialize_script(pose);
+    if (event!=ScriptEvent::itemUse) targets.wall.reset();
+    targets.eventId = id;
+    publish(execute(event,pose,targets));
+}
+
+bool Level::pickup_hint(CameraPose pose,const UseTargets& targets) {
+    initialize_script(pose);
+    publish(execute(ScriptEvent::pickupHint,pose,targets));
+    return session_->pickupHint!=0;
 }
 
 bool Level::update_cell(CameraPose pose) {
@@ -65,6 +77,21 @@ bool Level::update_interaction(unsigned ticks, bool use, const UseTargets& targe
     const auto pose=start_pose();
     update_periodic(ticks,pose);
     return update_use(ticks,use,targets,pose);
+}
+
+void Level::advance_countdown(unsigned ticks) {
+    // 1704h: minute, second and fractional PIT bytes at V[509..511].
+    auto& v=session_->variables;
+    while (ticks && (v[509] || v[510] || v[511])) {
+        const auto step=std::min(ticks,255u);
+        if (v[511]<step) {
+            if (v[510]) --v[510];
+            else if (v[509]) { --v[509]; v[510]=59; }
+            else { v[511]=0; return; }
+        }
+        v[511]=std::uint8_t(v[511]-step);
+        ticks-=step;
+    }
 }
 
 void Level::update_periodic(unsigned ticks, CameraPose pose) {
@@ -96,6 +123,19 @@ bool Level::interact(const UseTargets& targets,bool keyboard, CameraPose pose) {
     auto effects = execute(ScriptEvent::use, pose, targets);
     if (keyboard) useWait_ = 0x100;
     return publish(std::move(effects));
+}
+
+std::optional<unsigned> Level::nearby_speaker(CameraPose pose) const {
+    // E1F8h/E56Ah: the last eligible record in the inclusive 13332h square wins.
+    std::optional<unsigned> speaker;
+    const auto& entities=instances().entities;
+    for (unsigned i=0;i<entities.size();++i) {
+        const auto& e=entities[i];
+        if (e.dispatch()>1 || (e.flags()&0xc0)!=0x80) continue;
+        if (std::abs(std::int64_t(e.x())-pose.x)<=0x9999 && std::abs(std::int64_t(e.y())-pose.y)<=0x9999)
+            speaker=i;
+    }
+    return speaker;
 }
 
 bool Level::occupied(std::int64_t x, std::int64_t y) const {

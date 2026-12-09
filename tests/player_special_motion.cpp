@@ -59,8 +59,9 @@ void special_motion(const std::filesystem::path& directory) {
     PlayerMotion leaving({0x210200,0x7a8000,0x123});
     leaving.update({},8,level,camera);
     check(leaving.pose().x==0x20fe00 && leaving.pose().y==0x7a8000);
+    const auto items=ItemCatalog::load(archive,directory/"WOE.EXE");
     PlaySession session(directory);
-    PlaySimulation sim({0x208000,0x608000,0},level,camera,session);
+    PlaySimulation sim({0x208000,0x608000,0},level,camera,session,items);
     sim.reset(0);
     for (auto key:{SDL_SCANCODE_UP,SDL_SCANCODE_D,SDL_SCANCODE_LEFT}) sim.key(key,true);
     sim.advance(16000000);

@@ -21,6 +21,7 @@ add_library(woe_resources STATIC
     src/resources/panorama.cpp
     src/resources/projection_tables.cpp
     src/resources/plane_tables.cpp
+    src/resources/item_catalog.cpp
     src/resources/instances.cpp
     src/resources/sprites.cpp
     src/resources/level_data.cpp
@@ -92,6 +93,12 @@ if(BUILD_TESTING)
     add_test(NAME level_synthetic COMMAND level_test)
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_executable(inventory_test tests/inventory.cpp)
+    target_link_libraries(inventory_test PRIVATE woe_resources)
+    add_test(NAME inventory_slots COMMAND inventory_test)
+    if(EXISTS "${rsc_original}" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+        add_test(NAME inventory_resources COMMAND inventory_test "${PROJECT_SOURCE_DIR}/original")
+    endif()
     add_executable(hud_resources_test tests/hud_resources.cpp)
     target_link_libraries(hud_resources_test PRIVATE woe_resources)
     add_test(NAME hud_bank_synthetic COMMAND Python3::Interpreter -B
@@ -101,6 +108,27 @@ if(BUILD_TESTING)
         target_link_libraries(player_state_test PRIVATE woe_player)
         add_test(NAME player_state_dos COMMAND player_state_test "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
         if(EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
+            add_executable(inventory_access_test tests/inventory_access.cpp src/app/play_input.cpp)
+            target_link_libraries(inventory_access_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME inventory_access_dos COMMAND inventory_access_test "${PROJECT_SOURCE_DIR}/original")
+            add_executable(item_actions_test tests/item_actions.cpp src/app/play_input.cpp)
+            target_link_libraries(item_actions_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME item_actions_dos COMMAND item_actions_test "${PROJECT_SOURCE_DIR}/original")
+            if(TARGET Vortex::GPU)
+                add_test(NAME item_actions_metal COMMAND item_actions_test "${PROJECT_SOURCE_DIR}/original" --metal)
+            endif()
+            set(inventory_evidence "${PROJECT_SOURCE_DIR}/research/validation/im022d")
+            if(EXISTS "${inventory_evidence}/use/captures/woe_005.raw1.png")
+                add_executable(inventory_hud_test tests/inventory_hud.cpp src/app/play_input.cpp)
+                target_link_libraries(inventory_hud_test PRIVATE woe_scene Vortex::InputSDL)
+                foreach(backend cpu metal)
+                    if(backend STREQUAL "cpu" OR TARGET Vortex::GPU)
+                        add_test(NAME inventory_hud_${backend}_dos COMMAND Python3::Interpreter -B
+                            "${PROJECT_SOURCE_DIR}/tests/inventory_hud_dos.py" $<TARGET_FILE:hud_instruments_test>
+                            $<TARGET_FILE:inventory_hud_test> "${PROJECT_SOURCE_DIR}/original" "${inventory_evidence}" ${backend})
+                    endif()
+                endforeach()
+            endif()
             add_executable(level_progression_test tests/level_progression.cpp src/app/play_input.cpp)
             target_link_libraries(level_progression_test PRIVATE woe_scene Vortex::InputSDL)
             add_executable(level_transition_lifetime_test tests/level_transition_lifetime.cpp src/app/play_input.cpp)

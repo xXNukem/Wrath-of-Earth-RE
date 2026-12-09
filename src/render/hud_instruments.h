@@ -26,8 +26,8 @@ private:
         int key=0;
         std::vector<int> signature;
     };
-    enum Slot { mode, message, modeName, gauge0, transition=gauge0+6, map=transition+65, marks, places, marker, compass, stride,
-                coordinateX, coordinateY, needle, contact, mapButtons, radius, systemLabel, systemDiagram=systemLabel+8, systemGauge, compactIcon, portrait, cursor, count };
+    enum Slot { mode, message, talkIcon, groundName, pickupIcon, modeName, gauge0, transition=gauge0+6, map=transition+65, marks, places, marker, compass, stride,
+                coordinateX, coordinateY, needle, contact, mapButtons, radius, systemLabel, systemDiagram=systemLabel+8, systemGauge, inventoryRow, inventoryIcon=inventoryRow+10, inventoryDrop, inventoryUse, compactIcon, timerTitle, timerValue, portrait, cursor, count };
     std::array<Patch,count> patches_;
     std::vector<vortex::IndexedRect> dirty_;
     template<class Draw> void set(Slot,vortex::IndexedRect,int,std::initializer_list<int>,Draw);
@@ -45,6 +45,7 @@ private:
     HudTextInk lastInk_=HudTextInk::normal;
     std::array<std::optional<HudPoint>,26> lastMarks_{};
     void drawTransitions(const HudResources&,const HudPanelPlayback&);
+    void drawInventory(const HudResources&,const HudReadouts&);
     void drawSystems(const HudResources&,const HudReadouts&);
     void drawGauges(const HudResources&,const HudReadouts&,bool blink);
     void drawSearch(const HudResources&,CameraPose,unsigned stride,const HudReadouts&);

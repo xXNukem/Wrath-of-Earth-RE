@@ -3,19 +3,43 @@
 #include <string_view>
 
 namespace woe {
-// Isolated DOS probe inputs. All three paths still dispatch the original level events.
-enum class CampaignReplay { none, exit003, alternate003, finale00b };
+// Isolated DOS probe inputs for manual checks through the normal play loop.
+enum class CampaignReplay { none, exit003, alternate003, finale00b, liftModule, mediPack, artifact, cards };
 inline CampaignReplay campaign_replay(std::string_view name) {
     if (name=="003-exit") return CampaignReplay::exit003;
     if (name=="003-alt") return CampaignReplay::alternate003;
     if (name=="00B-final") return CampaignReplay::finale00b;
-    throw std::invalid_argument("Expected 003-exit, 003-alt or 00B-final");
+    if (name=="000-cards") return CampaignReplay::cards;
+    if (name=="005-module") return CampaignReplay::liftModule;
+    if (name=="009-medipack") return CampaignReplay::mediPack;
+    if (name=="009-artifact") return CampaignReplay::artifact;
+    throw std::invalid_argument("Unknown replay name");
 }
-inline unsigned replay_level(CampaignReplay replay) { return replay==CampaignReplay::finale00b ? 11 : 3; }
+inline unsigned replay_level(CampaignReplay replay) {
+    switch (replay) {
+    case CampaignReplay::cards: return 0;
+    case CampaignReplay::finale00b: return 11;
+    case CampaignReplay::liftModule: return 5;
+    case CampaignReplay::mediPack: case CampaignReplay::artifact: return 9;
+    default: return 3;
+    }
+}
 inline void prepare_replay(CampaignReplay replay,PlaySession& session,PlaySimulation& sim,
                            const Level& level,std::uint64_t now) {
     if (replay==CampaignReplay::none) return;
-    if (replay==CampaignReplay::finale00b) {
+    if (replay==CampaignReplay::cards) {
+        session.inventory.insert(7);
+        session.inventory.insert(8);
+        sim.relocate({0x758000,0x498000,0xc00},now);
+    } else if (replay==CampaignReplay::liftModule) {
+        sim.relocate({0x5c8000,0x728000,0x400},now);
+    } else if (replay==CampaignReplay::mediPack) {
+        session.player.health=0x4200;
+        sim.relocate({0x4b8000,0x188000,0},now);
+    } else if (replay==CampaignReplay::artifact) {
+        session.player.condition(SuitSystem::shield)=0x4000;
+        sim.relocate({0x408000,0x3e8000,0},now);
+    } else if (replay==CampaignReplay::finale00b) {
         session.scenario->entityDispatch=[](const LevelData& data,unsigned id) -> unsigned {
             const auto stored=data.instances().entities.at(id).dispatch();
             return data.number()==11 && id>=8 && id<=11 ? (stored&0xf8)|5 : stored;

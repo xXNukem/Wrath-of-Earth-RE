@@ -17,6 +17,11 @@ public:
     bool damageSuppressed{}; // GS:14639h gates losses after the exposure flash.
     std::uint16_t& condition(SuitSystem system) { return systems_.at(static_cast<unsigned>(system)); }
     std::uint16_t condition(SuitSystem system) const { return systems_.at(static_cast<unsigned>(system)); }
+    bool recharge(std::uint16_t gain);
+    bool heal(unsigned gain);
+    void restore_suit() { systems_.fill(0xffff); }
+    bool activate_ecm();
+    unsigned ecm_intervals() const { return ecmIntervals_; }
     InstrumentStatus hud_status() const;
     InstrumentStatus radar_status() const;
     std::uint16_t exposure_ticks() const { return exposureTicks_; }
@@ -32,6 +37,6 @@ private:
     std::uint16_t exposureTicks_{};
     std::uint8_t difficulty_, radiationFlash_{}, temperatureFlash_{};
     void expose(const Exposure&, unsigned index, std::uint8_t& flash, GameRandom&);
-    void recharge(std::uint16_t gain);
+    std::uint8_t ecmIntervals_{};
 };
 }
