@@ -29,7 +29,7 @@ TextureSlots read_slots(TextureLibrary& library, const Level& next, const LevelA
 LevelAssets::LevelAssets(const std::filesystem::path& directory, unsigned number, std::shared_ptr<ScenarioState> session, std::shared_ptr<const HudBank> bank)
     : archive_(directory/"WOE.RSC"), library_(directory/"WOE.LIB"),
       session_(session ? std::move(session) : std::make_shared<ScenarioState>()),
-      level(Level::load(archive_,number,library_.size(),session_)),
+      actors(ActorCatalog::load(directory/"WOE.EXE")), level(load_level(number)),
       items(ItemCatalog::load(archive_,directory/"WOE.EXE")),
       commonBank(bank ? std::move(bank) : std::make_shared<HudBank>(HudBank::load(archive_))),
       palette(NormalPalette::load(archive_,directory/"WOE.EXE")), shade_tables(archive_),
@@ -41,8 +41,15 @@ LevelAssets LevelAssets::load(const std::filesystem::path& directory, unsigned n
     return LevelAssets(directory,number,std::move(session),std::move(bank));
 }
 
-LevelContents LevelAssets::prepare_level(unsigned number) {
+Level LevelAssets::load_level(unsigned number) {
     auto next=Level::load(archive_,number,library_.size(),session_);
+    for (const auto& actor : next.instances().entities)
+        actors.profile(number,actor.base());
+    return next;
+}
+
+LevelContents LevelAssets::prepare_level(unsigned number) {
+    auto next=load_level(number);
     auto nextSky=sky.with_image(next.panorama_stream());
     auto nextTextures=read_slots(library_,next,this);
     return {std::move(next),std::move(nextTextures),std::move(nextSky)};

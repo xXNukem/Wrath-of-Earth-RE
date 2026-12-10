@@ -47,6 +47,47 @@ std::vector<Record> read_list(const std::vector<std::uint8_t>& decoded, unsigned
 std::int32_t EntitySpriteInstance::x() const { return coordinate(raw.data()); }
 std::int32_t EntitySpriteInstance::y() const { return coordinate(raw.data() + 4); }
 
+std::uint32_t EntitySpriteInstance::door_link() const { return dword(raw.data()+0x1c); }
+
+ActorFrames EntitySpriteInstance::frames(ActorSequence sequence) const {
+    const bool directional=direction_selector()==1;
+    if (direction_selector()>1) throw std::runtime_error("Unknown actor sprite family");
+    const unsigned views=directional ? 8 : 1;
+    const unsigned idle=raw[0x0b], walk=raw[0x09];
+    unsigned first=base(), count=idle;
+    if (sequence==ActorSequence::walk) {
+        first+=idle*views;
+        count=walk;
+    } else if (sequence==ActorSequence::attack) {
+        first+=(idle+walk)*views;
+        count=raw[0x0a];
+    }
+    if (first>UINT16_MAX) throw std::runtime_error("Invalid actor sprite base");
+    return {static_cast<std::uint16_t>(first),count,directional && sequence!=ActorSequence::attack};
+}
+
+ActorFrames EntitySpriteInstance::current_frames() const {
+    // N_NORM:2EB6 bypasses the state selector while waiting at a door.
+    if (dispatch() & 8) return frames(ActorSequence::idle);
+    switch (dispatch()) {
+    case 0: return frames(ActorSequence::idle);
+    case 1: case 2: return frames(ActorSequence::walk);
+    case 3: return frames(ActorSequence::attack);
+    default: throw std::runtime_error("Unsupported actor sprite state");
+    }
+}
+
+void EntitySpriteInstance::advance_animation(bool cycle,bool action) {
+    const unsigned state=dispatch();
+    if (state==3) {
+        // DA25h leaves the terminal phase for the decision routine in the same pass.
+        if (action) ++raw[0x11];
+    } else if (cycle && (state<=2 || (state>=8 && state<=13))) {
+        const auto count=(state==1 || state==2) ? raw[0x09] : raw[0x0b];
+        if (++raw[0x11]>=count) raw[0x11]=0;
+    }
+}
+
 LevelInstances decode_instances(const std::vector<std::uint8_t>& decoded) {
     if (decoded.size() < payload + payload_size)
         throw std::runtime_error("Truncated level instance block");

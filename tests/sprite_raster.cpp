@@ -1,5 +1,7 @@
 #include "render/level_renderer.h"
 #include "door_render_cycle.h"
+#include "world/actor_decision.h"
+#include "resources/game_random.h"
 #include "render/sprites/sprite_raster.h"
 #include "resources/rsc_archive.h"
 #include <vortex/render/first_person/render_workers.h>
@@ -89,6 +91,59 @@ void exercise(const woe::ShadeTables& shades, unsigned threads, int scale) {
           pixel(129,82) == colors[255], "Alternate logical parity");
 }
 
+template<class Draw>
+void compare_actor_animation(woe::LevelAssets& assets,woe::LevelRenderer& scene,
+                             const std::filesystem::path& directory,Draw draw) {
+    // Keep a fixed view of Rad-out 17 while his own simulation changes sequence.
+    const woe::CameraPose radView{0x648000,0x0b8000,0x800};
+    woe::GameRandom general(directory/"WOE.RSC"), heading(directory/"WOE.RSC",woe::RandomTable::actorHeading);
+    woe::ActorStep step{radView,4,1,false,assets.actors,general,heading};
+    const auto& rad=assets.level.actor(17);
+    assets.level.update_actor(17,step);
+    const auto bank=assets.level.sprites();
+    vortex::sprites::Bank measured;
+    measured.images.resize(1);
+    auto& image=measured.images.front();
+    image.texture.width=image.texture.height=64;
+    const std::vector<woe::WorldSprite> none;
+    const woe::SpriteBatch empty{measured,none};
+    const auto background=scene.render(radView,woe::Shading::original_static,&empty).pixels;
+    auto sample=[&](unsigned state,unsigned phase) {
+        check(rad.dispatch()==state && rad.group()==phase,"Unexpected Rad-out sequence");
+        const auto record=rad.raw;
+        auto pixels=draw(radView);
+        // N_NORM:2ECBh in DOSBox-X, heading 800h and actor orientation 6.
+        constexpr unsigned walking[]{246,254,262,270};
+        const auto& original=bank.at(state==2 ? walking[phase] : 272+phase);
+        image.indices.assign(original.begin(),original.end());
+        const std::vector<woe::WorldSprite> onlyRad{{rad.x(),rad.y(),0,0,
+            assets.level.attribute(rad.cell_x(),rad.cell_y(),0),{},false,{}}};
+        const woe::SpriteBatch isolated{measured,onlyRad};
+        const auto expected=scene.render(radView,woe::Shading::original_static,&isolated).pixels;
+        unsigned opaque=0;
+        for (std::size_t i=0;i<expected.size();++i) if (expected[i]!=background[i]) {
+            ++opaque;
+            check(pixels[i]==expected[i],"Visible Rad-out differs from the DOS-selected image");
+        }
+        check(opaque>0,"Rad-out must be visible");
+        check(rad.raw==record,"Presentation changed the live actor");
+    };
+    sample(2,0);
+    auto advance=[&](unsigned ticks,unsigned state,unsigned phase) {
+        assets.level.accrue_animation_ticks(ticks);
+        assets.level.sample_animations(radView);
+        assets.level.update_actor(17,step);
+        sample(state,phase);
+    };
+    for (unsigned phase=1;phase<4;++phase) advance(60,2,phase);
+    step.player.x=rad.x();
+    step.player.y=rad.y();
+    assets.level.update_actor(17,step);
+    sample(3,0);
+    advance(30,3,1);
+    advance(30,3,2);
+}
+
 #ifdef WOE_GPU
 void compare_metal(const std::filesystem::path& directory, int scale) {
     check(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
@@ -144,6 +199,7 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
             check(std::equal(row,row+view.width(),expected.begin()+y*view.width()),"CPU/Metal RGBA mismatch");
         }
         check(SDL_SetRenderTarget(presenter.get(),nullptr),SDL_GetError());
+        return expected;
     };
     for (auto shading : {woe::Shading::original_static, woe::Shading::unshaded})
         compare(pose, shading, &batch);
@@ -173,6 +229,9 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     check(assets.level.attribute(83,36,3) == 0x3a, "Reactivated wall appearance");
     compare(fieldControl, woe::Shading::original_static, nullptr);
     compare(fieldPanel, woe::Shading::original_static, nullptr);
+    compare_actor_animation(assets,scene,directory,[&](woe::CameraPose camera) {
+        return compare(camera,woe::Shading::original_static,nullptr);
+    });
     if (scale == 1) {
         auto sparse = woe::LevelAssets::load(directory);
         const int slot = scene.render(pose).hits.at(view.width() / 2).slot;
@@ -202,7 +261,8 @@ int main(int argc, char** argv) try {
     for (int scale = 2; scale <= 5; ++scale) exercise(shades, 4, scale);
     if (std::filesystem::exists(std::filesystem::path(argv[1]).parent_path() / "WOE.LIB") &&
         std::filesystem::exists(std::filesystem::path(argv[1]).parent_path() / "WOE.EXE")) {
-        const auto assets = woe::LevelAssets::load(std::filesystem::path(argv[1]).parent_path());
+        const auto directory=std::filesystem::path(argv[1]).parent_path();
+        auto assets = woe::LevelAssets::load(directory);
         woe::LevelRenderer renderer(assets, 2);
         // Original VGA frames with only the requested node families dispatched.
         auto check_dos_frame = [&](std::optional<woe::CameraPose> pose, std::uint64_t reference) {
@@ -232,6 +292,9 @@ int main(int argc, char** argv) try {
         image.indices.assign(4096, 0);
         after = renderer.render(pose, woe::Shading::original_static, &batch);
         check(after.pixels == before.pixels, "Transparent sprite preserves the world frame");
+        compare_actor_animation(assets,renderer,directory,[&](woe::CameraPose camera) {
+            return renderer.render(camera).pixels;
+        });
     }
     return 0;
 } catch (const std::exception& e) {

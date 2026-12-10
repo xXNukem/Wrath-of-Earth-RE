@@ -1,5 +1,6 @@
 #include "world/level.h"
 #include <algorithm>
+#include <vortex/core/rational_time.h>
 #include <cstdlib>
 namespace woe {
 Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session) {
@@ -12,10 +13,24 @@ Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize,
     for (std::size_t i = 0; i < level.instances().entities.size(); ++i) {
         const auto& record = level.instances().entities[i];
         const unsigned x = record.cell_x(), y = record.cell_y();
-        if ((record.dispatch() & 7) < 4 && x < 128 && y < 128)
+        if (record.state() < 4 && x < 128 && y < 128)
             level.occupants_[y * 128 + x] = static_cast<int>(i);
     }
     return level;
+}
+
+// 2D6Bh adds CL to the native byte counters. D860h samples them at the
+// beginning of the next simulation pass, before the next player/actor decisions.
+void Level::accrue_animation_ticks(std::uint16_t elapsed) {
+    actorCycleTicks_+=static_cast<std::uint8_t>(elapsed);
+    doors.ticks_+=static_cast<std::uint8_t>(elapsed);
+}
+
+void Level::sample_animations(CameraPose player) {
+    const bool cycle=vortex::consumeSampleInterval(actorCycleTicks_,60);
+    const bool action=doors.sample_phase(player.x>>16,player.y>>16);
+    if (!cycle && !action) return;
+    for (auto& actor:instances_.entities) actor.advance_animation(cycle,action);
 }
 
 std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
@@ -140,20 +155,36 @@ std::optional<unsigned> Level::nearby_speaker(CameraPose pose) const {
 }
 
 bool Level::occupied(std::int64_t x, std::int64_t y) const {
+    return occupied(x,y,0x6800,-1);
+}
+
+bool Level::occupied(std::int64_t x,std::int64_t y,int radius,int vacatedCell) const {
+    return find_occupant(x,y,radius,vacatedCell,false,{}).has_value();
+}
+
+std::optional<unsigned> Level::projectile_occupant(std::int64_t x,std::int64_t y,std::optional<unsigned> owner) const {
+    return find_occupant(x,y,0x6800,-1,true,owner);
+}
+
+std::optional<unsigned> Level::find_occupant(std::int64_t x,std::int64_t y,int radius,int vacatedCell,
+                                              bool projectile,std::optional<unsigned> owner) const {
     constexpr int extent = 128 << 16;
-    if (x < 0 || y < 0 || x >= extent || y >= extent) return false;
+    if (x < 0 || y < 0 || x >= extent || y >= extent) return {};
     const int cx = static_cast<int>(x >> 16), cy = static_cast<int>(y >> 16);
+    if (vacatedCell>=0 && cy*128+cx!=vacatedCell && occupants_[cy*128+cx]>=0) return occupants_[cy*128+cx];
     for (int row = std::max(0, cy - 1); row <= std::min(127, cy + 1); ++row) {
         for (int col = std::max(0, cx - 1); col <= std::min(127, cx + 1); ++col) {
-            const int index = occupants_[row * 128 + col];
+            const int cell=row*128+col;
+            if (cell==vacatedCell) continue;
+            const int index=occupants_[cell];
             if (index < 0) continue;
             const auto& entity = instances().entities[index];
-            constexpr int radius = 0x6800;
+            if (projectile && (owner==unsigned(index) || entity.dispatch()==4)) continue;
             if (std::abs(x - entity.x()) <= radius && std::abs(y - entity.y()) <= radius)
-                return true;
+                return index;
         }
     }
-    return false;
+    return {};
 }
 
 }

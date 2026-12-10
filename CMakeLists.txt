@@ -22,7 +22,9 @@ add_library(woe_resources STATIC
     src/resources/projection_tables.cpp
     src/resources/plane_tables.cpp
     src/resources/item_catalog.cpp
+    src/resources/projectile_catalog.cpp
     src/resources/weapon_catalog.cpp
+    src/resources/actor_catalog.cpp
     src/resources/instances.cpp
     src/resources/sprites.cpp
     src/resources/level_data.cpp
@@ -32,7 +34,7 @@ add_library(woe_resources STATIC
 target_include_directories(woe_resources PUBLIC src)
 target_link_libraries(woe_resources PRIVATE Vortex::Core)
 
-add_library(woe_world STATIC src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
+add_library(woe_world STATIC src/world/projectiles.cpp src/world/actor_motion.cpp src/world/actor_decision.cpp src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
 target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 
 add_library(woe_camera STATIC src/geometry/camera.cpp)
@@ -113,6 +115,15 @@ if(BUILD_TESTING)
         target_link_libraries(player_state_test PRIVATE woe_player)
         add_test(NAME player_state_dos COMMAND player_state_test "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
         if(EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
+            add_executable(actor_motion_test tests/actor_motion.cpp)
+            target_link_libraries(actor_motion_test PRIVATE woe_world)
+            add_test(NAME actor_motion_dos COMMAND actor_motion_test "${PROJECT_SOURCE_DIR}/original")
+            add_executable(actor_decision_test tests/actor_decision.cpp)
+            target_link_libraries(actor_decision_test PRIVATE woe_world)
+            add_test(NAME actor_decisions_dos COMMAND actor_decision_test "${PROJECT_SOURCE_DIR}/original")
+            add_executable(actor_catalog_test tests/actor_catalog.cpp)
+            target_link_libraries(actor_catalog_test PRIVATE woe_world)
+            add_test(NAME actor_catalog COMMAND actor_catalog_test "${PROJECT_SOURCE_DIR}/original")
             add_executable(weapon_hud_test tests/weapon_hud.cpp src/app/play_input.cpp)
             target_link_libraries(weapon_hud_test PRIVATE woe_scene Vortex::InputSDL)
             add_test(NAME weapon_hud_cpu_dos COMMAND weapon_hud_test "${PROJECT_SOURCE_DIR}/original" cpu)

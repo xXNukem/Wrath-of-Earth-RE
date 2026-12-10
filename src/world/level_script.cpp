@@ -43,6 +43,8 @@ public:
             block(0);
         }
         if (slots_) items_->inventory.get() = *slots_;
+        for (const auto& entry : occupancyWrites_)
+            level_.occupants_[entry.first]=entry.second;
         undo_.clear();
         return std::move(effects_);
     }
@@ -65,6 +67,20 @@ private:
     std::size_t pc_{};
     unsigned steps_{};
     std::vector<std::pair<std::uint8_t*, std::uint8_t>> undo_;
+
+    // 19h changes occupancy in instruction order only after the whole event succeeds.
+    std::vector<std::pair<std::size_t,int>> occupancyWrites_;
+
+    void relocate_actor(unsigned ordinal,unsigned x,unsigned y) {
+        auto& actor=level_.script_instances().entities.at(ordinal);
+        const auto oldCell=cell(actor.cell_x(),actor.cell_y());
+        const auto newCell=cell(x,y);
+        occupancyWrites_.emplace_back(oldCell,-1);
+        occupancyWrites_.emplace_back(newCell,static_cast<int>(ordinal));
+        // 75D3h writes the fractional word and cell byte of each coordinate.
+        write(actor.raw[0],0); write(actor.raw[1],0x80); write(actor.raw[2],x);
+        write(actor.raw[4],0); write(actor.raw[5],0x80); write(actor.raw[6],y);
+    }
 
     Inventory& edit_slots() {
         if (!items_) throw PendingScriptOperation{};
@@ -163,7 +179,7 @@ private:
         }
         case 0x1c: {
             const auto id=expr(depth+1);
-            const auto value=session_.entityDispatch ? session_.entityDispatch(level_,id) : level_.instances().entities.at(id).dispatch();
+            const auto value=session_.entityDispatch ? session_.entityDispatch(level_,id) : level_.actor(id).dispatch();
             return (value&7)==5 ? 0xffff : 0;
         }
         case 0x19: return panels_.at(expr(depth+1)).slot();
@@ -313,6 +329,11 @@ private:
                     auto& record=list.ground[index].raw;
                     write(record[1],x); write(record[2],y);
                 }
+                break;
+            }
+            case 0x19: {
+                const auto ordinal=expr(0), x=expr(0), y=expr(0);
+                relocate_actor(ordinal,x&255,y&255);
                 break;
             }
             case 0x1b: {

@@ -2,8 +2,6 @@
 #include "world/level.h"
 #include "resources/item_catalog.h"
 
-#include <stdexcept>
-
 namespace woe {
 LevelSprites::LevelSprites(const Level& level, const std::vector<Sprite>& common) {
     const auto append=[&](const Sprite& pixels) {
@@ -58,18 +56,17 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
     const auto cell_count=visible_.size();
     for (unsigned index=0;index<level.instances().entities.size();++index) {
         const auto& entity=level.instances().entities[index];
-        if ((entity.flags() & 2) && (entity.dispatch() & 7)<3) continue;
+        if ((entity.flags() & 2) && entity.state()<3) continue;
         const int x=entity.cell_x(),y=entity.cell_y();
         bool found=false;
         for (int dy=-1; dy<=1 && !found; ++dy)
             found=seen(x-1,y+dy) || seen(x,y+dy) || seen(x+1,y+dy);
         if (!found) continue;
-        if (entity.dispatch()!=0 || entity.direction_selector()>1)
-            throw std::runtime_error("Unknown stored entity sprite selector");
-        const auto facing=entity.direction_selector()?std::optional(entity.orientation()):std::nullopt;
-        visible_.push_back({entity.x(),entity.y(),entity.base(),entity.group(),level.attribute(x,y,0),facing,
+        const auto frames=entity.current_frames();
+        const auto facing=frames.directional ? std::optional(entity.orientation()) : std::nullopt;
+        visible_.push_back({entity.x(),entity.y(),frames.first,entity.group(),level.attribute(x,y,0),facing,
                             entity.effect()>=0x80 && entity.effect()!=0xff,{},
-                            (entity.flags()&1)?std::nullopt:std::optional<bool>(entity.flags()>=0x80),{},index});
+                            (entity.flags()&1)?std::nullopt:std::optional<bool>(entity.allied()),{},index});
     }
     return {bank_, visible_, cell_count};
 }

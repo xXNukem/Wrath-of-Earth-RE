@@ -2,6 +2,20 @@
 
 ## Current milestone
 
+IM-024 is closed. WoE passed 74/74 tests in both Debug and Release. Vortex passed 25/25 and Extremis RE passed 72/72 with the local timer extension. [Manual acceptance, final validation and remaining dependencies](systems/enemies.md#cierre-de-im-024)
+
+IM-024F connects enemy attacks to the shared projectile pool and delivers contact and impact events for IM-025. DOSBox-X reproduced the Subducator’s BFh and the Rad-out’s contact frame. [Measurements and manual commands](systems/enemies.md#im-024f--ataques-efectivos)
+
+IM-024E advances actor animation from the PIT clocks before decisions. DOS-selected images agree with the live CPU and Metal views at scales 1–5. [Actor animation and manual commands](systems/enemies.md#im-024e--animación-de-actores)
+
+IM-024D connects the eight actor headings, live occupancy and linked door waits. DOSBox-X reproduced the Rad-out pursuit and the crossing of both level 000 door leaves. [Movement, DOS measurements and manual commands](systems/enemies.md#im-024d--navegación-y-movimiento)
+
+IM-024C connects actor decisions to the play loop. The DOS comparisons cover ranged and contact decisions, directional sight, script changes, PIT timers and both random cursors in record order. [Actor decisions and DOS comparisons](systems/enemies.md#im-024c--decisiones-de-los-actores)
+
+IM-024B loads the level actor profiles and preserves both DOS random streams. The twelve levels share the original actor records across scripts, occupancy and sprite preparation. [Actor model and Release validation](systems/enemies.md#im-024b--modelo-de-actores)
+
+IM-024A catalogued 2,472 type-4 placements across all twelve levels. DOSBox-X confirmed ranged and contact activation, an obstructed sight line, directional detection and a double-door request. [Actor catalog, formulas and measurements](systems/enemies.md)
+
 IM-023 is closed. WoE passed 71/71 tests in both Debug and Release. Vortex passed 25/25 and Extremis RE passed 72/72 with the local incremental line extension. [Final validation and outstanding dependencies](systems/weapons.md#cierre-de-im-023)
 
 IM-023E completes the F3 catalog and ammunition gauges, the F2 radar and multi-target indicators. The HUD reads the session weapon state and the acquisition results used for firing. [DOS comparisons and manual controls](systems/weapons.md#im-023e--instrumentos-de-armamento)

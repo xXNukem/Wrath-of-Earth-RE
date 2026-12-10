@@ -20,6 +20,7 @@ public:
     bool recharge(std::uint16_t gain);
     bool heal(unsigned gain);
     void restore_suit() { systems_.fill(0xffff); }
+    unsigned difficulty() const { return difficulty_; }
     bool activate_ecm();
     unsigned ecm_intervals() const { return ecmIntervals_; }
     InstrumentStatus hud_status() const;

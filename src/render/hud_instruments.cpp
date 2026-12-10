@@ -326,7 +326,7 @@ void HudInstruments::drawRadar(const HudResources& h,const Level& level,CameraPo
         const int py=52-depth/0x599a;
         radarPoints_.push_back(px);
         radarPoints_.push_back(py);
-        radarPoints_.push_back(healthy && (entity.flags()&0x80) ? 15 : 14);
+        radarPoints_.push_back(healthy && entity.allied() ? 15 : 14);
     }
     set(radarDots,bounds,0,radarPoints_,[&](Canvas c){
         for (unsigned i=0;i<radarPoints_.size();i+=3) {

@@ -51,7 +51,7 @@ void replay(const char* root) {
     scene.render(near);
     require(scene.door_target() == 50u, "DOS center target");
     PlaySession session(root);
-    PlaySimulation sim(near,level,assets.camera,session,assets.items);
+    PlaySimulation sim(near,level,assets.camera,session,assets.items,assets.actors);
     sim.reset(0);
     sim.set_door_target(scene.door_target());
     sim.key(SDL_SCANCODE_SPACE,true);

@@ -117,7 +117,7 @@ void campaign(const char* root) {
             use(90,26,2); blocked();
             session->variables[2]=5;
             play.player.health=0xb321;
-            PlaySimulation sim(p,level,assets.camera,play,assets.items);
+            PlaySimulation sim(p,level,assets.camera,play,assets.items,assets.actors);
             sim.reset(0);
             sim.set_use_targets({{},WallTarget{90,26,2},{}});
             // The previous unsuccessful use started the original 100h-tick cooldown.
@@ -129,7 +129,7 @@ void campaign(const char* root) {
         case 6: {
             require(!session->variables[2] && session->variables[4]==5,"006 initialization after 005");
             level.update_cell(center(55,114)); blocked();
-            PlaySimulation sim(center(56,114),level,assets.camera,play,assets.items);
+            PlaySimulation sim(center(56,114),level,assets.camera,play,assets.items,assets.actors);
             sim.reset(0);
             sim.advance(16000000);
             break;
@@ -149,7 +149,7 @@ void campaign(const char* root) {
         }
         case 9: use(0,44,3); break;
         case 10: {
-            PlaySimulation sim(p,level,assets.camera,play,assets.items);
+            PlaySimulation sim(p,level,assets.camera,play,assets.items,assets.actors);
             use(106,127,2); blocked();
             sim.relocate(center(22,121),0);
             sim.key(SDL_SCANCODE_P,true);

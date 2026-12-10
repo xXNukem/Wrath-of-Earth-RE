@@ -80,8 +80,11 @@ int main(int argc, char** argv) {
         require(entity.base() == ref.base && entity.orientation() == ref.stored_facing,
                 "Stored DOS image fields");
         // IM-016B sample.gs: selector 328Dh at heading 0400h, using live facing.
-        const unsigned group = entity.raw[0x11] + entity.raw[0x0b];
-        require(entity.base() + 8 * group + ((2u - ref.live_facing) & 7) == ref.image,
+        auto live=entity;
+        live.raw[0x0f]=2;
+        live.raw[0x12]=static_cast<std::uint8_t>(ref.live_facing);
+        const auto frames=live.current_frames();
+        require(frames.directional && frames.first + 8*live.group() + ((2u-live.orientation())&7)==ref.image,
                 "DOS draw reference");
     }
 

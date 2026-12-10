@@ -61,6 +61,9 @@ void test(const std::filesystem::path& directory,bool metal) {
     player.health=0xb321;
     for (unsigned i=0;i<8;++i) player.condition(static_cast<SuitSystem>(i))=0xcc01+i;
     while (session.random.position()!=0x223) session.random.next();
+    const auto headingCursor=session.actorHeadingRandom.position();
+    require(headingCursor!=0,"Live actor decisions consumed the heading table");
+    const auto* actorProfile=&play.assets.actors.profile(5,0x97);
     simulation.sonar.adjust(5);
     hud.select(HudMode::automap);
     hud.contrast(-15);
@@ -91,6 +94,8 @@ void test(const std::filesystem::path& directory,bool metal) {
     require(level.ground_objects().size() == 135 && std::equal(originalGround.begin(), originalGround.end(),
             level.ground_objects().begin(), level.ground_objects().end(),
             [](const auto& a, const auto& b) { return a.raw == b.raw; }), "005 floor on re-entry");
+    require(&play.assets.actors.profile(5,level.actor(54).base())==actorProfile,
+            "005 actor rebuilt with persistent profile");
     require(level.panels().at(0).raw[8]==0 && level.instances().entities.at(0).dispatch()==0 &&
             level.attribute(7,7,6)==1 && variables[144]==0x39,"005 re-entry sentinels");
     play.change_level(3,&helmet);
@@ -118,7 +123,7 @@ void test(const std::filesystem::path& directory,bool metal) {
         require(&helmet.resources()==hudResources && hud.state.sonar==&simulation.sonar &&
                 !hud.state.mapMarks[0] && !hud.state.mapOrigin && play.assets.planes.colors==colors,"HUD continuity");
         require(simulation.movement().speeds()==speeds && simulation.sonar.radius()==6 &&
-                session.random.position()==0x223 && player.exposure_ticks()==0x29,"DOS loader state");
+                session.random.position()==0x223 && session.actorHeadingRandom.position()==headingCursor && player.exposure_ticks()==0x29,"DOS loader state");
         require(player.health==0xb321 && variables[144]==0x39,"Health and untouched script variable");
         for (unsigned j=0;j<8;++j)
             require(player.condition(static_cast<SuitSystem>(j))==0xcc01+j,"Suit condition");
@@ -154,6 +159,14 @@ void test(const std::filesystem::path& directory,bool metal) {
             const auto& live=play.assets.textures[slot];
             const auto& fresh=cold.textures[slot];
             require(bool(live)==bool(fresh) && (!live || live->indices==fresh->indices),"Stale library slot");
+        }
+        if (i==2) {
+            // The real pickup handler clears bit 7 of actor 21. Re-entry restores it.
+            const auto& actor=level.actor(21);
+            require(actor.allied(),"002 actor affiliation on arrival");
+            level.item_event(ScriptEvent::pickup,11,pose);
+            require(&actor==&level.actor(21) && !actor.allied() && level.occupied(actor.x(),actor.y()),
+                    "002 script and occupancy share the live actor");
         }
         if (i+1==LevelData::level_count) {
             std::cout<<"Campaign "<<cycle+1;

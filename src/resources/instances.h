@@ -15,6 +15,14 @@ struct CellSpriteInstance {
     unsigned image() const { return base() + group(); }
 };
 
+enum class ActorSequence { idle, walk, attack };
+
+struct ActorFrames {
+    std::uint16_t first;
+    unsigned count;
+    bool directional;
+};
+
 struct EntitySpriteInstance {
     static constexpr unsigned node_type = 4;
     std::array<std::uint8_t, 34> raw;
@@ -27,8 +35,35 @@ struct EntitySpriteInstance {
     std::uint8_t dispatch() const { return raw[15]; }
     std::uint8_t flags() const { return raw[16]; }
     std::uint8_t group() const { return raw[17]; }
-    std::uint8_t effect() const { return raw[19]; }
+    std::uint8_t effect() const { return carried_item(); }
     std::uint8_t orientation() const { return raw[18]; }
+    std::uint8_t state() const { return dispatch() & 7; }
+    bool allied() const { return (flags() & 0x80) != 0; }
+    std::uint8_t carried_item() const { return raw[0x13]; }
+    std::uint8_t vitality() const { return raw[0x14]; }
+    std::uint8_t movement_repeats() const { return raw[0x15]; }
+    std::uint16_t action_timer() const { return word(0x16); }
+    std::uint16_t direction_timer() const { return word(0x18); }
+    void set_action_timer(std::uint16_t value) { set_word(0x16,value); }
+    void set_direction_timer(std::uint16_t value) { set_word(0x18,value); }
+    std::uint8_t attack_selector() const { return raw[0x1a]; }
+    std::uint8_t state4_limit() const { return raw[0x1b]; }
+    void set_position(std::int32_t x,std::int32_t y) { set_dword(0,x); set_dword(4,y); }
+    void set_door_link(std::uint32_t offset) { set_dword(0x1c,offset); }
+    void set_contact_cell(std::uint16_t cell) { set_word(0x20,cell); }
+    std::uint32_t door_link() const;
+    std::uint16_t contact_cell() const { return word(0x20); }
+    // +0Ch remains opaque. Preserve it in raw with the rest of the DOS record.
+    ActorFrames frames(ActorSequence sequence) const;
+    ActorFrames current_frames() const;
+    void advance_animation(bool cycle,bool action);
+private:
+    void set_dword(unsigned offset,std::uint32_t value) { set_word(offset,value); set_word(offset+2,value>>16); }
+    void set_word(unsigned offset,std::uint16_t value) {
+        raw[offset]=static_cast<std::uint8_t>(value);
+        raw[offset+1]=static_cast<std::uint8_t>(value>>8);
+    }
+    std::uint16_t word(unsigned offset) const { return raw[offset] | (unsigned(raw[offset+1]) << 8); }
 };
 
 struct PanelInstance {
@@ -47,6 +82,7 @@ struct GroundObject {
 struct LevelInstances {
     std::vector<PanelInstance> panels;
     std::vector<CellSpriteInstance> cells;
+    // The DOS ordinal is the stable actor ID within this level. Keep file order.
     std::vector<EntitySpriteInstance> entities;
     std::vector<GroundObject> ground;
 };

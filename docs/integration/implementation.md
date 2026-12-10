@@ -675,3 +675,13 @@ Sprite preparation groups contiguous physical rows with the same source row and 
 Use Vortex indexed materials, masked spans and ordered column batches for CPU and GPU composition. WoE selects the paired projection convention, shade tables, panorama and logical mask. Vortex generates sample phases, clips spans and applies checkerboard coverage. MotionClock owns movement timing policy and feeds elapsed nanoseconds to Vortex Core. The application owns the window and presents after PresentationSDL draws the CPU framebuffer.
 
 The CPU wall passes resolve the selected column or subrange through IndexedMaterial after choosing the DOS shade table. Primary, secondary and sprite passes share per-scene span storage sequentially. Wall samples retain their capacity between passes.
+
+### IM-024D — Actor movement
+
+WoE selects the DOS octant and axis order. Vortex Core’s `IncrementalLine` visits the axes and `SlidingOpening` advances the linked door leaves. The game interprets each A9 probe, applies the original integer footprint and updates its existing occupancy grid after each repetition. Both renderers read the same actor coordinates and door phases. Release used the local VortexEngine checkout at `b1fd186` with a clean worktree. [DOS comparisons and manual checks](../systems/enemies.md#im-024d--navegación-y-movimiento)
+
+### IM-024E — Actor animation
+
+WoE owns the actor phase, sequence lengths, camera-relative octant and the DOS order of sampling, accrual and decisions. Vortex Core exposes the sampled-interval operation on a caller-owned unsigned counter. This preserves DOS byte wrapping and lets actors and doors consume the same pulse. Both rendering paths use the resident level sprite bank and the existing indexed billboard preparation.
+
+Release used the sibling VortexEngine checkout at `b1fd186` with local changes to `include/vortex/core/rational_time.h` and `tests/vortex/subsystem_contracts.cpp`. Select this checkout with `-DFETCHCONTENT_SOURCE_DIR_VORTEX:PATH=../VortexEngine` when configuring WoE from the repository root. WoE passed 74 tests, Vortex 25, and Extremis RE 72 against this checkout. [DOS comparison and manual controls](../systems/enemies.md#im-024e--animación-de-actores)

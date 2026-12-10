@@ -17,7 +17,7 @@ struct PlayLevel {
     PlayLevel(const std::filesystem::path& directory, unsigned number, std::optional<CameraPose> start,
               unsigned threads, int scale, PlaySession& session, std::shared_ptr<const HudBank> bank = {})
         : assets(LevelAssets::load(directory, number, session.scenario, std::move(bank))), scene(assets, threads, scale),
-          simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera, session, assets.items) {
+          simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera, session, assets.items,assets.actors) {
         simulation.sonarVisibility=[this](CameraPose p)->const SonarCells& { return scene.sonar_visibility(p); };
     }
 

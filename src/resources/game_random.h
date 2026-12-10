@@ -4,10 +4,11 @@
 #include <filesystem>
 
 namespace woe {
-// WOE.EXE 2D44h. All consumers in a game share this cursor.
+// Each original table has a session-wide cursor. Advance before sampling.
+enum class RandomTable { gameplay, actorHeading };
 class GameRandom {
 public:
-    explicit GameRandom(const std::filesystem::path& archive);
+    explicit GameRandom(const std::filesystem::path& archive, RandomTable source=RandomTable::gameplay);
     GameRandom(std::array<std::uint8_t,1024> table, unsigned seed) : table_(table), index_(seed) {}
     unsigned position() const { return index_; }
     std::uint8_t next() {

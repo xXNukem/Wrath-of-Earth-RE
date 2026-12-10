@@ -1,4 +1,5 @@
 #include "app/play_level.h"
+#include "world/actor_decision.h"
 #include "app/campaign_replay.h"
 #include <iostream>
 #ifdef WOE_GPU
@@ -36,7 +37,7 @@ void verify(const std::filesystem::path& dir,bool metal) {
     trigger();
     const auto& records=shots.records();
     require(records.size()==1 && records.back().life==166 && records.back().firstFrame,"005 birth");
-    shots.advance(level,2);
+    shots.advance(level,2,sim.pose());
     require(records.back().x==6068224 && records.back().y==7503872 && records.back().life==165,"005 first DOS substep");
     trigger();
     require(records.size()==1 && weapons.reload_ticks()==120,"Reload blocks repeated Ctrl");
@@ -57,7 +58,7 @@ void verify(const std::filesystem::path& dir,bool metal) {
     sim.update_sight({four.front()});
     trigger();
     require(records.size()==6 && records.back().target==0 && charge(WeaponSupply::homing)==0xf000,"005 single lock");
-    shots.advance(level,2);
+    shots.advance(level,2,sim.pose());
     require(records.back().x==6055936 && records.back().y==7497728 && records.back().life==1665,"005 guided DOS substep");
     select(6);
     sim.update_sight(four);
@@ -73,7 +74,7 @@ void verify(const std::filesystem::path& dir,bool metal) {
     plasma.update(3,2,{{1,8,0x50000,false}},false);
     plasmaFlight.fire(weapons,session.player,session.random,play.assets.camera,origin,plasma);
     plasma.update(3,2,{{2,248,0x50000,false}},false);
-    plasmaFlight.advance(level,8);
+    plasmaFlight.advance(level,8,sim.pose());
     const auto& bolt=plasmaFlight.records().at(0);
     require(!bolt.target && !bolt.impact && bolt.x==origin.x+4*0x1800 && bolt.y>origin.y,
             "Tracking plasma retains its launch direction after the sight moves");
@@ -97,7 +98,7 @@ void verify(const std::filesystem::path& dir,bool metal) {
         weapons.advance(400);
         weapons.select(0);
         shots.fire(weapons,session.player,session.random,play.assets.camera,pose,{});
-        shots.advance(level,2);
+        shots.advance(level,2,sim.pose());
     };
     const CameraPose door{0x128000,0x37f800,0x400};
     launch(door);
@@ -113,18 +114,18 @@ void verify(const std::filesystem::path& dir,bool metal) {
         gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,initialImpact);
     }
 #endif
-    shots.advance(level,26);
+    shots.advance(level,26,sim.pose());
     require(records.back().impact_frame()==97,"Thirteen impact substeps");
-    shots.advance(level,2);
+    shots.advance(level,2,sim.pose());
     require(records.back().impact_frame()==98,"Fourteenth substep changes frame");
     require(scenePixels()!=initialImpact,"Impact frames change actual world pixels");
-    shots.advance(level,112);
+    shots.advance(level,112,sim.pose());
     require(records.empty() && scenePixels()!=initialImpact,"Impact expires after five frames");
     launch({door.x,0x37dd00,384});
     require(records.back().impact && records.back().x==door.x+0x1800 && records.back().y==0x37dd00,
             "Closed door stops second axis after accepted first axis");
-    shots.advance(level,128);
-    shots.advance(level,12);
+    shots.advance(level,128,sim.pose());
+    shots.advance(level,12,sim.pose());
     require(level.doors.use(50),"000 door activation");
     for (int i=0;i<7;++i) level.doors.update(30,18,55);
     launch(door);
@@ -163,6 +164,109 @@ void verify(const std::filesystem::path& dir,bool metal) {
     sim.key(SDL_SCANCODE_LCTRL,false);
     sim.advance(1000000000);
     require(!weapons.reload_ticks(),"Trigger release stops automatic fire");
+
+    play.change_level(5,nullptr);
+    const CameraPose player{0xe8000,0x5d8000,0x800};
+    const auto& shooter=level.actor(54);
+    ActorStep step{player,4,1,false,play.assets.actors,session.random,session.actorHeadingRandom};
+    level.update_actor(54,step);
+    const auto rng=session.random.position(), headings=session.actorHeadingRandom.position();
+    level.accrue_animation_ticks(30);
+    level.sample_animations(player);
+    level.update_actor(54,step);
+    require(records.empty(),"Subducator waits for phase two");
+    level.accrue_animation_ticks(30);
+    level.sample_animations(player);
+    level.update_actor(54,step);
+    level.update_actor(54,step);
+    require(records.size()==1 && records[0].owner==54 && !records[0].target &&
+            records[0].type==0x3f && records[0].firstFrame && records[0].life==500 &&
+            records[0].x==0xb8000 && records[0].y==0x5d8000 &&
+            records[0].impactBase==114 && records[0].impactCount==6 &&
+            session.random.position()==rng && session.actorHeadingRandom.position()==headings,
+            "005 BFh birth, owner and random cursors");
+
+    std::vector<AttackHit> hits;
+    level.onAttackHit=[&](const AttackHit& event){ hits.push_back(event); };
+    shots.advance(level,2,player);
+    require(records[0].x==0xb9800 && records[0].life==499 && !records[0].impact,
+            "005 BFh first substep clears its owner");
+    shots.advance(level,2,player);
+    require(records[0].x==0xbb000 && records[0].y==0x5d8000 && records[0].life==498,"005 second substep");
+    const auto hidden=play.scene.render(player).pixels;
+    shots.presented();
+    auto compareEnemy=[&](CameraPose eye) {
+        const auto frame=play.scene.render(eye).pixels;
+#ifdef WOE_GPU
+        if (gpu) {
+            play.scene.render_gpu(gpu->world.colorTarget(),eye);
+            gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,frame);
+        }
+#endif
+        return frame;
+    };
+    require(hidden!=compareEnemy(player),"Visible BFh uses the shared level sprite pass");
+    shots.advance(level,50,player);
+    require(records.size()==1 && records[0].x==0xe0800 && hits.empty(),"Before player contact");
+    shots.advance(level,2,player);
+    require(records.empty() && hits.size()==1 && hits[0].kind==AttackHitKind::player &&
+            hits[0].owner==54 && !hits[0].victim && hits[0].attack==0x3f &&
+            hits[0].x==0xe2000 && hits[0].y==player.y,"005 substep 28 hits player and releases BFh");
+
+    const auto& bf=play.assets.actors.projectile(shooter.attack_selector());
+    level.place_actor(53,0xd8000,player.y);
+    require(shots.fire_actor(54,shooter,bf,player),"Second actor launch");
+    shots.advance(level,34,player);
+    require(hits.size()==2 && hits[1].kind==AttackHitKind::actor && hits[1].victim==53 &&
+            hits[1].owner==54 && records.size()==1 && records[0].impact,"Intervening actor catches enemy shot");
+    const CameraPose side{0xb8000,0x5d8000,0};
+    require(records[0].impact_frame()==114,"First BFh impact frame");
+    const auto impact=compareEnemy(side);
+    shots.advance(level,28,player);
+    require(records[0].impact_frame()==115 && compareEnemy(side)!=impact && hits.size()==2,
+            "BFh original impact sequence on an actor");
+
+    // Change the target position after launch. Only the original CCh descriptor follows it.
+    Projectiles guided,straight;
+    const auto& cc=play.assets.actors.projectile(0x94);
+    require(cc.projectileType==0xcc && cc.correctsCourse && !bf.correctsCourse,"00B guidance selector");
+    const CameraPose offset{player.x,player.y-0x18000,0};
+    guided.fire_actor(54,shooter,cc,player);
+    straight.fire_actor(54,shooter,bf,player);
+    guided.advance(level,2,offset);
+    straight.advance(level,2,offset);
+    require(guided.records()[0].x==0xb9800 && guided.records()[0].y==0x5d6800 &&
+            straight.records()[0].y==0x5d8000,"CCh retargets the player before substeps; BFh retains heading");
+    struct Axial { unsigned x,y,afterX,afterY; };
+    for (auto sample:std::array<Axial,3>{{{11,96,0xb9800,0x5d8000},{8,93,0xb8000,0x5d9800},
+                                         {11,90,0xb8000,0x5d6800}}}) {
+        Projectiles axial;
+        const CameraPose destination{(sample.x<<16)+32768,(sample.y<<16)+32768,0};
+        axial.fire_actor(54,shooter,bf,destination);
+        axial.advance(level,2,destination);
+        require(axial.records()[0].x==sample.afterX && axial.records()[0].y==sample.afterY,
+                "EFBAh launch quadrant and cardinal dispatch");
+    }
+    require(!pool.fire_actor(54,shooter,bf,player) && pool.records().size()==256,"Shared full pool rejects enemy launch");
+
+    play.change_level(0,nullptr);
+    hits.clear();
+    level.onAttackHit=[&](const AttackHit& hit){ hits.push_back(hit); };
+    // Offset the aim by one raw X unit so the vertical path uses the oblique selector.
+    const CameraPose behind{door.x+1,door.y+0x30000,door.heading};
+    level.place_actor(17,door.x,door.y);
+    const auto& atDoor=level.actor(17);
+    shots.fire_actor(17,atDoor,bf,behind);
+    shots.advance(level,2,behind);
+    require(hits.size()==1 && hits[0].kind==AttackHitKind::terrain && hits[0].owner==17 &&
+            records.back().impact && records.back().y==door.y,"Closed leaf stops enemy shot before occupancy");
+    require(level.doors.use(50),"Activate leaf for enemy shot");
+    for (unsigned i=0;i<7;++i) level.doors.update(30,18,55);
+    shots.fire_actor(17,atDoor,bf,behind);
+    shots.advance(level,2,behind);
+    require(hits.size()==1 && !records.back().impact && records.back().y==door.y+0x1800,
+            "Same enemy shot crosses open leaf");
+    level.onAttackHit={};
 
 }
 }

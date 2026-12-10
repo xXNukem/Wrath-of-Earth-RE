@@ -18,12 +18,14 @@ first_person::FixedSegment endpoints(const PanelInstance &record) {
     return {x, y + half, x + one, y + half};
 }
 
-void append_panel(const PanelInstance &record, const first_person::ProjectedSegment &segment,
+void append_panel(std::size_t index,const PanelInstance &record, const first_person::ProjectedSegment &segment,
                   sprites::IndexedSplit64 split, const LevelAssets &assets, const std::vector<WallHit> &hits,
                   Viewport view, Shading shading, SpriteColumns &out) {
     const auto light = assets.level.attribute(record.raw[0], record.raw[1], 0);
     const auto mode = record.raw[3] & 63;
-    const auto *texture = mode == 6 ? nullptr : &require_texture(assets.textures, record.slot());
+    // Mode 4 (3FE3h) addresses a full texture every four travel units.
+    const auto slot=record.slot() + (mode==4 ? (assets.level.doors.state(index).value_or(0)&31)/4 : 0);
+    const auto *texture = mode == 6 ? nullptr : &require_texture(assets.textures, slot);
     for (const auto &col : segment.columns) {
         const auto &wall = hits[col.x];
         if (wall.kind && wall.depth <= col.depth)
@@ -91,7 +93,7 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
             continue;
         panel.index = index;
         panel.split = {};
-        if (state && *state) {
+        if (state && *state && (record.raw[3]&15)!=4) {
             const auto offset = assets.level.doors.displacement(index);
             // The low-U leaf includes the center column (N_NORM:4044h).
             panel.split = {int(offset.x), int(offset.y), true};
@@ -131,7 +133,7 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
                 centeredPanels.push_back(index);
                 if (assets.level.doors.state(index) == 0u) useTarget = index;
             }
-            append_panel(records[index], panel.segment, panel.split, assets, hits, view, shading, output.columns);
+            append_panel(index,records[index], panel.segment, panel.split, assets, hits, view, shading, output.columns);
         } else {
             const auto& sprite = scratch.sprites[node.index];
             const auto cell=batch.objects[sprite.placement].cellIndex;

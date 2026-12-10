@@ -251,11 +251,11 @@ int main(int argc, char** argv)
         else if (arg == "--pose" && i + 1 < argc) {
             const std::string_view name(argv[++i]);
             poses = woe::test_poses(name);
-            startLevel = name == "alien-key" ? 10 : name == "drift-008" ? 8 : 0;
+            startLevel = name == "alien-key" ? 10 : name == "drift-008" ? 8 : name == "subducator" ? 5 : 0;
             if (poses.empty() && name != "initial") { SDL_Log("Unknown test pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--replay 000-cards|003-exit|003-alt|00B-final|005-module|005-weapons|005-salvo|009-medipack|009-artifact] [--pose initial|alien-key|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--replay 000-actor-door|000-cards|003-exit|003-alt|00B-final|005-module|005-weapons|005-salvo|009-medipack|009-artifact] [--pose initial|rad-out|subducator|alien-key|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
     }
     if (briefingPage && (!single || world_only || startLevel!=0)) { SDL_Log("--briefing-page requires a HUD smoke test"); return 1; }
     if (replay!=woe::CampaignReplay::none) {

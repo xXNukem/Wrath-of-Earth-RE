@@ -37,17 +37,15 @@ void WeaponSight::update(unsigned weapon,unsigned selector,const std::vector<Sig
     } else if (step) column+=goal>column ? 4 : -4;
 }
 
-void Projectiles::fire(WeaponState& weapons,PlayerState& player,GameRandom& random,
+bool Projectiles::fire(WeaponState& weapons,PlayerState& player,GameRandom& random,
                        const CameraProjection& camera,CameraPose pose,const WeaponSight& sight) {
     const auto& weapon=weapons.catalog[weapons.selected()];
     const bool guided=weapon.guidance==WeaponGuidance::homing;
     const bool current=sight.selection==weapons.selected();
     const auto locked=[](const auto& candidate){ return candidate.has_value(); };
     const unsigned locks=current ? std::count_if(sight.locks.begin(),sight.locks.end(),locked) : 0;
-    constexpr unsigned capacity=256;
-    records_.reserve(capacity);
     const auto count=weapons.consume_for_attack(true,locks,capacity-records_.size(),player,random);
-    if (!count) return;
+    if (!count) return false;
     const bool radar=current && player.condition(SuitSystem::radar)>0x4000;
     const auto direction=camera.shot_direction(pose.heading,radar ? sight.column : 128);
     auto next=sight.locks.begin();
@@ -58,55 +56,70 @@ void Projectiles::fire(WeaponState& weapons,PlayerState& player,GameRandom& rand
             target=(*next)->entity;
             ++next;
         }
-        records_.push_back({pose.x,pose.y,weapon.lifetime,unsigned(weapon.projectileType&127),
-                            weapon.impactBase,weapon.impactCount,target,
-                            vortex::IncrementalLine(direction.dx,direction.dy)});
+        launch(pose.x,pose.y,weapon,vortex::IncrementalLine(direction.dx,direction.dy),{},target);
     }
+    return true;
 }
 
 namespace {
-void correct_course(Projectile& shot,const EntitySpriteInstance& target) {
-    if ((target.dispatch()&7)>=4) return;
-    const auto dx=std::int64_t(target.x())-shot.x;
-    const auto dy=std::int64_t(target.y())-shot.y;
+void correct_course(Projectile& shot,std::uint32_t x,std::uint32_t y) {
+    const auto dx=std::int64_t(x)-shot.x;
+    const auto dy=std::int64_t(y)-shot.y;
     // F044h/F086h tests the zero component for the sign of a cardinal course.
     if (!dy) shot.line=vortex::IncrementalLine(1,0);
     else if (!dx) shot.line=vortex::IncrementalLine(0,1);
     else shot.line=vortex::IncrementalLine(dx,dy);
 }
 
-void advance_projectile(Projectile& shot,const vortex::effects::CollisionQuery& contacts) {
+void advance_projectile(Projectile& shot,const Level& level,const vortex::effects::CollisionQuery& terrain,CameraPose player) {
     if (!shot.life || !--shot.life) return;
     if (shot.impact) {
         if (++shot.impactAge==14*shot.impactCount) shot.life=0;
         return;
     }
-    const bool clear=shot.line.advance([&](bool alongY,int sign) {
-        const vortex::effects::Vec3 from{double(shot.x),double(shot.y)};
-        auto to=from;
+    shot.line.advance([&](bool alongY,int sign) {
         const int displacement=sign*0x1800;
-        (alongY ? to.y : to.x)+=displacement;
-        if (contacts.trace(contacts.context,from,to)) return false;
-        (alongY ? shot.y : shot.x)+=displacement;
-        return true;
+        const auto x=std::int64_t(shot.x)+(alongY ? 0 : displacement);
+        const auto y=std::int64_t(shot.y)+(alongY ? displacement : 0);
+        const vortex::effects::Vec3 from{double(shot.x),double(shot.y)}, to{double(x),double(y)};
+        // DD48h tests terrain, eligible actor, then the player before committing this axis.
+        AttackHit hit{AttackHitKind::terrain,shot.owner,{},shot.type,std::uint32_t(x),std::uint32_t(y)};
+        if (!terrain.trace(terrain.context,from,to)) {
+            hit.victim=level.projectile_occupant(x,y,shot.owner);
+            if (hit.victim) hit.kind=AttackHitKind::actor;
+            else if (shot.owner && std::abs(std::int64_t(player.x)-x)<=0x6800 &&
+                     std::abs(std::int64_t(player.y)-y)<=0x6800) hit.kind=AttackHitKind::player;
+            else {
+                shot.x=hit.x;
+                shot.y=hit.y;
+                return true;
+            }
+        }
+        if (hit.kind==AttackHitKind::player) shot.life=0; // E13Fh unlinks before the next substep.
+        else {
+            shot.impact=true;
+            shot.firstFrame=false;
+        }
+        level.report_hit(hit);
+        return false;
     });
-    if (!clear) {
-        shot.impact=true;
-        shot.firstFrame=false;
-    }
 }
 }
 
-void Projectiles::advance(Level& level,unsigned ticks) {
+void Projectiles::advance(Level& level,unsigned ticks,CameraPose player) {
     // EFCCh sets a new error once per update. DD48h preserves it between substeps.
     for (auto& shot:records_) {
-        if (shot.target && !shot.impact)
-            correct_course(shot,level.instances().entities.at(*shot.target));
+        if (shot.impact) continue;
+        if (shot.guidesToPlayer) correct_course(shot,player.x,player.y);
+        else if (shot.target) {
+            const auto& target=level.actor(*shot.target);
+            if (target.state()<4) correct_course(shot,target.x(),target.y());
+        }
     }
-    const auto contacts=projectile_contacts(level);
+    const auto terrain=projectile_terrain(level);
     const auto steps=std::min(ticks,128u)/2;
     for (unsigned step=0;step<steps;++step)
-        for (auto it=records_.rbegin();it!=records_.rend();++it) advance_projectile(*it,contacts);
+        for (auto it=records_.rbegin();it!=records_.rend();++it) advance_projectile(*it,level,terrain,player);
     const auto expired=[](const Projectile& shot){ return !shot.life; };
     records_.erase(std::remove_if(records_.begin(),records_.end(),expired),records_.end());
 }

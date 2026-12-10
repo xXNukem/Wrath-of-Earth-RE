@@ -1,5 +1,6 @@
 #include "app/play_input.h"
 #include "world/level.h"
+#include "world/actor_decision.h"
 #include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <cmath>
@@ -69,6 +70,8 @@ void PlaySimulation::advance(std::uint64_t now) {
                 if (level_.requested_level() && !modal()) return;
                 continue;
             }
+            level_.sample_animations(pose());
+            level_.accrue_animation_ticks(ticksPerUpdate);
             level_.advance_countdown(ticksPerUpdate);
             session_.weapons.advance(ticksPerUpdate);
             sonar.update(level_,pose(),session_.player,session_.random,sonarVisibility);
@@ -88,14 +91,16 @@ void PlaySimulation::advance(std::uint64_t now) {
                 hud_->advance(ticksPerUpdate);
                 if (modal()) continue;
             }
+            // 184Eh samples a held trigger before 361Ch moves the player.
+            if (leftCtrl_ || rightCtrl_) fire();
             player_.update(repositioned ? MotionInput{} : motion(),ticksPerUpdate,level_,camera_,
                            [this](CameraPose p){ return level_.update_cell(p); });
             apply_reposition();
             if (level_.requested_level()) return;
-            if (leftCtrl_ || rightCtrl_) fire();
-            level_.projectiles.advance(level_,ticksPerUpdate);
             const auto pose = player_.pose();
-            level_.doors.update(ticksPerUpdate,pose.x>>16,pose.y>>16);
+            level_.update_actors({pose,ticksPerUpdate,session_.player.difficulty(),session_.player.ecm_intervals()!=0,
+                                  actors_,session_.random,session_.actorHeadingRandom});
+            level_.projectiles.advance(level_,ticksPerUpdate,pose);
             level_.update_periodic(ticksPerUpdate,pose);
             apply_reposition();
             auto periodic=level_.take_hud_commands();
@@ -308,7 +313,8 @@ void PlaySimulation::fire() {
     if (!hud_ || hud_->state.mode!=HudMode::attack || modal() || result_) return;
     if (session_.weapons.selected()<5 && session_.player.condition(SuitSystem::radar)<=0x4000)
         sight_.column=128;
-    level_.projectiles.fire(session_.weapons,session_.player,session_.random,camera_,pose(),sight_);
+    if (level_.projectiles.fire(session_.weapons,session_.player,session_.random,camera_,pose(),sight_))
+        level_.alert_actors(pose());
 }
 
 void PlaySimulation::enable_weapon_replay() {

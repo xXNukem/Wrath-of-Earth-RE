@@ -6,6 +6,8 @@
 #include <vector>
 
 namespace woe {
+struct ProjectileDefinition;
+struct EntitySpriteInstance;
 class Level;
 class CameraProjection;
 class WeaponState;
@@ -28,6 +30,14 @@ struct WeaponSight {
     void update(unsigned weapon,unsigned selector,const std::vector<SightCandidate>& candidates,bool step);
 };
 
+enum class AttackHitKind { terrain, actor, player, contact };
+struct AttackHit {
+    AttackHitKind kind;
+    std::optional<unsigned> owner, victim; // Level ordinals. An empty owner denotes the player.
+    unsigned attack; // Projectile type without the birth bit, or FS:5440h argument for contact.
+    std::uint32_t x,y;
+};
+
 struct Projectile {
     std::uint32_t x,y;
     unsigned life,type,impactBase,impactCount;
@@ -35,6 +45,8 @@ struct Projectile {
     vortex::IncrementalLine line;
     bool impact{}, firstFrame=true;
     unsigned impactAge{};
+    std::optional<unsigned> owner;
+    bool guidesToPlayer{};
     unsigned impact_frame() const { return impactBase+impactAge/14; }
 };
 
@@ -42,10 +54,14 @@ struct Projectile {
 class Projectiles {
 public:
     const auto& records() const { return records_; }
-    void fire(WeaponState&,PlayerState&,GameRandom&,const CameraProjection&,CameraPose,const WeaponSight&);
-    void advance(Level&,unsigned ticks);
+    bool fire(WeaponState&,PlayerState&,GameRandom&,const CameraProjection&,CameraPose,const WeaponSight&);
+    bool fire_actor(unsigned owner,const EntitySpriteInstance&,const ProjectileDefinition&,CameraPose player);
+    void advance(Level&,unsigned ticks,CameraPose player);
     void presented() { for (auto& p:records_) p.firstFrame=false; }
 private:
+    static constexpr unsigned capacity=256;
+    bool launch(std::uint32_t x,std::uint32_t y,const ProjectileDefinition&,vortex::IncrementalLine,
+                std::optional<unsigned> owner,std::optional<unsigned> target);
     std::vector<Projectile> records_;
 };
 }

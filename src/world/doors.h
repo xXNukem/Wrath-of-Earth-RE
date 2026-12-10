@@ -6,6 +6,7 @@
 
 namespace woe {
 // Panel indices refer to the unchanged resource list. One Vortex motion per linked group.
+class Level;
 class LevelDoors {
 public:
     LevelDoors() = default;
@@ -13,6 +14,8 @@ public:
     bool use(std::size_t panel);
     const auto& panels() const { return panels_; }
     bool activate_cell(int x, int y);
+    bool request_for_actor(EntitySpriteInstance&);
+    void maintain_actor_link(EntitySpriteInstance&,bool checkDistance,const Level&);
     void update(std::uint16_t elapsed, int playerX, int playerY);
     std::optional<unsigned> state(std::size_t panel) const;
     // Positive half displacement in texture coordinates, in texels.
@@ -26,7 +29,9 @@ private:
         vortex::SlidingOpening motion;
         std::vector<std::size_t> leaves;
     };
+    std::optional<std::size_t> at_cell(int x,int y) const;
     void start(Group&);
+    bool sample_phase(int playerX,int playerY);
     std::vector<int> groupIndex_;
     std::vector<Group> groups_;
     std::vector<std::uint8_t> passageDelta_;

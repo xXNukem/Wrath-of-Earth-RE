@@ -31,6 +31,13 @@ LevelData LevelData::load(RscArchive& archive, unsigned number, std::uint64_t li
             throw std::runtime_error("Invalid level library reference");
     }
     level.instances_ = decode_instances(level.decoded_);
+    for (const auto& actor:level.instances_.entities) {
+        if (actor.dispatch()<4 || (actor.dispatch()>=8 && actor.dispatch()<=13)) {
+            const auto sequence=actor.current_frames();
+            if (actor.orientation()>7 || actor.group()>=std::max(1u,sequence.count))
+                throw std::runtime_error("Invalid actor orientation or initial phase");
+        }
+    }
     return level;
 }
 
@@ -86,7 +93,17 @@ std::vector<Sprite> LevelData::sprites() const {
     auto bank = decode_level_stream(resource_, 0x96000, pos);
     skip_level_separator(resource_, pos);
     auto table = decode_level_stream(resource_, 0x1000, pos);
-    return decode_sprites(bank, table);
+    auto images=decode_sprites(bank,table);
+    for (const auto& actor : instances_.entities) {
+        for (auto sequence : {ActorSequence::idle, ActorSequence::walk, ActorSequence::attack}) {
+            const auto frames=actor.frames(sequence);
+            // Zero-length idle still displays phase zero (notably in level 008).
+            const unsigned count=sequence==ActorSequence::idle ? std::max(1u,frames.count) : frames.count;
+            if (frames.first + count*(frames.directional ? 8u : 1u) > images.size())
+                throw std::runtime_error("Actor sequence exceeds the level sprite bank");
+        }
+    }
+    return images;
 }
 
 MapLegend LevelData::map_legend() const {

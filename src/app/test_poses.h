@@ -13,6 +13,8 @@ inline std::vector<CameraPose> test_poses(std::string_view name) {
     if (name == "field") return {{0x548000,0x248000,0x800}, {0x4a8000,0x268000,0xc00}};
     if (name == "controls") return {{0x668000,0x118000,0x800}, {0x6f8000,0x1a8000,0x800},
                                     {0x728000,0x058000,0x800}, {0x7c8000,0x028000,0x800}};
+    if (name == "subducator") return {{0x0e8000,0x5d8000,0x800}};
+    if (name == "rad-out") return {{0x648000,0x0b8000,0x800}};
     if (name == "door-vertical") return {{0x128000,0x378000,0x400}};
     if (name == "door-lateral") return {{0x128000,0x418000,0xc00}};
     if (name == "79.5,3.5") return {{0x4f8000,0x038000,1024}};

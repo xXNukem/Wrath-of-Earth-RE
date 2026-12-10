@@ -5,7 +5,7 @@ function(woe_add_vortex)
     set(VORTEX_ENABLE_SDL3 ON)
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG b1fd186fc00092889eaa7eec8394f53a82b70be9
+        GIT_TAG 66364309690b81bf2638a5042f81856627f6c750
     )
     FetchContent_MakeAvailable(vortex)
     if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/geometry/incremental_line.h")

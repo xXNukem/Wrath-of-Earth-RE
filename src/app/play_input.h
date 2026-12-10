@@ -1,4 +1,5 @@
 #pragma once
+#include "resources/actor_catalog.h"
 #include "player/player_motion.h"
 #include "player/player_state.h"
 #include "player/inventory.h"
@@ -11,11 +12,13 @@ namespace woe {
 // Session state survives level changes, focus changes and HUD presentation.
 struct PlaySession {
     explicit PlaySession(const std::filesystem::path& directory)
-        : player(directory/"WOE.EXE"),weapons(directory/"WOE.EXE"),random(directory/"WOE.RSC") {}
+        : player(directory/"WOE.EXE"),weapons(directory/"WOE.EXE"),random(directory/"WOE.RSC"),
+          actorHeadingRandom(directory/"WOE.RSC",RandomTable::actorHeading) {}
     PlayerState player;
     Inventory inventory;
     WeaponState weapons;
     GameRandom random;
+    GameRandom actorHeadingRandom;
     std::shared_ptr<ScenarioState> scenario = std::make_shared<ScenarioState>();
 };
 
@@ -23,8 +26,8 @@ struct PlaySession {
 // order so late presentation cannot apply a new key state to earlier steps.
 class PlaySimulation {
 public:
-    PlaySimulation(CameraPose pose,Level& level,const CameraProjection& camera, PlaySession& session, const ItemCatalog& items)
-        : items_(items),player_(pose),level_(level),camera_(camera),session_(session) { level_.bind_inventory(session_.inventory,items_); }
+    PlaySimulation(CameraPose pose,Level& level,const CameraProjection& camera, PlaySession& session, const ItemCatalog& items, const ActorCatalog& actors)
+        : items_(items),actors_(actors),player_(pose),level_(level),camera_(camera),session_(session) { level_.bind_inventory(session_.inventory,items_); }
     void reset(std::uint64_t now);
     void advance(std::uint64_t now);
     void key(SDL_Scancode code,bool down);
@@ -69,6 +72,7 @@ private:
     void collect_automatic();
     void pickup_message(unsigned id, unsigned duration);
     const ItemCatalog& items_;
+    const ActorCatalog& actors_;
     PlayerMotion player_;
     Level& level_;
     const CameraProjection& camera_;

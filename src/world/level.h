@@ -4,13 +4,20 @@
 #include "world/doors.h"
 #include "world/level_script.h"
 #include <utility>
+#include <functional>
 namespace woe {
+struct ActorStep;
+struct ActorDecision;
 // Stored resources remain immutable. Scripts, doors and movement share live world state.
 class Level : public LevelData {
 public:
     static Level load(RscArchive&,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session = {});
     LevelDoors doors;
     Projectiles projectiles;
+    // Delivered synchronously in DOS order. Handlers may update victims; pool and level replacement follow dispatch.
+    std::function<void(const AttackHit&)> onAttackHit;
+    void report_hit(const AttackHit& hit) const { if (onAttackHit) onAttackHit(hit); }
+    std::optional<unsigned> projectile_occupant(std::int64_t x,std::int64_t y,std::optional<unsigned> owner) const;
     auto& ground_objects() { return instances_.ground; }
     const auto& ground_objects() const { return instances_.ground; }
     const auto& panels() const { return doors.panels(); }
@@ -28,6 +35,12 @@ public:
         if (!session_->showCountdown) return {};
         return std::array<unsigned,2>{session_->variables[509],session_->variables[510]};
     }
+    void place_actor(unsigned ordinal,std::int32_t x,std::int32_t y);
+    void accrue_animation_ticks(std::uint16_t);
+    void sample_animations(CameraPose);
+    ActorDecision update_actor(unsigned ordinal,const ActorStep&);
+    void update_actors(const ActorStep&);
+    void alert_actors(CameraPose);
     void advance_countdown(unsigned ticks);
     void update_periodic(unsigned ticks, CameraPose pose);
     std::optional<CameraPose> take_reposition() { return std::exchange(reposition_, {}); }
@@ -39,6 +52,10 @@ public:
     bool occupied(std::int64_t x,std::int64_t y) const;
 private:
     friend class LevelScript;
+    bool step_actor(unsigned ordinal,const ActorStep&);
+    bool occupied(std::int64_t x,std::int64_t y,int radius,int vacatedCell) const;
+    std::optional<unsigned> find_occupant(std::int64_t x,std::int64_t y,int radius,int vacatedCell,
+                                          bool projectile,std::optional<unsigned> owner) const;
     using LevelData::attribute_byte;
     using LevelData::face_material_byte;
     LevelInstances& script_instances() { return instances_; }
@@ -54,6 +71,7 @@ private:
     std::optional<ScriptItems> items_;
     std::shared_ptr<ScenarioState> session_;
     std::optional<CameraPose> reposition_;
+    std::uint8_t actorCycleTicks_{};
     unsigned scriptTicks_{}, useWait_{};
     std::vector<int> occupants_;
     std::vector<std::uint8_t> exploration_;

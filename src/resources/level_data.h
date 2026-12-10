@@ -30,6 +30,7 @@ public:
     unsigned secondary_material(unsigned appearance, unsigned side_word) const;
     std::vector<Sprite> sprites() const;
     const LevelInstances& instances() const { return instances_; }
+    const EntitySpriteInstance& actor(unsigned ordinal) const { return instances_.entities.at(ordinal); }
     std::vector<std::uint8_t> script_stream() const;
     MapLegend map_legend() const;
     CameraPose start_pose() const;

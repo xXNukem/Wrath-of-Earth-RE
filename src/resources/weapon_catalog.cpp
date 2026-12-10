@@ -59,6 +59,7 @@ WeaponCatalog load_weapon_catalog(const std::filesystem::path& executable) {
     file.seekg(0xf9c0);
     if (!file.read(reinterpret_cast<char*>(fs.data()),fs.size()))
         throw std::runtime_error("Incomplete WOE.EXE weapon tables");
+    const auto shots=read_projectile_catalog(file);
     WeaponCatalog catalog{};
     for (unsigned id=0;id<catalog.size();++id) {
         auto& weapon=catalog[id];
@@ -73,14 +74,8 @@ WeaponCatalog load_weapon_catalog(const std::filesystem::path& executable) {
         weapon.reloadTicks=word(fs,0x1f0e + 2*id);
         if (weapon.reloadTicks!=4ull*displayed) throw std::runtime_error("Inconsistent F3 reload time");
         weapon.cost=word(fs,0x1f32+2*id);
-        weapon.projectileType=fs[0x1eba+id];
-        const unsigned type=weapon.projectileType&127;
-        weapon.impactBase=fs.at(0x57e5+type);
-        weapon.impactCount=fs.at(0x57fa+type);
-        if (type>=77 || !weapon.impactCount || weapon.impactBase+weapon.impactCount>202)
-            throw std::runtime_error("Invalid projectile sprite range");
+        static_cast<ProjectileDefinition&>(weapon)=shots[id];
         weapon.sightSelector=fs[0x5294+id];
-        weapon.lifetime=word(fs,0x1ecf+2*id);
         const auto pointer=0x1f18+4*id;
         weapon.supply=id==0 ? WeaponSupply::unlimited : supply(word(fs,pointer) | (word(fs,pointer+2)<<16));
     }
