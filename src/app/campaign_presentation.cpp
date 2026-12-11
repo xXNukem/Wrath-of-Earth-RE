@@ -26,11 +26,12 @@ void CampaignPresentation::scroll(bool credits) {
 void CampaignPresentation::flash() { name_.clear(); paced_=true; fade(Stage::white); }
 
 void CampaignPresentation::start_defeat() {
-    // Both 20BDh and 08F8h fade the already black DAC over 24 retraces.
-    black_=dirty_=paced_=pending_=true;
+    // 20BDh fades the current DAC. Following 2Ah the source is already black.
+    dirty_=paced_=pending_=true;
     transformed_=false;
     stage_=Stage::exitBlack;
     retraces_=clock_=0;
+    if (!black_) color_step(0);
 }
 
 void CampaignPresentation::fade(Stage stage) {
@@ -82,6 +83,11 @@ void CampaignPresentation::skip() {
 }
 void CampaignPresentation::tick() {
     if (!active() || pending_) return;
+    if (stage_==Stage::exitBlack && retraces_==24 && !black_) {
+        black_=dirty_=pending_=true;
+        transformed_=false;
+        return;
+    }
     if (stage_==Stage::blackEndpoint) { stage_=Stage::idle; return; }
     if (stage_==Stage::defeatFrames || stage_==Stage::defeatWait) {
         if (skip_ || (stage_==Stage::defeatWait && ++age_>0x400)) {
@@ -120,6 +126,7 @@ void CampaignPresentation::tick() {
     clock_-=1193182;
     ++retraces_;
     if (stage_==Stage::exitBlack) {
+        if (!black_) color_step(retraces_);
         if (retraces_==48) {
             defeat_.emplace(archive_,defeatGraphics_);
             black_=false;

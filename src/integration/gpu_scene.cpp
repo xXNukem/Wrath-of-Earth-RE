@@ -3,6 +3,7 @@
 #include "world/level.h"
 #include "resources/shade_tables.h"
 #include "resources/panorama.h"
+#include <vortex/core/graphics/color.h>
 #include <stdexcept>
 
 namespace woe {
@@ -17,11 +18,28 @@ void check(bool valid) {
 
 GpuScene::GpuScene(SDL_GPUDevice* device,const TextureSlots& textures,const PlaneTables& tables,
                    const Panorama& sky,Viewport view,const ShadeTables& shades)
-    : textures_(textures),shades_(shades),view_(view),scene_(device) {
-    replace_materials(textures,tables,sky);
+    : textures_(textures),shades_(shades),view_(view),scene_(device),device_(device),
+      resolve_(device),tables_(tables),margins_(view.height()) {
+    replace_materials(textures,sky);
+    SDL_GPUTextureCreateInfo info{};
+    info.type=SDL_GPU_TEXTURETYPE_2D;
+    info.format=SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM;
+    info.usage=SDL_GPU_TEXTUREUSAGE_COLOR_TARGET|SDL_GPU_TEXTUREUSAGE_SAMPLER;
+    info.width=view.width(); info.height=view.height();
+    info.layer_count_or_depth=info.num_levels=1;
+    indexTarget_=SDL_CreateGPUTexture(device,&info);
+    check(indexTarget_!=nullptr);
 }
 
-void GpuScene::replace_materials(const TextureSlots& textures,const PlaneTables& tables,const Panorama& sky) {
+GpuScene::~GpuScene() {
+    SDL_ReleaseGPUTexture(device_,indexTarget_);
+}
+
+void GpuScene::replace_materials(const TextureSlots& textures,const Panorama& sky) {
+    // Preserve the translated DOS index in each channel. Vortex resolves the VGA
+    // palette after rasterization, so DAC writes never replace resident materials.
+    std::array<std::uint32_t,256> indices;
+    for (unsigned i=0;i<indices.size();++i) indices[i]=packOpaqueRgb(i,i,i);
     // Handle zero denotes a missing source. The engine rejects references to it.
     decltype(surfaces_) nextSurfaces(textures.size());
     std::vector<gpu::SpanMaterial> catalog(1);
@@ -32,7 +50,7 @@ void GpuScene::replace_materials(const TextureSlots& textures,const PlaneTables&
     for (std::size_t slot=0;slot<textures.size();++slot) {
         if (!textures[slot]) continue;
         for (unsigned v=0;v<nextSurfaces[slot].size();++v) {
-            IndexedMaterial material{textures[slot]->indices.data(),64,64,tables.colors.data(),
+            IndexedMaterial material{textures[slot]->indices.data(),64,64,indices.data(),
                                      v ? shades_.translation(v-1) : nullptr};
             auto& surfaces=nextSurfaces[slot][v];
             surfaces.wall=add(gpu::IndexedBlock{material});
@@ -42,9 +60,9 @@ void GpuScene::replace_materials(const TextureSlots& textures,const PlaneTables&
         }
     }
     const std::uint8_t fillIndex=255;
-    const auto skyHandle=add(gpu::IndexedTile{{sky.pixels().data(),Panorama::stride,scene_height/2,tables.colors.data()}});
-    const auto fill=add(gpu::IndexedTile{{&fillIndex,1,1,tables.colors.data()}});
-    const auto spritePalette=add(gpu::ColorBlock{tables.colors.data(),tables.colors.size()});
+    const auto skyHandle=add(gpu::IndexedTile{{sky.pixels().data(),Panorama::stride,scene_height/2,indices.data()}});
+    const auto fill=add(gpu::IndexedTile{{&fillIndex,1,1,indices.data()}});
+    const auto spritePalette=add(gpu::ColorBlock{indices.data(),indices.size()});
     check(scene_.replaceMaterials(catalog));
     surfaces_.swap(nextSurfaces);
     sky_=skyHandle;
@@ -89,6 +107,16 @@ void GpuScene::draw(SDL_GPUTexture* target,const Level& level,const std::vector<
         if (!sprites.empty())
             for (const auto& span:sprites[x]) scene_.appendColumnSpan(x,spritePalette_,span);
     }
-    check(scene_.submit(target));
+    check(scene_.submit(indexTarget_));
+    for (unsigned i=0;i<tables_.colors.size();++i) {
+        const auto color=tables_.colors[i];
+        channels_[0][i]=color&0xff000000;
+        channels_[1][i]=color&0x00ff0000;
+        channels_[2][i]=color&0x0000ff00;
+    }
+    gpu::OverlayLayers lookup;
+    lookup.channels=&channels_;
+    const OverlayLayout layout{view_.width(),view_.height(),view_.width(),view_.height(),view_.height(),false};
+    check(resolve_.draw(indexTarget_,target,layout,margins_,lookup));
 }
 }

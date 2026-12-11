@@ -215,8 +215,7 @@ offset, then inspect the first 3000h bytes of the three IM-011 GS dumps as
 48 rows of 128 little-endian words. All yield indices 0..15. Row 0
 selects 0; rows 1..15 are scale-dependent; rows 16..31 select a−16.
 Rows 32..47 initially select a−32, but rows 32..43 differ in the two
-later dumps. For example, row 33 then selects 13. The live lookup is
-confirmed; the update trigger for those rows remains unresolved.
+later dumps. For example, row 33 then selects 13. IM-025E traced the PIT updates to the twelve programs at FS:1F96h. [Combat lighting](combat.md#im-025e--luz-paleta-y-explosiones)
 
 **Confirmed by static analysis.** The normal driver clears the saved depth
 at 0831h for each ray. At a crossing, A6 bit 0 selects the append path when

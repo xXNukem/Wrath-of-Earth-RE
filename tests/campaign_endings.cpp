@@ -1,5 +1,6 @@
 #include "app/campaign_replay.h"
 #include "app/play_level.h"
+#include "world/actor_decision.h"
 #include <fstream>
 #include <iostream>
 #ifdef WOE_GPU
@@ -15,6 +16,10 @@ void crc_byte(std::uint32_t& value,std::uint8_t byte) {
     value^=byte;
     for (int bit=0;bit<8;++bit) value=(value>>1)^((value&1)?0xedb88320:0);
 }
+const std::vector<std::uint32_t> dosDefeatPages{
+    0xc5e76f41,0x9d009aa2,0x4a7ec04e,0xdb783a98,0x90692a21,
+    0x22f556e5,0xd0e9eb8a,0x8b0882de,0x67e65289,0xa2bdbdd8
+};
 std::uint32_t page_crc(const std::vector<std::uint32_t>& image) {
     std::uint32_t value=0xffffffff;
     for (auto pixel:image)
@@ -49,13 +54,33 @@ void gates(const std::filesystem::path& dir) {
     auto assets=LevelAssets::load(dir,11,session.scenario);
     const auto arrival=assets.level.start_pose();
     assets.level.initialize_script(arrival);
-    for (unsigned missing=8;missing<=11;++missing) {
-        session.scenario->entityDispatch=[missing](const LevelData& level,unsigned id) -> unsigned {
-            const unsigned flags=level.instances().entities.at(id).dispatch()&0xf8;
-            return flags|(id==missing ? 4 : 5);
-        };
-        assets.level.update_periodic(64,arrival);
-        require(assets.level.take_hud_commands().empty(),"Premature 00B ending");
+    const ActorStep step{arrival,4,1,false,assets.actors,session.random,session.actorHeadingRandom};
+    for (unsigned id=8;id<=11;++id) {
+        auto& world=assets.level;
+        const auto& target=world.actor(id);
+        const CameraPose origin{unsigned(target.x()-0x7800),unsigned(target.y()),0};
+        require(target.vitality()==100 && target.state4_limit()==0,"00B original destructible");
+        for (unsigned hp=100;hp;--hp) {
+            require(world.projectiles.fire(session.weapons,session.player,session.random,assets.camera,origin,{}),
+                    "00B ordinary player launch");
+            world.projectiles.advance(world,2,origin);
+            require(target.vitality()==hp-1,"00B projectile collision");
+            const auto reload=session.weapons.reload_ticks();
+            world.projectiles.advance(world,reload-2,origin);
+            session.weapons.advance(reload);
+
+        }
+        require(target.state()==4 && world.occupied(target.x(),target.y()),"00B lethal impact before dispatch");
+        world.update_periodic(64,arrival);
+        require(world.take_hud_commands().empty(),"00B gate accepts only completed deaths");
+        world.update_actor(id,step);
+        require(target.state()==5 && !world.occupied(target.x(),target.y()),"00B zero-length destruction");
+        world.update_periodic(64,arrival);
+        const auto commands=world.take_hud_commands();
+        if (id!=11) require(commands.empty(),"Premature 00B ending");
+        else require(commands.size()>=2 && commands.front().op==HudOpcode::movie &&
+                     commands.front().args[0]==0x3841 && commands.back().op==HudOpcode::finish,
+                     "Four real deaths start A8 and campaign victory");
     }
     auto mine=LevelAssets::load(dir,3,session.scenario);
     const auto pose=mine.level.start_pose();
@@ -70,6 +95,112 @@ void gates(const std::filesystem::path& dir) {
         for (const auto& cmd:mine.level.take_hud_commands())
             require(cmd.op!=HudOpcode::whiteFlash && cmd.op!=HudOpcode::finish,"Premature 003 ending");
     }
+}
+void combat(const std::filesystem::path& dir,CampaignReplay replay,bool metal) {
+    PlaySession session(dir);
+    Helmet helmet(dir,Viewport{});
+#ifdef WOE_GPU
+    std::optional<MetalFrames> gpu;
+    if (metal) gpu.emplace(helmet);
+#endif
+    PlayLevel play(dir,replay_level(replay),{},1,1,session,helmet.shared_bank());
+    auto& sim=play.simulation;
+    auto& level=play.assets.level;
+    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
+    sim.attach_hud(hud);
+    std::uint64_t now=0;
+    prepare_replay(replay,session,sim,level,now);
+    bool struck=false;
+    level.onAttackHit=[&](const AttackHit& hit) {
+        if (hit.kind==AttackHitKind::player && hit.owner==54 && hit.attack==0x3f) struck=true;
+    };
+    for (unsigned f=0;f<250 && !struck;++f) sim.advance(now+=15620000);
+    require(struck && hud.state.mode==HudMode::attack && hud.state.player==&session.player,"005 live BFh and HUD");
+    require(session.player.display_flash()==Rgb{16,0,0},"18BEh samples the hit before the decay");
+    const auto pose=sim.pose();
+    auto& assets=play.assets;
+    helmet.update(level,pose,assets.camera.direction(pose.heading),0,sim.elapsed_ticks(),hud.state);
+    auto world=play.scene.render(pose).pixels;
+    auto previous=helmet.compose(world);
+    require(assets.set_flash(session.player.display_flash()) &&
+            helmet.set_contrast(hud.state,assets.palette,assets.planes.colors),"Upload of hit DAC");
+    world=play.scene.render(pose).pixels;
+    auto lit=helmet.compose(world);
+    // DOS 005, 18D6h: DAC[0] is red, but this 640x480 scanout contains no index-zero samples.
+    require(previous==lit,"No whole-screen tint on BFh impact");
+    require(assets.planes.colors[0]==0x410000ff && !assets.set_flash(session.player.display_flash()),
+            "Persistent DAC[0] for indexed world and HUD composition");
+#ifdef WOE_GPU
+    if (gpu) {
+        play.scene.initialize_gpu(gpu->device.get());
+        play.scene.render_gpu(gpu->world.colorTarget(),pose);
+        require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
+        gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),lit);
+    }
+#endif
+    if (replay==CampaignReplay::suitHit) {
+        require(session.player.health==0xffff && session.player.condition(SuitSystem::shield)<0xffff &&
+                !sim.game_result(),"Intact suit absorbs BFh");
+        sim.key(SDL_SCANCODE_F5,true);
+        require(hud.state.mode==HudMode::systems,"Live suit inspection");
+        for (unsigned f=0;f<2500 && hud.state.controller()==InstrumentStatus::healthy &&
+             hud.state.radar()==InstrumentStatus::healthy && !sim.game_result();++f)
+            sim.advance(now+=15620000);
+        require(!session.player.dead() && (hud.state.controller()!=InstrumentStatus::healthy ||
+                hud.state.radar()!=InstrumentStatus::healthy),"Repeated enemy attacks impair live HUD instruments");
+        return;
+    }
+    require(session.player.dead() && sim.game_result()==2 && sim.modal(),"Lethal BFh starts WO/DE");
+    const auto ticks=sim.elapsed_ticks();
+    const auto general=session.random.position(), heading=session.actorHeadingRandom.position();
+    const auto selection=session.weapons.selected();
+    const auto count=level.projectiles.records().size();
+    unsigned samples=0;
+    std::vector<std::uint32_t> pages;
+    bool black=false;
+    unsigned toBlack=0,toPage=0;
+    for (unsigned f=0;f<2400 && sim.modal();++f) {
+        auto& c=hud.campaign;
+        if (c.frame_pending()) {
+            helmet.present(hud.page,&c);
+            const auto& pixels=helmet.compose(world);
+            if (!c.has_image()) {
+                require(c.transform() && !black,"Exit fade uses the frozen combat scene");
+                const auto red=(*c.transform())[0][255]>>26;
+                constexpr unsigned ramp[]={63,61,59,56,54,51,49,46,44,41,39,36,34,31,28,26,23,21,18,16,13,11,8,6,3};
+                require(samples<25 && red==ramp[samples++],"DOS exit DAC ramp");
+            } else if (!c.transform()) {
+                if (std::all_of(pixels.begin(),pixels.end(),[](auto p){return p==255;})) {
+                    if (!black) toBlack=f;
+                    black=true;
+                } else {
+                    require(black,"Black before WO/DE");
+                    if (pages.empty()) toPage=f;
+                    pages.push_back(page_crc(c.image()));
+                }
+            }
+#ifdef WOE_GPU
+            if (gpu) {
+                require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
+                gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),pixels);
+            }
+#endif
+        }
+        c.presented();
+        if (!f) {
+            sim.key(SDL_SCANCODE_W,true); sim.key(SDL_SCANCODE_LCTRL,true);
+            sim.key(SDL_SCANCODE_7,true); sim.button(2); sim.pointer(10,10);
+        }
+        sim.advance(now+=15620000);
+    }
+    // DOS 005: IRQ 1 -> 103 -> 206 -> 314. Each display period here is about four PIT ticks.
+    require(toBlack>=25 && toBlack<=28 && toPage>=76 && toPage<=81,"Combat exit, black wait and reveal timing");
+    require(!sim.modal() && samples==25 && pages==dosDefeatPages,
+            "Combat uses all DOS WO/DE pages");
+    require(sim.elapsed_ticks()==ticks && sim.pose().x==pose.x && sim.pose().y==pose.y &&
+            !sim.movement().longitudinal_speed() && level.projectiles.records().size()==count &&
+            session.weapons.selected()==selection && session.random.position()==general &&
+            session.actorHeadingRandom.position()==heading,"Frozen controls, simulation and RNG through defeat");
 }
 void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool metal,std::istream* dosPages=nullptr) {
     PlaySession session(dir);
@@ -187,8 +318,7 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
         for (auto dac:white) expected.push_back(63-dac);
         require(flash==expected,"Skipped DOS fade step");
         if (!skip) {
-            require(defeatFrames==std::vector<std::uint32_t>{0xc5e76f41,0x9d009aa2,0x4a7ec04e,0xdb783a98,
-                    0x90692a21,0x22f556e5,0xd0e9eb8a,0x8b0882de,0x67e65289,0xa2bdbdd8},
+            require(defeatFrames==dosDefeatPages,
                     "WO/DE pages differ from DOS VGA");
             require(firstDefeat-firstBlack>=75 && firstDefeat-firstBlack<=82,"Defeat lead-in duration");
             require(steps-firstDefeat>=334 && steps-firstDefeat<=343,"Nine frames, 1025-tick wait and final fade");
@@ -218,6 +348,8 @@ int main(int argc,char** argv) try {
         woe::RscArchive archive(std::filesystem::path(argv[1])/"WOE.RSC");
         strips(archive);
         gates(argv[1]);
+        combat(argv[1],CampaignReplay::suitHit,metal);
+        combat(argv[1],CampaignReplay::suitDefeat,metal);
         for (auto replay:{CampaignReplay::exit003,CampaignReplay::alternate003,CampaignReplay::finale00b})
             run(argv[1],replay,false,metal);
         run(argv[1],CampaignReplay::exit003,true,metal);

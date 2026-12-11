@@ -517,7 +517,7 @@ bool HudInstruments::update(const HudResources& h,const Level& level,CameraPose 
                             const std::array<std::uint32_t,256>& palette,
                             const std::vector<std::uint32_t>& background,std::vector<std::uint32_t>& layer) {
     const bool large=state.mode==HudMode::automap;
-    const auto light=state.shades ? level.attribute(pose.x>>16,pose.y>>16,0) : 0;
+    const auto light=state.shades ? level.ambient_light(pose.x>>16,pose.y>>16) : 0;
     const auto next=first_person_weapon(h,state,light);
     for (unsigned i=0;i<next.size();++i) if (!(next[i]==weapons_[i])) {
         if (weapons_[i].piece) dirty_.push_back(weapons_[i].bounds());

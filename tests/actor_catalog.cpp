@@ -67,6 +67,22 @@ void check_sequences(const EntitySpriteInstance& original, unsigned bankSize) {
         }
         require(actor.group()==(attack ? std::max(1u,count) : 0),"Cycle wrap or action terminator");
     }
+    auto actor=original;
+    const unsigned views=actor.direction_selector()==1 ? 8 : 1;
+    const unsigned first=(actor.raw[11]+actor.raw[9])*views+actor.raw[10];
+    actor.raw[15]=4;
+    actor.raw[17]=0;
+    for (unsigned phase=0;phase<=actor.state4_limit();++phase) {
+        if (phase==actor.state4_limit()) {
+            actor.raw[15]=5;
+            actor.raw[17]=0;
+        }
+        const auto frames=actor.current_frames();
+        const auto image=frames.first+actor.group();
+        require(!frames.directional && image==actor.base()+(views==8 ? (first+phase)&255 : first+phase) &&
+                image<bankSize,"Original death sequence and persistent corpse fit level bank");
+        actor.advance_animation(false,true);
+    }
 }
 
 void check_random(const std::filesystem::path& path) {

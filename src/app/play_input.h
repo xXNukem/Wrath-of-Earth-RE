@@ -1,5 +1,6 @@
 #pragma once
 #include "resources/actor_catalog.h"
+#include "resources/combat_lighting.h"
 #include "player/player_motion.h"
 #include "player/player_state.h"
 #include "player/inventory.h"
@@ -12,8 +13,9 @@ namespace woe {
 // Session state survives level changes, focus changes and HUD presentation.
 struct PlaySession {
     explicit PlaySession(const std::filesystem::path& directory)
-        : player(directory/"WOE.EXE"),weapons(directory/"WOE.EXE"),random(directory/"WOE.RSC"),
+        : lighting(std::make_shared<CombatLighting>(directory)),player(directory/"WOE.EXE"),weapons(directory/"WOE.EXE"),random(directory/"WOE.RSC"),
           actorHeadingRandom(directory/"WOE.RSC",RandomTable::actorHeading) {}
+    std::shared_ptr<CombatLighting> lighting;
     PlayerState player;
     Inventory inventory;
     WeaponState weapons;
@@ -27,7 +29,7 @@ struct PlaySession {
 class PlaySimulation {
 public:
     PlaySimulation(CameraPose pose,Level& level,const CameraProjection& camera, PlaySession& session, const ItemCatalog& items, const ActorCatalog& actors)
-        : items_(items),actors_(actors),player_(pose),level_(level),camera_(camera),session_(session) { level_.bind_inventory(session_.inventory,items_); }
+        : items_(items),actors_(actors),player_(pose),level_(level),camera_(camera),session_(session) { level_.bind_lighting(session_.lighting); level_.bind_inventory(session_.inventory,items_); }
     void reset(std::uint64_t now);
     void advance(std::uint64_t now);
     void key(SDL_Scancode code,bool down);
@@ -51,6 +53,7 @@ public:
     void set_use_targets(UseTargets targets) { targets_ = targets; }
     int scene_row_offset() const { return player_.scene_row_offset(); }
     std::uint16_t stride_phase() const { return player_.stride_phase(); }
+    std::uint64_t item_animation_ticks() const { return itemAnimationTicks_; }
     std::uint64_t elapsed_ticks() const { return elapsedTicks_; }
     CameraPose pose() const { return player_.pose(); }
 private:
@@ -66,7 +69,7 @@ private:
     MotionInput motion() const;
     void pickup();
     void talk();
-    void drop_selected();
+    void drop_selected(unsigned deviceCounter=0);
     void use_selected();
     std::vector<GroundObject>::iterator ground_candidate();
     void collect_automatic();
@@ -85,7 +88,7 @@ private:
     std::uint64_t lastSightTick_{};
     MotionClock clock_;
     std::uint64_t last_{};
-    std::uint64_t elapsedTicks_{};
+    std::uint64_t elapsedTicks_{},itemAnimationTicks_{};
     unsigned pendingTicks_{};
     MotionInput actions_{};
     bool shiftLeft_{},shiftRight_{},altLeft_{},altRight_{};

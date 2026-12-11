@@ -26,7 +26,7 @@ vortex::first_person::GridPlaneMaterials cell_materials(void* context, int x, in
         return {-1,-1,{}, {},{},colors[255]};
     const auto floor=policy.level.attribute(x,y,1);
     const auto ceiling=policy.level.attribute(x,y,2);
-    const auto shade=policy.shades ? policy.shades->plane_table(policy.level.attribute(x,y,0),nativeRow) : std::nullopt;
+    const auto shade=policy.shades ? policy.shades->plane_table(policy.level.scene_light(x,y),nativeRow) : std::nullopt;
     const auto* lut=shade ? policy.shades->translation(*shade) : nullptr;
     auto material=[&](unsigned slot,int key) {
         return vortex::IndexedMaterial{require_texture(policy.textures,slot).indices.data(),64,64,colors.data(),lut,key};

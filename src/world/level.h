@@ -6,6 +6,7 @@
 #include <utility>
 #include <functional>
 namespace woe {
+class CombatLighting;
 struct ActorStep;
 struct ActorDecision;
 // Stored resources remain immutable. Scripts, doors and movement share live world state.
@@ -14,9 +15,14 @@ public:
     static Level load(RscArchive&,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session = {});
     LevelDoors doors;
     Projectiles projectiles;
+    void bind_lighting(std::shared_ptr<const CombatLighting> lighting) { lighting_=std::move(lighting); }
+    void prepare_lighting() const;
+    std::uint8_t scene_light(unsigned x,unsigned y) const;
+    std::uint8_t ambient_light(unsigned x,unsigned y) const;
     // Delivered synchronously in DOS order. Handlers may update victims; pool and level replacement follow dispatch.
     std::function<void(const AttackHit&)> onAttackHit;
-    void report_hit(const AttackHit& hit) const { if (onAttackHit) onAttackHit(hit); }
+    bool report_hit(const AttackHit&,std::int8_t power,const PlayerHitHandler& hitPlayer);
+    bool projectile_hit(const AttackHit&,const Projectile&,CameraPose player,const PlayerHitHandler&);
     std::optional<unsigned> projectile_occupant(std::int64_t x,std::int64_t y,std::optional<unsigned> owner) const;
     auto& ground_objects() { return instances_.ground; }
     const auto& ground_objects() const { return instances_.ground; }
@@ -37,7 +43,9 @@ public:
     }
     void place_actor(unsigned ordinal,std::int32_t x,std::int32_t y);
     void accrue_animation_ticks(std::uint16_t);
-    void sample_animations(CameraPose);
+    bool sample_animations(CameraPose); // True when D8DEh advances the common object descriptors.
+    bool device_ready(unsigned id) const;
+    std::optional<CameraPose> sample_launcher();
     ActorDecision update_actor(unsigned ordinal,const ActorStep&);
     void update_actors(const ActorStep&);
     void alert_actors(CameraPose);
@@ -52,6 +60,8 @@ public:
     bool occupied(std::int64_t x,std::int64_t y) const;
 private:
     friend class LevelScript;
+    void advance_mines();
+    bool damage_actor(unsigned ordinal,std::int8_t power,bool playerShot);
     bool step_actor(unsigned ordinal,const ActorStep&);
     bool occupied(std::int64_t x,std::int64_t y,int radius,int vacatedCell) const;
     std::optional<unsigned> find_occupant(std::int64_t x,std::int64_t y,int radius,int vacatedCell,
@@ -73,6 +83,8 @@ private:
     std::optional<CameraPose> reposition_;
     std::uint8_t actorCycleTicks_{};
     unsigned scriptTicks_{}, useWait_{};
+    std::shared_ptr<const CombatLighting> lighting_;
+    mutable std::vector<std::uint8_t> projectileLight_;
     std::vector<int> occupants_;
     std::vector<std::uint8_t> exploration_;
     std::uint64_t explorationRevision_{};

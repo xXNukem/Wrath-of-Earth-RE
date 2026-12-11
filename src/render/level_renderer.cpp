@@ -39,6 +39,7 @@ struct LevelRenderer::State {
     std::unique_ptr<GpuScene> gpu;
 #endif
     ColumnRay trace_pose(CameraPose pose, WallFrame& frame) {
+        assets.level.prepare_lighting();
         const auto forward = trace_walls(assets.level, assets.camera, assets.slopes, pose, view, workers, visited, secondary, frame, wallScratch);
         const auto& hit = frame.hits[view.width()/2];
         wallTarget.reset();
@@ -104,7 +105,7 @@ void LevelRenderer::prepare_level(const LevelContents& next) {
     LevelSprites sprites(next.level,s.assets.commonBank->sprites);
     const auto arrival=next.level.start_pose();
 #ifdef WOE_GPU
-    if (s.gpu) s.gpu->replace_materials(next.textures,s.assets.planes,next.sky);
+    if (s.gpu) s.gpu->replace_materials(next.textures,next.sky);
 #endif
     s.sprite_scratch={};
     s.panels={};
@@ -128,10 +129,6 @@ WallFrame render_level_zero(const std::filesystem::path& directory, unsigned thr
 void LevelRenderer::initialize_gpu(SDL_GPUDevice* device) {
     auto& s=*state_;
     s.gpu=std::make_unique<GpuScene>(device,s.assets.textures,s.assets.planes,s.assets.sky,s.view,s.assets.shade_tables);
-}
-
-void LevelRenderer::refresh_gpu_palette() {
-    if (state_->gpu) state_->gpu->replace_materials(state_->assets.textures,state_->assets.planes,state_->assets.sky);
 }
 
 void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,std::uint64_t ticks) {

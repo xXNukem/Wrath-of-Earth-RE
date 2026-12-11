@@ -130,7 +130,7 @@ void test(const std::filesystem::path& directory,bool metal) {
 
         auto freshSession=std::make_shared<ScenarioState>();
         freshSession->variables=before;
-        auto cold=LevelAssets::load(directory,i,freshSession);
+        auto cold=LevelAssets::load(directory,i,freshSession,{},session.lighting);
         const auto arrival=cold.level.start_pose();
         cold.level.initialize_script(arrival);
         require(variables==freshSession->variables,"Entry variable changes");

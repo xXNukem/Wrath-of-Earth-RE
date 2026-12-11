@@ -57,8 +57,9 @@ int main(int argc,char** argv) try {
         scenario.onAttackHit=[&](const AttackHit& hit) {
             if (hit.kind==AttackHitKind::contact && hit.owner==17) contact=true;
         };
+        std::uint64_t now=0;
         for (unsigned frame=1;frame<=600;++frame) {
-            actorsInPlay.advance(frame*16*ms);
+            actorsInPlay.advance(now+=16*ms);
             const auto& rad=scenario.actor(17);
             waited|=rad.dispatch()==10 && rad.door_link()==450;
             if (door && rad.cell_y()>56) { crossed=true; break; }
@@ -66,7 +67,14 @@ int main(int argc,char** argv) try {
         }
         if (door) check(waited && crossed,"Manual replay failed to cross both leaves through the play loop");
         else check(same(actorsInPlay.pose(),start) && scenario.actor(17).x()>0x5f8900 &&
-                   scenario.actor(17).state()==3 && contact,"Manual Rad-out camera and pursuit to effective contact");
+                   scenario.actor(17).state()==3 && contact && run.player.condition(SuitSystem::shield)<0xffff,"Manual Rad-out camera and pursuit to effective contact");
+        if (!door) {
+            run.player.health=0x0601;
+            run.player.condition(SuitSystem::shield)=run.player.condition(SuitSystem::bioSupport)=0;
+            for (unsigned frame=1;frame<=200 && !actorsInPlay.game_result();++frame)
+                actorsInPlay.advance(now+=16*ms);
+            check(run.player.dead() && actorsInPlay.game_result()==2,"Rad-out contact reaches the same defeat result");
+        }
     }
     {
         auto scenario=Level::load(archive,5,lib.size());
@@ -88,7 +96,7 @@ int main(int argc,char** argv) try {
                 phases.push_back(actor.group());
             if (!phases.empty() && actor.dispatch()==2) { resumed=true; break; }
         }
-        check(same(sim.pose(),start) && launched && hitPlayer && resumed && phases==std::vector<unsigned>{0,1,2,3},
+        check(same(sim.pose(),start) && launched && hitPlayer && run.player.condition(SuitSystem::shield)<0xffff && resumed && phases==std::vector<unsigned>{0,1,2,3},
               "Subducator manual pose, visible attack phases and return to pursuit");
     }
     PlaySession live(dir);

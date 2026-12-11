@@ -42,6 +42,16 @@ void HudSession::submit(std::vector<HudCommand> commands) {
     for (auto& command:commands) program_.push_back(std::move(command));
     execute();
 }
+void HudSession::finish(unsigned value) {
+    result=value;
+    if (value==2) {
+        program_.clear();
+        phase_=Phase::ready;
+        if (page.screen>=0) change_page(-1);
+        campaign.start_defeat();
+    }
+}
+
 void HudSession::execute() {
     while (!result && !campaign.active() && phase_==Phase::ready && !program_.empty()) {
         auto cmd=std::move(program_.front());
@@ -58,8 +68,7 @@ void HudSession::execute() {
             break;
         case HudOpcode::scroll: campaign.scroll(true); break;
         case HudOpcode::finish:
-            result=cmd.args[0]&255;
-            if (*result==2) campaign.start_defeat();
+            finish(cmd.args[0]&255);
             break;
         case HudOpcode::message: {
             const auto slot=head_;

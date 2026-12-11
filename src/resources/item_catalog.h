@@ -26,7 +26,7 @@ struct ItemCatalog {
     static constexpr unsigned iconCount = 56;
     std::array<ItemDescriptor, count> items;
     std::array<std::uint8_t,10> pickupPrefix;
-    std::vector<std::uint8_t> ecmReady, ecmLow, ecmDrained;
+    std::vector<std::uint8_t> ecmReady, ecmLow, ecmDrained, ecmDestroyed, mineArmed, launcherArmed;
 
     std::vector<std::uint8_t> pickup_text(unsigned id) const;
     static ItemCatalog load(RscArchive& archive, const std::filesystem::path& exe);

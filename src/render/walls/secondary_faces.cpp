@@ -30,7 +30,7 @@ void secondary_crossing(const Level& level, const RayCellInterval& cell, std::ui
     // Quadrant 2's corner handler complements AX but stores the original DI.
     if ((side == 0 || side == 2) && !(x_step < 0 && y_step < 0)) u = 63-u;
     column.hits.at(column.count++) = {cell.y*128+cell.x,side,u,depth,boundary,
-                                     level.attribute(previous_x,previous_y,0)};
+                                     level.scene_light(previous_x,previous_y)};
 }
 
 std::optional<first_person::VerticalSpan> secondary_span(int scale, int boundary,

@@ -71,6 +71,17 @@ bool Level::step_actor(unsigned ordinal,const ActorStep& step) {
 
 ActorDecision Level::update_actor(unsigned ordinal,const ActorStep& step) {
     auto& actor=instances_.entities.at(ordinal);
+    if (actor.dispatch()==4 || actor.dispatch()==5) {
+        // ECB8h runs in actor order after the shared animation clock. A zero-length
+        // sequence releases its cell on this dispatch even without a clock advance.
+        if (actor.dispatch()==4 && static_cast<std::int8_t>(actor.group())>=static_cast<std::int8_t>(actor.state4_limit())) {
+            occupants_.at(128*actor.cell_y()+actor.cell_x())=-1;
+            actor.raw[15]=5;
+            actor.raw[17]=0;
+        }
+        doors.maintain_actor_link(actor,false,*this); // ED00h also handles corpses.
+        return {};
+    }
     auto decision=decide_actor(actor,*this,step,ordinal);
     while (decision.move) {
         bool clear=true;

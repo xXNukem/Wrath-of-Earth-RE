@@ -228,8 +228,11 @@ private:
                 if (owner) world.projectiles.fire_actor(*owner,a,s.catalog.projectile(a.attack_selector()),s.player);
             } else if (dx>=-0xe665 && dx<=0xe666 && dy>=-0xe665 && dy<=0xe666) {
                 decision.attack=ActorAttack::contactWithPlayer;
-                if (owner) world.report_hit({AttackHitKind::contact,owner,{},s.catalog.contact_argument(profile.contact_class()),
-                                             s.player.x,s.player.y});
+                if (owner) {
+                    const auto argument=s.catalog.contact_argument(profile.contact_class());
+                    world.report_hit({AttackHitKind::contact,owner,{},argument,s.player.x,s.player.y},
+                                     s.catalog.projectile(argument).power,s.hitPlayer);
+                }
             }
         }
         if (a.group()==a.raw[0x0a]) {

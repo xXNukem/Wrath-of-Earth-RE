@@ -73,14 +73,22 @@ ActorFrames EntitySpriteInstance::current_frames() const {
     case 0: return frames(ActorSequence::idle);
     case 1: case 2: return frames(ActorSequence::walk);
     case 3: return frames(ActorSequence::attack);
+    case 4: case 5: {
+        const auto attack=frames(ActorSequence::attack);
+        const bool corpse=dispatch()==5;
+        unsigned offset=attack.first-base()+attack.count+(corpse ? state4_limit() : 0u);
+        // N_NORM:32D8h/32FCh accumulate the family-1 displacement in CL.
+        if (direction_selector()==1) offset=std::uint8_t(offset);
+        return {static_cast<std::uint16_t>(base()+offset),corpse ? 1u : state4_limit(),false};
+    }
     default: throw std::runtime_error("Unsupported actor sprite state");
     }
 }
 
 void EntitySpriteInstance::advance_animation(bool cycle,bool action) {
     const unsigned state=dispatch();
-    if (state==3) {
-        // DA25h leaves the terminal phase for the decision routine in the same pass.
+    if (state==3 || state==4) {
+        // DA16h leaves the terminal phase for the decision routine in the same pass.
         if (action) ++raw[0x11];
     } else if (cycle && (state<=2 || (state>=8 && state<=13))) {
         const auto count=(state==1 || state==2) ? raw[0x09] : raw[0x0b];
@@ -92,7 +100,8 @@ LevelInstances decode_instances(const std::vector<std::uint8_t>& decoded) {
     if (decoded.size() < payload + payload_size)
         throw std::runtime_error("Truncated level instance block");
     LevelInstances result{read_list<PanelInstance>(decoded, 0), read_list<CellSpriteInstance>(decoded, 2),
-                          read_list<EntitySpriteInstance>(decoded, 1), read_list<GroundObject>(decoded, 3)};
+                          read_list<EntitySpriteInstance>(decoded, 1), read_list<GroundObject>(decoded, 3),
+                          dword(decoded.data()+directory+12)};
     for (const auto& object : result.ground) {
         if (object.id() >= ItemCatalog::count || object.raw[1] >= 128 || object.raw[2] >= 128)
             throw std::runtime_error("Invalid ground object ID or cell");

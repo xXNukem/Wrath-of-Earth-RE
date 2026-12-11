@@ -19,7 +19,11 @@ public:
                 std::uint64_t elapsedTicks, const HudReadouts&, const std::array<std::uint32_t,256>&,
                 const std::vector<std::uint32_t>& background, std::vector<std::uint32_t>& layer);
     void reset();
-    void palette_changed() { dirty_.push_back({0,0,320,240}); }
+    void recolor(const std::array<std::uint32_t,256>& palette,const std::vector<std::uint32_t>& background,
+                 std::vector<std::uint32_t>& layer) {
+        dirty_.push_back({0,0,320,240});
+        repaint(palette,background,layer);
+    }
 private:
     struct Patch {
         vortex::IndexedRect box{};

@@ -10,6 +10,112 @@ namespace {
 using namespace woe;
 void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
 
+void mentor_death(const std::filesystem::path& dir,bool metal) {
+    PlaySession session(dir);
+    Helmet helmet(dir,Viewport(1));
+#ifdef WOE_GPU
+    std::optional<MetalFrames> gpu;
+    if (metal) gpu.emplace(helmet);
+#endif
+    PlayLevel play(dir,0,{},1,1,session,helmet.shared_bank());
+    auto& world=play.assets.level;
+    const auto& mentor=world.actor(0);
+    const CameraPose eye{0x588000,0x0b8000,0x400};
+    const CameraPose origin{unsigned(mentor.x()-0x7800),unsigned(mentor.y()),0};
+    const ActorStep step{eye,4,1,false,play.assets.actors,session.random,session.actorHeadingRandom};
+    auto& shots=world.projectiles;
+    world.initialize_script(eye);
+    world.take_reposition();
+    auto& ground=world.ground_objects();
+    require(ground.size()==109 && mentor.vitality()==30,"000 Mentor baseline");
+    auto shooter=world.actor(17);
+    shooter.set_position(origin.x,origin.y);
+    const CameraPose aim{origin.x+0x20000,origin.y,0};
+    require(shots.fire_actor(17,shooter,play.assets.actors.projectile(7),aim),"BFh launch");
+    shots.advance(world,2,aim);
+    require(mentor.vitality()==24 && mentor.flags()==0x41 && mentor.attack_selector()==0x8a &&
+            mentor.dispatch()==0 && ground.size()==109,"Mentor survives and changes detection");
+    session.weapons.collect_ammo(play.assets.items.items[2]);
+    session.weapons.select(4);
+    require(shots.fire(session.weapons,session.player,session.random,play.assets.camera,origin,{}),"BCh launch");
+    shots.advance(world,2,origin);
+    require(mentor.vitality()==0 && ground.size()==110 &&
+            ground.back().raw==std::array<std::uint8_t,3>{4,88,13},"Immediate Mentor drop");
+    const auto cursor=session.random.position(), heading=session.actorHeadingRandom.position();
+#ifdef WOE_GPU
+    if (gpu) play.scene.initialize_gpu(gpu->device.get());
+#endif
+    std::vector<std::uint32_t> previous;
+    for (unsigned phase=0;phase<=7;++phase) {
+        const bool blocking=phase<7;
+        require(mentor.state()==(blocking ? 4 : 5) && mentor.group()==(blocking ? phase : 0) &&
+                mentor.current_frames().first+mentor.group()==45+phase &&
+                world.occupied(mentor.x(),mentor.y())==blocking &&
+                !world.projectile_occupant(mentor.x(),mentor.y(),{}),"Mentor frame, occupancy and eligibility");
+        auto pixels=play.scene.render(eye).pixels;
+        require(previous!=pixels,"Successive Mentor sprites visible from the corridor");
+#ifdef WOE_GPU
+        if (gpu) {
+            play.scene.render_gpu(gpu->world.colorTarget(),eye);
+            gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,pixels);
+        }
+#endif
+        previous=std::move(pixels);
+        world.accrue_animation_ticks(29);
+        world.sample_animations(eye);
+        const auto decision=world.update_actor(0,step);
+        require(!decision.move && decision.attack==ActorAttack::none && mentor.group()==(blocking ? phase : 0),
+                "No early animation, movement or attack");
+        world.accrue_animation_ticks(1);
+        world.sample_animations(eye);
+        world.update_actor(0,step);
+    }
+    require(&world.actor(0)==&mentor && mentor.state()==5 && !mentor.group() && ground.size()==110 &&
+            session.random.position()==cursor && session.actorHeadingRandom.position()==heading,
+            "Stable corpse ordinal, single drop and unchanged random streams");
+    session.player.health=0x8000;
+    play.simulation.relocate({unsigned(mentor.x()),unsigned(mentor.y()),0},0);
+    play.simulation.advance(20000000);
+    require(ground.size()==109 && session.player.health==0x8000+(play.assets.items.items[4].magnitude<<8),
+            "Dropped 04h uses ordinary automatic pickup and health gain");
+}
+
+void mentor_replay(const std::filesystem::path& dir) {
+    PlaySession session(dir);
+    Helmet helmet(dir,Viewport(1));
+    PlayLevel play(dir,0,{},1,1,session,helmet.shared_bank());
+    auto& sim=play.simulation;
+    auto& world=play.assets.level;
+    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
+    sim.attach_hud(hud);
+    std::uint64_t now=0;
+    prepare_replay(campaign_replay("000-mentor"),session,sim,world,now);
+    auto frame=[&] {
+        now+=15620000;
+        sim.advance(now);
+        hud.campaign.presented();
+    };
+    for (unsigned i=0;i<1200 && sim.modal();++i) {
+        sim.key(SDL_SCANCODE_SPACE,true);
+        frame();
+    }
+    require(!sim.modal(),"000 Mentor briefing dismisses");
+    sim.key(SDL_SCANCODE_F2,true);
+    sim.key(SDL_SCANCODE_3,true);
+    sim.key(SDL_SCANCODE_LCTRL,true);
+    for (unsigned i=0;i<1200 && world.actor(0).state()<4;++i) frame();
+    sim.key(SDL_SCANCODE_LCTRL,false);
+    require(world.actor(0).state()==4 && world.ground_objects().back().id()==4,"Replay Ctrl kills Mentor");
+    for (unsigned i=0;i<100 && world.actor(0).state()==4;++i) frame();
+    require(world.actor(0).state()==5,"Replay shows corpse");
+    const auto count=world.ground_objects().size();
+    const auto health=session.player.health;
+    sim.key(SDL_SCANCODE_W,true);
+    for (unsigned i=0;i<180 && world.ground_objects().size()==count;++i) frame();
+    sim.key(SDL_SCANCODE_W,false);
+    require(world.ground_objects().size()+1==count && session.player.health>health,"Replay W collects Mentor drop");
+}
+
 void verify(const std::filesystem::path& dir,bool metal) {
     PlaySession session(dir);
     Helmet helmet(dir,Viewport(1));
@@ -217,13 +323,20 @@ void verify(const std::filesystem::path& dir,bool metal) {
     level.place_actor(53,0xd8000,player.y);
     require(shots.fire_actor(54,shooter,bf,player),"Second actor launch");
     shots.advance(level,34,player);
-    require(hits.size()==2 && hits[1].kind==AttackHitKind::actor && hits[1].victim==53 &&
-            hits[1].owner==54 && records.size()==1 && records[0].impact,"Intervening actor catches enemy shot");
+    require(hits.size()==2 && hits[1].victim==53 && hits[1].owner==54 && records.empty() &&
+            level.actor(53).dispatch()==4 && level.actor(53).vitality()==0xff,
+            "BFh kills the five-point actor and releases the shot immediately");
+    level.place_actor(55,0xc8000,player.y);
+    require(shots.fire_actor(54,shooter,bf,player),"Launch at surviving actor");
+    shots.advance(level,14,player);
+    require(hits.size()==3 && hits[2].kind==AttackHitKind::actor && hits[2].victim==55 &&
+            hits[2].owner==54 && level.actor(55).vitality()==24 && records.size()==1 && records[0].impact,
+            "Intervening Subducator survives the enemy shot");
     const CameraPose side{0xb8000,0x5d8000,0};
     require(records[0].impact_frame()==114,"First BFh impact frame");
     const auto impact=compareEnemy(side);
     shots.advance(level,28,player);
-    require(records[0].impact_frame()==115 && compareEnemy(side)!=impact && hits.size()==2,
+    require(records[0].impact_frame()==115 && compareEnemy(side)!=impact && hits.size()==3,
             "BFh original impact sequence on an actor");
 
     // Change the target position after launch. Only the original CCh descriptor follows it.
@@ -248,6 +361,26 @@ void verify(const std::filesystem::path& dir,bool metal) {
                 "EFBAh launch quadrant and cardinal dispatch");
     }
     require(!pool.fire_actor(54,shooter,bf,player) && pool.records().size()==256,"Shared full pool rejects enemy launch");
+
+    auto seesSubducator=[&] {
+        compareEnemy(side);
+        const auto& candidates=play.scene.sight_candidates();
+        return std::any_of(candidates.begin(),candidates.end(),[](const auto& c){ return c.entity==55; });
+    };
+    require(seesSubducator(),"Live Subducator available for acquisition");
+    weapons.advance(400);
+    weapons.select(4);
+    weapons.collect_ammo(play.assets.items.items[2]);
+    const CameraPose muzzle{unsigned(level.actor(55).x()-0x7800),unsigned(level.actor(55).y()),0};
+    require(shots.fire(weapons,session.player,session.random,play.assets.camera,muzzle,{}),"BCh at Subducator");
+    shots.advance(level,2,muzzle);
+    require(level.actor(55).state()==4 && !seesSubducator(),"Dying Subducator excluded from acquisition");
+    for (unsigned phase=0;phase<level.actor(55).state4_limit();++phase) {
+        level.accrue_animation_ticks(30);
+        level.sample_animations(side);
+        level.update_actor(55,step);
+    }
+    require(level.actor(55).state()==5 && !seesSubducator(),"Corpse excluded from acquisition");
 
     play.change_level(0,nullptr);
     hits.clear();
@@ -275,6 +408,8 @@ int main(int argc,char** argv) try {
     if (argc!=3) return 2;
     const bool metal=std::string(argv[2])=="metal";
     if (metal && !SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+    if (!metal) mentor_replay(argv[1]);
+    mentor_death(argv[1],metal);
     verify(argv[1],metal);
     if (metal) SDL_Quit();
 } catch (const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

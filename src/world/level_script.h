@@ -21,10 +21,11 @@ struct UseTargets {
     std::vector<std::size_t> centeredPanels;
     unsigned eventId = 0xff;
     std::vector<std::size_t> centeredCells;
+    std::optional<std::array<unsigned,2>> projectileCell;
 };
 
 // The host indexes the sixth stream's LE16 event directory by byte offset.
-enum class ScriptEvent : unsigned { periodic = 0, itemUse = 2, use = 6, object = 8, pickup = 0x0c, drop = 0x0e, enterCell = 0x10, initialize = 0x12, pickupHint = 0x14 };
+enum class ScriptEvent : unsigned { periodic = 0, itemUse = 2, projectile = 4, use = 6, object = 8, pickup = 0x0c, drop = 0x0e, enterCell = 0x10, initialize = 0x12, pickupHint = 0x14 };
 
 enum class HudOpcode { useHand=5, message=0x1a, wait=0x20, restore, screen, redraw, portrait, line, text, finish=0x29, whiteFlash, movie, finale=0x38, scroll, transitionFade, conversation };
 struct HudCommand {
@@ -43,8 +44,6 @@ struct ScenarioState {
     std::array<std::uint8_t,1024> variables{};
     std::uint8_t showCountdown{}; // FS:04E1
     std::uint8_t pickupHint{}; // FS:4BC0, assigned by instruction 2Eh.
-    // A live entity owner can supply the dispatch byte used by expression 1Ch.
-    std::function<unsigned(const LevelData&,unsigned)> entityDispatch;
 };
 
 // Publish host actions only after the bytecode event has returned successfully.

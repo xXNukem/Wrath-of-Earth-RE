@@ -25,12 +25,15 @@ private:
     RscArchive archive_;
     TextureLibrary library_;
     std::shared_ptr<ScenarioState> session_;
+    std::shared_ptr<CombatLighting> lighting_;
     Level load_level(unsigned number);
-    LevelAssets(const std::filesystem::path&, unsigned, std::shared_ptr<ScenarioState>, std::shared_ptr<const HudBank>);
+    LevelAssets(const std::filesystem::path&, unsigned, std::shared_ptr<ScenarioState>, std::shared_ptr<const HudBank>, std::shared_ptr<CombatLighting>);
 public:
     static LevelAssets load(const std::filesystem::path& directory, unsigned number = 0, std::shared_ptr<ScenarioState> session = {},
-                            std::shared_ptr<const HudBank> commonBank = {});
+                            std::shared_ptr<const HudBank> commonBank = {}, std::shared_ptr<CombatLighting> lighting = {});
     RscArchive& archive() { return archive_; }
+    bool set_flash(const Rgb& dac);
+    bool apply_palette(const CombatLighting&,const Rgb& flash);
     LevelContents prepare_level(unsigned number);
     void install(LevelContents&& next) noexcept;
     ActorCatalog actors;

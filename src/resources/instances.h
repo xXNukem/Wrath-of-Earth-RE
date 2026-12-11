@@ -74,6 +74,8 @@ struct PanelInstance {
 struct GroundObject {
     static constexpr unsigned node_type = 5;
     std::array<std::uint8_t, 3> raw; // ID, cell X, cell Y in level list order.
+    // Only devices deployed during this visit are registered by the host.
+    std::uint8_t deviceCounter{};
     unsigned id() const { return raw[0]; }
     std::int32_t x() const { return raw[1] * 65536 + 32768; }
     std::int32_t y() const { return raw[2] * 65536 + 32768; }
@@ -85,6 +87,7 @@ struct LevelInstances {
     // The DOS ordinal is the stable actor ID within this level. Keep file order.
     std::vector<EntitySpriteInstance> entities;
     std::vector<GroundObject> ground;
+    std::uint32_t actorEndOffset{}; // End of the actor list relative to the DOS instance payload.
 };
 
 LevelInstances decode_instances(const std::vector<std::uint8_t>& decoded);

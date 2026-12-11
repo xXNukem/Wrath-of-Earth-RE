@@ -1,4 +1,5 @@
 #include "world/level.h"
+#include "resources/combat_lighting.h"
 #include <algorithm>
 #include <vortex/core/rational_time.h>
 #include <cstdlib>
@@ -26,11 +27,56 @@ void Level::accrue_animation_ticks(std::uint16_t elapsed) {
     doors.ticks_+=static_cast<std::uint8_t>(elapsed);
 }
 
-void Level::sample_animations(CameraPose player) {
+bool Level::sample_animations(CameraPose player) {
     const bool cycle=vortex::consumeSampleInterval(actorCycleTicks_,60);
     const bool action=doors.sample_phase(player.x>>16,player.y>>16);
-    if (!cycle && !action) return;
-    for (auto& actor:instances_.entities) actor.advance_animation(cycle,action);
+    if (cycle || action)
+        for (auto& actor:instances_.entities) actor.advance_animation(cycle,action);
+    advance_mines();
+    return cycle;
+}
+
+void Level::advance_mines() {
+    // DB81h follows both animation gates, even when neither clock expired.
+    auto& ground=ground_objects();
+    for (auto it=ground.begin();it!=ground.end();) {
+        auto& mine=*it;
+        if (mine.deviceCounter && mine.id()>=0x1b && mine.id()<=0x25) {
+            const int occupant=occupants_[128*mine.raw[2]+mine.raw[1]];
+            if (mine.id()==0x25) {
+                it=ground.erase(it);
+                continue;
+            }
+            if (mine.id()!=0x1b || occupant>=0) {
+                if (mine.id()==0x1b) instances_.entities[occupant].raw[0x15]=0;
+                if (mine.id()==0x20 && occupant>=0) {
+                    auto& actor=instances_.entities[occupant];
+                    actor.raw[15]=4;
+                    actor.raw[17]=0;
+                }
+                ++mine.raw[0];
+            }
+        }
+        ++it;
+    }
+}
+
+bool Level::device_ready(unsigned id) const {
+    const auto& ground=ground_objects();
+    const auto active=std::count_if(ground.begin(),ground.end(),[id](const GroundObject& object) {
+        return object.deviceCounter && (id==0x18 ? object.id()==0x19 : object.id()>=0x1b && object.id()<=0x25);
+    });
+    return active<(id==0x18 ? 1 : 16);
+}
+
+std::optional<CameraPose> Level::sample_launcher() {
+    for (auto& object:ground_objects()) {
+        if (object.id()!=0x19 || !object.deviceCounter) continue;
+        if (--object.deviceCounter) return {};
+        object.raw[0]=0x1a;
+        return CameraPose{unsigned(object.x()),unsigned(object.y()),0};
+    }
+    return {};
 }
 
 std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
@@ -38,6 +84,40 @@ std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
     const auto stored = script_ && (plane == 3 || plane == 9)
         ? script_->attribute(x, y, plane) : LevelData::attribute(x, y, plane);
     return plane == 9 ? doors.passage(x, y, stored) : stored;
+}
+
+// N_NORM:04C9h prepares a working A0 plane before any ray or sprite is sampled.
+void Level::prepare_lighting() const {
+    if (!lighting_ || projectiles.records().empty()) {
+        projectileLight_.clear();
+        return;
+    }
+    projectileLight_.resize(128*128);
+    for (unsigned y=0;y<128;++y)
+        std::copy_n(decoded().data()+256*y,128,projectileLight_.data()+128*y);
+    const auto& shots=projectiles.records();
+    for (auto it=shots.rbegin();it!=shots.rend();++it) {
+        const int x=it->x>>16,y=it->y>>16;
+        if (x>=128 || y>=128) continue;
+        auto& center=projectileLight_[128*y+x];
+        if (!lighting_->illuminates(center)) continue;
+        center=0;
+        for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
+            if ((!dx && !dy) || unsigned(x+dx)>=128 || unsigned(y+dy)>=128) continue;
+            auto& cell=projectileLight_[128*(y+dy)+x+dx];
+            cell=lighting_->neighbour(cell);
+        }
+    }
+}
+
+std::uint8_t Level::ambient_light(unsigned x,unsigned y) const {
+    const auto light=attribute(x,y,0);
+    return lighting_ ? lighting_->selector(light) : (light>=32 && light<48 ? light-16 : light);
+}
+
+std::uint8_t Level::scene_light(unsigned x,unsigned y) const {
+    if (projectileLight_.empty()) return ambient_light(x,y);
+    return lighting_->selector(projectileLight_.at(128*y+x));
 }
 
 void Level::reveal(unsigned x,unsigned y) {
@@ -60,9 +140,57 @@ ScriptEffects Level::execute(ScriptEvent event, CameraPose pose, const UseTarget
 void Level::initialize_script(CameraPose pose) {
     if (script_) return;
     session_->showCountdown=0;
+    session_->variables[512]=0; // 568Ch, before the entry script.
     script_.emplace(*this);
     try { publish(execute(ScriptEvent::initialize,pose)); }
     catch (...) { script_.reset(); throw; }
+}
+
+bool Level::projectile_hit(const AttackHit& hit,const Projectile& shot,CameraPose player,const PlayerHitHandler& hitPlayer) {
+    if (!shot.owner) initialize_script(player);
+    const bool killedActor=report_hit(hit,shot.power,hitPlayer);
+    if (!shot.owner && !killedActor) {
+        UseTargets targets;
+        targets.projectileCell=std::array<unsigned,2>{shot.x>>16,shot.y>>16};
+        publish(execute(ScriptEvent::projectile,player,targets));
+    }
+    return killedActor;
+}
+
+bool Level::damage_actor(unsigned ordinal,std::int8_t power,bool playerShot) {
+    auto& actor=instances_.entities.at(ordinal);
+    if (actor.state()>=4) return false;
+    if (playerShot && actor.allied()) {
+        session_->variables[512]=1;
+        for (auto& other:instances_.entities)
+            if (other.raw[0x0a]) other.raw[0x10]&=0x7f;
+        // E032h leaves the pointer past the last actor in EBX. E040h subtracts BL.
+        power=static_cast<std::int8_t>(0x5efce + instances_.actorEndOffset);
+    }
+    const auto vitality=actor.vitality();
+    if (vitality!=0xff) {
+        actor.raw[0x14]=static_cast<std::uint8_t>(vitality-power);
+        // SUB/JLE compares the signed operands, including in the overflow case.
+        if (static_cast<std::int8_t>(vitality)<=power) {
+            const auto carried=actor.carried_item();
+            if (carried<0xfe)
+                instances_.ground.push_back({{std::uint8_t(carried&0x7f),actor.cell_x(),actor.cell_y()}});
+            actor.raw[0x0f]=4;
+            actor.raw[0x11]=0;
+            return true;
+        }
+    }
+    actor.raw[0x10]&=0xf3;
+    actor.raw[0x1a]|=0x80;
+    return false;
+}
+
+bool Level::report_hit(const AttackHit& hit,std::int8_t power,const PlayerHitHandler& hitPlayer) {
+    const bool fatal=hit.kind==AttackHitKind::actor && damage_actor(hit.victim.value(),power,!hit.owner);
+    if ((hit.kind==AttackHitKind::contact || hit.kind==AttackHitKind::player) && hitPlayer)
+        hitPlayer(power);
+    if (onAttackHit) onAttackHit(hit);
+    return fatal;
 }
 
 void Level::item_event(ScriptEvent event, unsigned id, CameraPose pose, UseTargets targets) {

@@ -22,6 +22,8 @@ void PlaySimulation::reset(std::uint64_t now) {
 
 void PlaySimulation::finish(unsigned result) {
     result_=result;
+    if (result==2) player_.stop();
+    if (hud_ && !hud_->result) hud_->finish(result);
     if (result) session_.player.health=result==1 ? 0xffff : 0;
 }
 void PlaySimulation::submit(std::vector<HudCommand> commands) {
@@ -35,7 +37,7 @@ void PlaySimulation::submit(std::vector<HudCommand> commands) {
 }
 bool PlaySimulation::ready_to_load() {
     const auto next=level_.requested_level();
-    if (!next) return false;
+    if (!next || result_ || session_.player.dead()) return false;
     if (!transitionStarted_) {
         auto commands=level_.take_hud_commands();
         if (*next==4) {
@@ -70,7 +72,11 @@ void PlaySimulation::advance(std::uint64_t now) {
                 if (level_.requested_level() && !modal()) return;
                 continue;
             }
-            level_.sample_animations(pose());
+            if (session_.player.dead()) {
+                finish(2);
+                return;
+            }
+            if (level_.sample_animations(pose())) itemAnimationTicks_+=60;
             level_.accrue_animation_ticks(ticksPerUpdate);
             level_.advance_countdown(ticksPerUpdate);
             session_.weapons.advance(ticksPerUpdate);
@@ -91,6 +97,7 @@ void PlaySimulation::advance(std::uint64_t now) {
                 hud_->advance(ticksPerUpdate);
                 if (modal()) continue;
             }
+            session_.lighting->advance(ticksPerUpdate,session_.random); // 182Ah, after the HUD scan.
             // 184Eh samples a held trigger before 361Ch moves the player.
             if (leftCtrl_ || rightCtrl_) fire();
             player_.update(repositioned ? MotionInput{} : motion(),ticksPerUpdate,level_,camera_,
@@ -98,22 +105,35 @@ void PlaySimulation::advance(std::uint64_t now) {
             apply_reposition();
             if (level_.requested_level()) return;
             const auto pose = player_.pose();
+            const PlayerHitHandler hitPlayer=[this](std::int8_t power) {
+                const auto lost=session_.player.take_hit(power,session_.random,session_.inventory);
+                for (unsigned i=0;i<lost;++i) submit({{HudOpcode::message,{},0x400,items_.ecmDestroyed}});
+                if (hud_ && !session_.player.damageSuppressed && hud_->state.mode!=HudMode::weapons &&
+                    hud_->state.mode!=HudMode::inventory && hud_->state.mode!=HudMode::attack)
+                    hud_->select(HudMode::attack);
+            };
             level_.update_actors({pose,ticksPerUpdate,session_.player.difficulty(),session_.player.ecm_intervals()!=0,
-                                  actors_,session_.random,session_.actorHeadingRandom});
-            level_.projectiles.advance(level_,ticksPerUpdate,pose);
+                                  actors_,session_.random,session_.actorHeadingRandom,hitPlayer});
+            level_.projectiles.advance(level_,ticksPerUpdate,pose,hitPlayer);
             level_.update_periodic(ticksPerUpdate,pose);
             apply_reposition();
             auto periodic=level_.take_hud_commands();
-            if (!periodic.empty()) submit(std::move(periodic));
+            if (!periodic.empty() && !session_.player.dead()) submit(std::move(periodic));
             if (result_) return;
             if (modal()) continue;
             const unsigned x=player_.pose().x>>16, y=player_.pose().y>>16;
             if (x<128 && y<128) {
                 const auto ecm=session_.player.ecm_intervals();
+                if (session_.player.environment_due(ticksPerUpdate)) {
+                    if (const auto source=level_.sample_launcher())
+                        level_.projectiles.burst(*source,camera_,actors_.projectile(13));
+                }
                 session_.player.update(ticksPerUpdate,level_.attribute(x,y,0),level_.attribute(x,y,5),session_.random);
                 if (ecm && !session_.player.ecm_intervals()) submit({{HudOpcode::message,{},0x400,items_.ecmDrained}});
-                collect_automatic();
             }
+            // 1D2Bh follows the suit update, even on the pass that took the lethal hit.
+            if (session_.player.dead()) { finish(2); return; }
+            if (x<128 && y<128) collect_automatic();
         }
     }
 }
@@ -160,13 +180,13 @@ void PlaySimulation::pickup() {
     if (id!=0xfa) pickup_message(id,0x200);
 }
 
-void PlaySimulation::drop_selected() {
+void PlaySimulation::drop_selected(unsigned deviceCounter) {
     auto& inventory=session_.inventory;
     const auto slot=inventory.selected();
     const auto id=inventory.slots()[slot];
     const auto here=pose();
     if (id==Inventory::empty || (here.x>>16)>=128 || (here.y>>16)>=128) return;
-    level_.ground_objects().push_back({{id,std::uint8_t(here.x>>16),std::uint8_t(here.y>>16)}});
+    level_.ground_objects().push_back({{id,std::uint8_t(here.x>>16),std::uint8_t(here.y>>16)},std::uint8_t(deviceCounter)});
     inventory.clear(slot);
     level_.item_event(ScriptEvent::drop,id,here,targets_);
     submit(level_.take_hud_commands());
@@ -184,7 +204,14 @@ void PlaySimulation::use_selected() {
         session_.weapons.restore_plasma();
         if (id==0x37) inventory.clear(inventory.selected());
         else inventory.replace_selected(id==0x2d ? 0x36 : 0x37);
-    } else if (id!=0x16 && id!=0x18) {
+    } else if (id==0x16 || id==0x18) {
+        const bool mine=id==0x16;
+        const bool registerDevice=level_.device_ready(id);
+        if (!mine && !registerDevice) return;
+        inventory.replace_selected(mine ? 0x1b : 0x19);
+        submit({{HudOpcode::message,{},0x400,mine ? items_.mineArmed : items_.launcherArmed}});
+        drop_selected(registerDevice ? (mine ? 1 : 20) : 0);
+    } else {
         level_.item_event(ScriptEvent::itemUse,id,pose(),targets_);
         submit(level_.take_hud_commands());
     }
@@ -405,6 +432,7 @@ void PlaySimulation::key(SDL_Scancode code,bool down) {
 
 void PlaySimulation::mouse(float dx) {
     // Relative device units, independent of logical presentation and viewport.
+    if (result_) return;
     mouseRemainder_=std::fmod(mouseRemainder_-dx,4096.0);
 }
 
@@ -416,6 +444,7 @@ void PlaySimulation::enter_level(std::uint64_t now) {
     pendingTicks_=0;
     targets_={};
     player_.arrive(level_.start_pose());
+    level_.bind_lighting(session_.lighting);
     level_.bind_inventory(session_.inventory,items_);
     if (hud_) hud_->change_level();
     level_.initialize_script(pose());
@@ -447,7 +476,7 @@ InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& si
         if ((event.type==SDL_EVENT_KEY_DOWN || event.type==SDL_EVENT_KEY_UP) &&
             event.key.windowID==input.windowId() && (!event.key.repeat || simulation.modal())) {
             simulation.advance(event.key.timestamp);
-            if (poseTour && event.type==SDL_EVENT_KEY_DOWN && event.key.scancode==SDL_SCANCODE_F12 && !simulation.modal())
+            if (poseTour && event.type==SDL_EVENT_KEY_DOWN && event.key.scancode==SDL_SCANCODE_F12 && !simulation.modal() && !simulation.game_result())
                 return InputResult::next_pose;
             simulation.key(event.key.scancode,event.type==SDL_EVENT_KEY_DOWN);
         } else if (event.type==SDL_EVENT_MOUSE_MOTION && event.motion.windowID==input.windowId()) {

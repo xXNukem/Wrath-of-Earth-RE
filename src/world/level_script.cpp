@@ -155,6 +155,9 @@ private:
             return x>=(std::min(x1,x2)&255) && x<=(std::max(x1,x2)&255) &&
                    y>=(std::min(y1,y2)&255) && y<=(std::max(y1,y2)&255);
         }
+        case 0x11: case 0x12:
+            if (!targets_.projectileCell) throw PendingScriptOperation{};
+            return (*targets_.projectileCell)[op-0x11];
         case 0x13: return pose_.x>>16;
         case 0x14: return pose_.y>>16;
         case 0x15: case 0x1b: {
@@ -177,11 +180,7 @@ private:
                 if (panel.raw[0]==x && panel.raw[1]==y) return panel.slot();
             return 0;
         }
-        case 0x1c: {
-            const auto id=expr(depth+1);
-            const auto value=session_.entityDispatch ? session_.entityDispatch(level_,id) : level_.actor(id).dispatch();
-            return (value&7)==5 ? 0xffff : 0;
-        }
+        case 0x1c: return level_.actor(expr(depth+1)).state()==5 ? 0xffff : 0;
         case 0x19: return panels_.at(expr(depth+1)).slot();
         default:
             if (op<=0x1d) throw PendingScriptOperation{};

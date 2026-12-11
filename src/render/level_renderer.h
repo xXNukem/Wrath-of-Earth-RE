@@ -32,7 +32,6 @@ public:
     UseTargets use_targets() const;
     std::optional<std::size_t> door_target() const;
 #ifdef WOE_GPU
-    void refresh_gpu_palette();
     void initialize_gpu(SDL_GPUDevice* device);
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
                     Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr, std::uint64_t ticks = 0);

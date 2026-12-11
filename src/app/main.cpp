@@ -155,17 +155,15 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
                 simulation.relocate(poses[waypoint], SDL_GetTicksNS());
             }
         }
-        if (level.hud && helmet->set_contrast(level.hud->state,level.assets.palette,level.assets.planes.colors)) {
-#ifdef WOE_GPU
-            level.scene.refresh_gpu_palette();
-#endif
-        }
+        bool paletteChanged=level.assets.apply_palette(*session.lighting,session.player.display_flash());
+        if (level.hud && helmet->set_contrast(level.hud->state,level.assets.palette,level.assets.planes.colors))
+            paletteChanged=true;
         const auto pose = level.simulation.pose();
-        const bool redrawWorld=!level.worldPrepared || (!level.simulation.modal() && !level.simulation.game_result());
+        const bool redrawWorld=!level.worldPrepared || paletteChanged || (!level.simulation.modal() && !level.simulation.game_result());
 #ifdef WOE_GPU
         if (gpu) {
             if (!SDL_FlushRenderer(renderer.get())) return fail("GPU synchronization");
-            if (redrawWorld) level.scene.render_gpu(worldTarget,pose,shading,nullptr,level.simulation.elapsed_ticks());
+            if (redrawWorld) level.scene.render_gpu(worldTarget,pose,shading,nullptr,level.simulation.item_animation_ticks());
             if (helmet) prepareHud(pose);
             if (helmet && !helmet->compose(*overlay,worldTarget,target)) return fail("GPU helmet");
             if (capture) {
@@ -181,7 +179,7 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
         } else
 #endif
         {
-            if (redrawWorld) level.frame=level.scene.render(pose,shading,nullptr,LevelObjects::all,level.simulation.elapsed_ticks());
+            if (redrawWorld) level.frame=level.scene.render(pose,shading,nullptr,LevelObjects::all,level.simulation.item_animation_ticks());
             const auto& frame=level.frame;
             if (helmet) prepareHud(pose);
             const auto& pixels = helmet ? helmet->compose(frame.pixels) : frame.pixels;
@@ -255,7 +253,7 @@ int main(int argc, char** argv)
             if (poses.empty() && name != "initial") { SDL_Log("Unknown test pose"); return 1; }
         }
         else if (arg == "--capture" && i + 1 < argc) capture = argv[++i];
-        else { SDL_Log("Usage: WrathOfEarthRE [--replay 000-actor-door|000-cards|003-exit|003-alt|00B-final|005-module|005-weapons|005-salvo|009-medipack|009-artifact] [--pose initial|rad-out|subducator|alien-key|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
+        else { SDL_Log("Usage: WrathOfEarthRE [--replay 000-mentor|000-actor-door|000-cards|002-explosions|003-exit|003-alt|00B-final|005-impact|005-defeat|005-module|005-weapons|005-salvo|009-medipack|009-artifact] [--pose initial|rad-out|subducator|alien-key|drift-008|mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] [--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] [--smoke-test [--briefing-page 1|2]] [--capture file.bmp]"); return 1; }
     }
     if (briefingPage && (!single || world_only || startLevel!=0)) { SDL_Log("--briefing-page requires a HUD smoke test"); return 1; }
     if (replay!=woe::CampaignReplay::none) {

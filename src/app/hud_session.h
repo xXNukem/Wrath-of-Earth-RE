@@ -24,6 +24,7 @@ public:
     void advance(unsigned ticks);
     bool modal() const { return campaign.active() || page.screen>=0 || phase_==Phase::wait; }
     void dismiss();
+    void finish(unsigned);
     void select(HudMode);
     void change_level();
     void presented_use_hand() { if (state.useHandFrames) --state.useHandFrames; }

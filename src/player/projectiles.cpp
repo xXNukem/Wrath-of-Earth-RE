@@ -61,6 +61,14 @@ bool Projectiles::fire(WeaponState& weapons,PlayerState& player,GameRandom& rand
     return true;
 }
 
+void Projectiles::burst(CameraPose source,const CameraProjection& camera,const ProjectileDefinition& definition) {
+    // 1930h allocates newest-first in descending angular order.
+    for (int heading=0xf80;heading>=0;heading-=0x80) {
+        const auto ray=camera.direction(heading);
+        if (!launch(source.x,source.y,definition,vortex::IncrementalLine(ray.dx,ray.dy),launcherOwner,{})) break;
+    }
+}
+
 namespace {
 void correct_course(Projectile& shot,std::uint32_t x,std::uint32_t y) {
     const auto dx=std::int64_t(x)-shot.x;
@@ -71,7 +79,8 @@ void correct_course(Projectile& shot,std::uint32_t x,std::uint32_t y) {
     else shot.line=vortex::IncrementalLine(dx,dy);
 }
 
-void advance_projectile(Projectile& shot,const Level& level,const vortex::effects::CollisionQuery& terrain,CameraPose player) {
+void advance_projectile(Projectile& shot,Level& level,const vortex::effects::CollisionQuery& terrain,
+                        CameraPose player,const PlayerHitHandler& hitPlayer) {
     if (!shot.life || !--shot.life) return;
     if (shot.impact) {
         if (++shot.impactAge==14*shot.impactCount) shot.life=0;
@@ -95,18 +104,18 @@ void advance_projectile(Projectile& shot,const Level& level,const vortex::effect
                 return true;
             }
         }
-        if (hit.kind==AttackHitKind::player) shot.life=0; // E13Fh unlinks before the next substep.
+        const bool killedActor=level.projectile_hit(hit,shot,player,hitPlayer);
+        if (killedActor || hit.kind==AttackHitKind::player) shot.life=0; // E13Fh unlinks before the next substep.
         else {
             shot.impact=true;
             shot.firstFrame=false;
         }
-        level.report_hit(hit);
         return false;
     });
 }
 }
 
-void Projectiles::advance(Level& level,unsigned ticks,CameraPose player) {
+void Projectiles::advance(Level& level,unsigned ticks,CameraPose player,const PlayerHitHandler& hitPlayer) {
     // EFCCh sets a new error once per update. DD48h preserves it between substeps.
     for (auto& shot:records_) {
         if (shot.impact) continue;
@@ -119,7 +128,7 @@ void Projectiles::advance(Level& level,unsigned ticks,CameraPose player) {
     const auto terrain=projectile_terrain(level);
     const auto steps=std::min(ticks,128u)/2;
     for (unsigned step=0;step<steps;++step)
-        for (auto it=records_.rbegin();it!=records_.rend();++it) advance_projectile(*it,level,terrain,player);
+        for (auto it=records_.rbegin();it!=records_.rend();++it) advance_projectile(*it,level,terrain,player,hitPlayer);
     const auto expired=[](const Projectile& shot){ return !shot.life; };
     records_.erase(std::remove_if(records_.begin(),records_.end(),expired),records_.end());
 }

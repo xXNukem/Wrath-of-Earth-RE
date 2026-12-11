@@ -1,10 +1,16 @@
 #include "resources/normal_palette.h"
 #include "resources/hud_screen.h"
 
+#include <vortex/core/graphics/color.h>
 #include <fstream>
 #include <stdexcept>
 
 namespace woe {
+std::uint32_t dac_pixel(const Rgb& dac) {
+    const auto expand=[](unsigned n){ return (n<<2)|(n>>4); };
+    return vortex::packOpaqueRgb(expand(dac[0]),expand(dac[1]),expand(dac[2]));
+}
+
 NormalPalette NormalPalette::load(RscArchive& archive, const std::filesystem::path& reference_exe) {
     return from_screen(HudScreen::load(archive, "H4.PCX").file_palette, reference_exe);
 }

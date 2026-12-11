@@ -1,0 +1,69 @@
+nivel,base_sprite_hex,aspecto,colocaciones,vitalidad_14_hex:cantidad,inmunes_FF,fases_muerte_1B,objeto_13_hex:cantidad,ataque_segun_registro,potencia_base
+000,0,Mentor,30,1E:30,0,7,00:2 01:12 04:14 0A:1 FF:1,C2,6
+000,3F,Mining Droid,97,0A:53 0C:14 0F:26 14:1 19:3,0,5,01:60 02:1 04:10 05:3 08:1 FF:22,C1,3
+000,71,Surftech,2,0A:2,0,11,09:1 FF:1,longitud cero,
+000,D7,Sentry-1,17,14:16 19:1,0,9,00:1 01:14 04:1 FF:1,C0,3
+000,E8,Rad-outs,92,0A:92,0,11,FF:92,contacto,12
+000,160,Subducator,40,1E:40,0,6,FF:40,BF,6
+001,1,Minetech,40,14:40,0,11,09:1 FF:39,C6,3
+001,69,Colonist (Lobed),70,0E:70,0,8,01:13 04:2 05:2 FF:53,contacto,12
+001,A5,Chief Ops,1,00:1,0,11,0E:1,longitud cero,
+001,B9,Mining Droid,31,0A:12 14:16 19:3,0,5,00:1 01:3 02:1 05:4 FF:22,C1,3
+001,EB,Mentor,34,1E:33 28:1,0,7,00:2 01:10 02:3 03:1 04:2 05:1 06:2 07:1 FF:12,C2,6
+001,120,Rad-outs,39,0A:39,0,11,01:7 FF:32,contacto,12
+001,15D,Sentry-1,28,19:28,0,9,00:2 01:7 03:2 04:2 05:1 06:1 FF:13,C0,3
+002,1B,Caja verde,7,19:7,0,12,FF:7,C4,6
+002,41,Subducator,19,14:17 19:2,0,6,01:2 04:14 05:1 FF:2,BF,6
+002,6C,Mining Droid,84,02:1 0F:10 14:68 19:4 1E:1,0,5,00:5 01:17 04:20 06:9 FF:33,C1,3
+002,AA,Rad-outs,23,14:23,0,11,FF:23,contacto,12
+002,E7,Poste,6,23:6,0,10,FF:6,C3,6
+002,118,Cabeza metálica,1,FF:1,1,0,FF:1,C5,15
+002,128,Surftech (002),1,0F:1,0,12,FF:1,longitud cero,
+003,18,Minetech,1,14:1,0,11,FF:1,C6,3
+003,B7,Torreta roja,23,1E:23,0,21,01:23,C9,10
+003,D1,Mentor,51,1E:1 23:50,0,7,00:4 01:11 04:1 FF:35,C2,6
+003,106,Subducator,29,19:28 1E:1,0,6,00:1 01:1 02:1 03:1 04:1 FF:24,BF,6
+003,131,Poste,4,1E:4,0,10,FF:4,C3,6
+003,14E,Caja verde,8,1E:8,0,12,FF:8,C4,6
+004,A,Ice Droid,37,0F:37,0,13,01:37,C8,10
+004,71,Poste,1,1E:1,0,10,FF:1,C3,6
+004,8E,Subducator,33,0F:33,0,6,01:33,BF,6
+004,B9,Mentor,24,19:24,0,7,FF:24,C2,6
+004,EE,Rad-outs,23,0A:23,0,11,FF:23,contacto,12
+005,29,Ice Droid,28,0F:28,0,13,17:1 FF:27,C8,10
+005,5B,Haemalite,68,05:68,0,11,00:2 01:6 06:3 18:2 FF:55,contacto,12
+005,97,Subducator,52,1E:52,0,6,FE:5 FF:47,BF,6
+005,CA,Poste,34,19:34,0,10,06:2 FF:32,C3,6
+005,E7,Columna azul,13,19:13,0,10,02:2 03:1 FF:10,C3,6
+005,105,Máquina suspendida,100,05:98 0A:2,0,1,02:1 03:1 18:2 FF:96,C2,6
+006,0,Minetech,5,05:5,0,11,07:1 FF:4,C6,3
+006,69,Mentor,50,1E:47 3C:3,0,7,00:2 01:6 02:2 03:10 06:1 0D:1 16:1 18:1 82:3 FF:23,C2,6
+006,9E,Columna azul,25,19:25,0,10,03:1 16:1 FF:23,C3,6
+006,BC,Mining Droid,24,0A:24,0,5,01:1 18:1 FF:22,C1,3
+006,EE,Haemalite,26,05:16 0F:10,0,11,00:2 02:5 05:1 FF:18,contacto,12
+006,12A,Caja verde,15,02:15,0,12,FF:15,C4,6
+006,151,Colonist (Lobed),113,05:110 07:1 0A:2,0,8,00:20 01:6 02:1 06:5 18:2 FF:79,contacto,12
+007,60,Minetech,4,14:1 15:1 16:2,0,11,34:1 FF:3,C6,3
+007,9D,Colonist (Lobed),89,0D:17 0E:32 0F:17 10:23,0,8,00:1 01:3 04:1 80:4 FF:80,contacto,12
+007,FC,Torreta roja,12,1D:3 1E:3 1F:2 20:4,0,21,FF:12,C9,10
+007,116,Cephalite-X,25,2C:10 2D:8 2E:5 2F:2,0,24,01:5 06:6 30:1 31:1 32:1 86:3 FF:8,C7,20
+007,165,Subducator,36,18:14 19:8 1A:7 1B:7,0,6,01:11 04:1 FF:24,BF,6
+008,0,Mentor,30,1E:30,0,7,FE:6 FF:24,C2,6
+008,35,Mentor-2,29,28:29,0,17,01:1 05:1 FF:27,CB,15
+008,73,Subducator,74,19:74,0,6,01:2 03:2 FF:70,BF,6
+008,9E,Mining Droid,83,0F:83,0,5,01:83,C1,3
+008,D0,Poste,2,1E:2,0,10,FF:2,C3,6
+008,ED,Sentry-1,43,14:43,0,9,00:1 01:2 02:2 03:2 04:1 05:2 FF:33,C0,3
+008,FE,Torreta roja,15,1E:15,0,21,02:1 04:1 FF:13,C9,10
+008,11F,Figura verde,70,00:70,0,0,FF:70,longitud cero,
+009,18,Mentor-2,59,28:59,0,17,00:10 01:27 02:4 03:1 04:1 05:1 06:3 16:1 FF:11,CB,15
+009,56,Chephadact,63,0F:43 19:20,0,13,FF:63,contacto,12
+009,A8,Cephalite-X,96,2D:96,0,24,00:7 01:70 02:2 03:1 04:3 05:2 06:2 16:3 18:2 81:2 FF:2,C7,20
+00A,62,Mentor-2,70,28:70,0,17,00:9 01:26 02:11 04:1 05:3 16:4 18:1 FF:15,CB,15
+00A,A0,Chephadact,58,0F:58,0,13,FF:58,contacto,12
+00A,F2,Cephalite-X,30,2D:29 3C:1,0,24,00:5 01:10 02:2 03:1 04:1 05:1 06:3 18:1 FF:6,C7,20
+00A,141,Torreta roja,25,1E:25,0,21,01:25,C9,10
+00A,15B,Mentor,48,23:48,0,7,00:7 01:18 02:3 03:2 04:2 05:3 06:2 16:2 FF:9,C2,6
+00B,0,Cephalite-X,50,2D:50,0,24,FF:50,C7,20
+00B,4F,Cephalite-CX,8,3C:8,0,24,FF:8,CC,15
+00B,98,Silueta magenta,4,64:4,0,0,FF:4,longitud cero,

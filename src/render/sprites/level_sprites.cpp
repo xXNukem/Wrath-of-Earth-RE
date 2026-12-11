@@ -27,17 +27,18 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
     for (unsigned i=0;i<cells.size();++i) {
         const auto& cell=cells[i];
         if (!seen(cell.raw[0],cell.raw[1])) continue;
-        visible_.push_back({cell.x(),cell.y(),cell.base(),cell.group(),level.attribute(cell.raw[0],cell.raw[1],0),
+        visible_.push_back({cell.x(),cell.y(),cell.base(),cell.group(),level.scene_light(cell.raw[0],cell.raw[1]),
                             {},false,{},{},i});
     }
+    const auto steps=ticks/60;
     // Type 5 follows the type 1 list and precedes panels and entities.
     for (const auto& object : level.ground_objects()) {
         const auto x=object.raw[1], y=object.raw[2];
         if (!seen(x,y)) continue;
         const auto& item=items.items.at(object.id());
-        const auto phase=std::uint8_t(((ticks / 60)+item.initialPhase)%item.frameCount);
+        const auto phase=std::uint8_t((steps+item.initialPhase)%item.frameCount);
         visible_.push_back({object.x(),object.y(),std::uint16_t(commonBase_+item.spriteBase),
-                            phase,level.attribute(x,y,0),{},false,{}});
+                            phase,level.scene_light(x,y),{},false,{}});
     }
     // Type 3 follows floor objects and precedes panels. N_NORM walks newest first.
     const auto& shots=level.projectiles.records();
@@ -50,7 +51,7 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
             visible=seen(x-1,y+dy) || seen(x,y+dy) || seen(x+1,y+dy);
         if (!visible) continue;
         const auto& flight=items.items.at(p.type);
-        const unsigned image=p.impact?p.impact_frame():flight.spriteBase+flight.initialPhase;
+        const unsigned image=p.impact?p.impact_frame():flight.spriteBase+(steps+flight.initialPhase)%flight.frameCount;
         visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,0});
     }
     const auto cell_count=visible_.size();
@@ -64,9 +65,16 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         if (!found) continue;
         const auto frames=entity.current_frames();
         const auto facing=frames.directional ? std::optional(entity.orientation()) : std::nullopt;
-        visible_.push_back({entity.x(),entity.y(),frames.first,entity.group(),level.attribute(x,y,0),facing,
+        auto base=frames.first;
+        auto phase=entity.group();
+        if (entity.state()>=4 && entity.direction_selector()==1) {
+            // N_NORM adds the phase in CL before adding the 16-bit profile base.
+            phase=static_cast<std::uint8_t>(base-entity.base()+phase);
+            base=entity.base();
+        }
+        visible_.push_back({entity.x(),entity.y(),base,phase,level.scene_light(x,y),facing,
                             entity.effect()>=0x80 && entity.effect()!=0xff,{},
-                            (entity.flags()&1)?std::nullopt:std::optional<bool>(entity.allied()),{},index});
+                            (entity.state()>=4 || (entity.flags()&1))?std::nullopt:std::optional<bool>(entity.allied()),{},index});
     }
     return {bank_, visible_, cell_count};
 }

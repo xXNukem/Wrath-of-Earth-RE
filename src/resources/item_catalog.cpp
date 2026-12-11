@@ -43,9 +43,12 @@ ItemCatalog ItemCatalog::load(RscArchive& archive, const std::filesystem::path& 
         }
         return text;
     };
+    catalog.mineArmed = message(0x4c5e);
+    catalog.launcherArmed = message(0x4c45);
     catalog.ecmReady = message(0x4c37);
     catalog.ecmLow = message(0x4c09);
     catalog.ecmDrained = message(0x80);
+    catalog.ecmDestroyed = message(0x5792);
     return catalog;
 }
 

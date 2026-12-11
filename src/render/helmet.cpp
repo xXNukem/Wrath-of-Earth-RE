@@ -29,32 +29,36 @@ Helmet::Helmet(const std::filesystem::path& directory, Viewport world)
     RscArchive archive(directory / "WOE.RSC");
     resources_=std::make_shared<HudResources>(HudResources::load(archive,directory / "WOE.EXE"));
     const auto& hud=*resources_;
-    auto& palette=palette_;
-    // DOSBox-X expands the six-bit VGA DAC by replicating its high two bits.
-    const auto rgb8=[](unsigned dac) { return (dac<<2)|(dac>>4); };
-    for (unsigned i=0;i<palette.size();++i) {
-        const auto& c=hud.palette.dac[i];
-        palette[i]=vortex::packOpaqueRgb(rgb8(c[0]),rgb8(c[1]),rgb8(c[2]));
-    }
+    for (unsigned i=0;i<palette_.size();++i) palette_[i]=dac_pixel(hud.palette.dac[i]);
     prepare_background();
 }
 
 bool Helmet::set_contrast(const HudReadouts& state,NormalPalette& worldPalette,std::array<std::uint32_t,256>& worldColors) {
     const auto brightness=state.brightness>>(state.controller()!=InstrumentStatus::healthy);
-    if (contrastRamp_==state.contrastRamp && brightness_==brightness) return false;
-    contrastRamp_=state.contrastRamp;
-    brightness_=brightness;
-    const auto& ramp=resources_->contrastRamps.at(contrastRamp_);
-    for (unsigned i=1;i<=15;++i) {
-        auto& dac=worldPalette.dac[i];
-        for (unsigned c=0;c<3;++c) dac[c]=ramp[3*(i-1)+c]*brightness_/100;
-        const auto expand=[](unsigned n){return (n<<2)|(n>>4);};
-        palette_[i]=vortex::packOpaqueRgb(expand(dac[0]),expand(dac[1]),expand(dac[2]));
-        const auto rgb=worldPalette.rgb8(i);
-        worldColors[i]=vortex::packOpaqueRgb(rgb[0],rgb[1],rgb[2]);
+    const bool rampChanged=contrastRamp_!=state.contrastRamp || brightness_!=brightness;
+    bool cycling=false;
+    for (unsigned i=16;i<28;++i) {
+        const auto& dac=worldPalette.dac[i];
+        const auto color=dac_pixel(dac);
+        cycling|=palette_[i]!=color;
+        palette_[i]=color;
+    }
+    if (!rampChanged && !cycling && palette_[0]==worldColors[0]) return false;
+    palette_[0]=worldColors[0];
+    if (rampChanged) {
+        contrastRamp_=state.contrastRamp;
+        brightness_=brightness;
+        const auto& ramp=resources_->contrastRamps.at(contrastRamp_);
+        for (unsigned i=1;i<=15;++i) {
+            auto& dac=worldPalette.dac[i];
+            for (unsigned c=0;c<3;++c) dac[c]=ramp[3*(i-1)+c]*brightness_/100;
+            palette_[i]=dac_pixel(dac);
+            const auto rgb=worldPalette.rgb8(i);
+            worldColors[i]=vortex::packOpaqueRgb(rgb[0],rgb[1],rgb[2]);
+        }
     }
     prepare_background();
-    instruments_.palette_changed();
+    instruments_.recolor(palette_,background_,layer_);
     return true;
 }
 

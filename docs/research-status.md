@@ -2,6 +2,18 @@
 
 ## Current milestone
 
+IM-025 is closed. All 77 WoE tests passed in both Debug and Release, including combat damage, loot, defeat, the 00B victory condition and CPU/Metal lighting. IM-033 covers polish and IM-034 covers optimization. [Final validation and remaining dependencies](systems/combat.md#cierre-de-im-025)
+
+IM-025E reproduces projectile lighting, animated shade selectors, VGA palette cycling and deployed explosives. Both native 005 scanouts matched DOSBox-X at every index. [Combat graphics](systems/combat.md#im-025e--luz-paleta-y-explosiones)
+
+IM-025D connects lethal suit damage to the shared WO/DE presentation. DOSBox-X confirmed the live-scene fade, the final suit update and the two random cursors. [Combat defeat](systems/combat.md#im-025d--derrota-del-protagonista)
+
+IM-025C connects lethal impacts to item drops, actor animation, occupancy release and the original campaign death predicate. [Mentor and 00B verification](systems/combat.md#im-025c--muerte-de-actores-y-botín)
+
+IM-025B resolves player and actor damage at impact, including the allied-fire variable and the original suit and ECM draws. Release passed 75/75 WoE tests. [Combat validation](systems/combat.md#im-025b--resolución-del-daño)
+
+IM-025A traced projectile and contact damage, suit deterioration, actor death and the campaign death predicate. The function of actor byte +0Ch remains open. [DOS comparisons and original formulas](systems/combat.md)
+
 IM-024 is closed. WoE passed 74/74 tests in both Debug and Release. Vortex passed 25/25 and Extremis RE passed 72/72 with the local timer extension. [Manual acceptance, final validation and remaining dependencies](systems/enemies.md#cierre-de-im-024)
 
 IM-024F connects enemy attacks to the shared projectile pool and delivers contact and impact events for IM-025. DOSBox-X reproduced the Subducator’s BFh and the Rad-out’s contact frame. [Measurements and manual commands](systems/enemies.md#im-024f--ataques-efectivos)

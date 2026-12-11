@@ -59,7 +59,7 @@ bool trace(void* context, std::size_t column, const first_person::ProjectedCell&
         shade_x += (contact->face == gridMaxX) - (contact->face == gridMinX);
         shade_y += (contact->face == gridMaxY) - (contact->face == gridMinY);
     }
-    const auto a0 = batch.level.attribute(shade_x, shade_y, 0);
+    const auto a0 = batch.level.scene_light(shade_x,shade_y);
     batch.hits[column] = {cell.x, cell.y, kind, slot, u, depth,
                           batch.view.scale * 0x5b0000 / std::max(depth, 0x54b6), contact->face, a0};
     return false;

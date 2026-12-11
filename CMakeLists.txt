@@ -13,6 +13,7 @@ add_library(woe_resources STATIC
     src/resources/defeat_page.cpp
     src/resources/campaign_strip.cpp
     src/resources/rsc_archive.cpp
+    src/resources/combat_lighting.cpp
     src/resources/shade_tables.cpp
     src/resources/game_random.cpp
     src/resources/hud_bank.cpp
@@ -115,6 +116,9 @@ if(BUILD_TESTING)
         target_link_libraries(player_state_test PRIVATE woe_player)
         add_test(NAME player_state_dos COMMAND player_state_test "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
         if(EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
+            add_executable(combat_damage_test tests/combat_damage.cpp)
+            target_link_libraries(combat_damage_test PRIVATE woe_player)
+            add_test(NAME combat_damage_dos COMMAND combat_damage_test "${PROJECT_SOURCE_DIR}/original")
             add_executable(actor_motion_test tests/actor_motion.cpp)
             target_link_libraries(actor_motion_test PRIVATE woe_world)
             add_test(NAME actor_motion_dos COMMAND actor_motion_test "${PROJECT_SOURCE_DIR}/original")
@@ -130,10 +134,14 @@ if(BUILD_TESTING)
             if(APPLE AND TARGET Vortex::GPU)
                 add_test(NAME weapon_hud_metal_dos COMMAND weapon_hud_test "${PROJECT_SOURCE_DIR}/original" metal)
             endif()
+            add_executable(combat_lighting_test tests/combat_lighting.cpp src/app/play_input.cpp)
+            target_link_libraries(combat_lighting_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME combat_lighting_cpu_dos COMMAND combat_lighting_test "${PROJECT_SOURCE_DIR}/original" cpu)
             add_executable(projectiles_test tests/projectiles.cpp src/app/play_input.cpp)
             target_link_libraries(projectiles_test PRIVATE woe_scene Vortex::InputSDL)
             add_test(NAME projectiles_cpu_dos COMMAND projectiles_test "${PROJECT_SOURCE_DIR}/original" cpu)
             if(APPLE AND TARGET Vortex::GPU)
+                add_test(NAME combat_lighting_metal COMMAND combat_lighting_test "${PROJECT_SOURCE_DIR}/original" metal)
                 add_test(NAME projectiles_metal COMMAND projectiles_test "${PROJECT_SOURCE_DIR}/original" metal)
             endif()
             add_executable(first_person_weapon_test tests/first_person_weapon.cpp src/app/play_input.cpp)

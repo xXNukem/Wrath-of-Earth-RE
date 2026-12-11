@@ -1,5 +1,6 @@
 #include "player/player_state.h"
 #include "resources/game_random.h"
+#include "player/inventory.h"
 #include <algorithm>
 #include <fstream>
 #include <stdexcept>
@@ -57,14 +58,37 @@ void PlayerState::expose(const Exposure& exposure,unsigned index,std::uint8_t& f
     }
     // Environmental entries 38h–3Ah of FS:1EF9. F244h uses 16-bit shifts.
     constexpr std::array<unsigned,3> strength{1,3,3};
-    auto loss=std::uint16_t(strength.at(severity-0x38)<<((difficulty_+8)&31));
-    subtract(condition(SuitSystem::shield),loss);
+    const auto loss=std::uint16_t(strength.at(severity-0x38)<<((difficulty_+8)&31));
+    apply_suit_damage(loss,false,random);
+}
+
+unsigned PlayerState::take_hit(std::int8_t power,GameRandom& random,Inventory& inventory) {
+    if (damageSuppressed) return 0;
+    combatFlash_=std::min<unsigned>(63,combatFlash_+16);
+    const auto loss=std::uint16_t(std::uint32_t(power)<<((difficulty_+9)&31));
+    apply_suit_damage(loss,true,random);
+    unsigned lost=0;
+    for (unsigned slot=0;slot<Inventory::capacity;++slot) {
+        if (inventory.slots()[slot]==0x17 && random.next()<=0x19) {
+            inventory.clear(slot);
+            ++lost;
+        }
+    }
+    return lost;
+}
+
+void PlayerState::apply_suit_damage(std::uint16_t loss,bool combat,GameRandom& random) {
+    auto& shield=condition(SuitSystem::shield);
+    subtract(shield,loss);
     loss=std::uint16_t(loss*2);
-    for (int attempt=0;attempt<10;++attempt) {
-        const auto slot=(random.next()&14)/2;
-        if (slot && systems_[slot]) {
-            subtract(systems_[slot],loss);
-            break;
+    // F131h tests the remaining shield. Environmental damage enters the retry loop directly.
+    if (!combat || random.next()>=((unsigned(shield)>>8)>>(difficulty_&31))) {
+        for (int attempt=0;attempt<10;++attempt) {
+            const auto slot=(random.next()&14)/2;
+            if (slot && systems_[slot]) {
+                subtract(systems_[slot],loss);
+                break;
+            }
         }
     }
     if ((unsigned(random.next())<<8)>=condition(SuitSystem::bioSupport))
@@ -111,12 +135,15 @@ bool PlayerState::recharge(std::uint16_t gain) {
 }
 
 void PlayerState::update(std::uint16_t ticks,std::uint8_t light,std::uint8_t terrain,GameRandom& random) {
+    displayFlash_={combatFlash_,radiationFlash_,temperatureFlash_};
+    const bool sample=environment_due(ticks);
     exposureTicks_+=ticks;
-    if (exposureTicks_>=64) {
+    if (sample) {
         exposureTicks_=0;
         if (ecmIntervals_) --ecmIntervals_;
         expose(radiation_,terrain&15,radiationFlash_,random);
         expose(temperature_,terrain>>4,temperatureFlash_,random);
+        combatFlash_-=std::min<unsigned>(2,combatFlash_);
         radiationFlash_-=std::min<unsigned>(2,radiationFlash_);
         temperatureFlash_-=std::min<unsigned>(2,temperatureFlash_);
     }

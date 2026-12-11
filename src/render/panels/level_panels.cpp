@@ -21,7 +21,7 @@ first_person::FixedSegment endpoints(const PanelInstance &record) {
 void append_panel(std::size_t index,const PanelInstance &record, const first_person::ProjectedSegment &segment,
                   sprites::IndexedSplit64 split, const LevelAssets &assets, const std::vector<WallHit> &hits,
                   Viewport view, Shading shading, SpriteColumns &out) {
-    const auto light = assets.level.attribute(record.raw[0], record.raw[1], 0);
+    const auto light = assets.level.scene_light(record.raw[0],record.raw[1]);
     const auto mode = record.raw[3] & 63;
     // Mode 4 (3FE3h) addresses a full texture every four travel units.
     const auto slot=record.slot() + (mode==4 ? (assets.level.doors.state(index).value_or(0)&31)/4 : 0);
@@ -141,8 +141,7 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
                 centeredCells.push_back(*cell);
             const auto friendly = batch.objects[sprite.placement].friendlyContact;
             const auto entity=batch.objects[sprite.placement].entityIndex;
-            if (friendly && entity && unsigned(sprite.logicalCenter)<scene_width &&
-                (assets.level.instances().entities[*entity].dispatch()&7)<4)
+            if (friendly && entity && unsigned(sprite.logicalCenter)<scene_width)
                 candidates.push_back({*entity,sprite.logicalCenter,sprite.depth,*friendly});
             if (friendly && sprite.depth > 0x11f9a && unsigned(sprite.logicalCenter) < scene_width)
                 contact = HudContact{sprite.logicalCenter, sprite.half_size, *friendly};

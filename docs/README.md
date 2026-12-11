@@ -30,6 +30,7 @@ decisions must be distinguished from original behaviour.
 | [HUD and helmet](systems/hud.md) | IM-019 helmet, instruments, active areas and briefing. IM-020D suit faults, sonar and DOS comparisons |
 | [Scenario interaction](systems/scenario-interaction.md) | Level 000 switches, field controls and restricted access |
 | [Inventory and item use](systems/inventory.md) | IM-022A–F item descriptors, ground sprites, slots, consumables, HUD, access scripts, DOS evidence and final validation |
+| [Combat, damage and death](systems/combat.md#cierre-de-im-025) | IM-025A–F damage, suit failures, loot, defeat, campaign victory, lighting, explosions and final validation |
 | [Enemies and AI](systems/enemies.md#cierre-de-im-024) | IM-024 actor catalog, detection, navigation, doors, animation, attacks and final validation |
 | [Weapons and projectiles](systems/weapons.md) | IM-023A–F weapon catalog, firing, projectile contacts, F2 targeting, F3 ammunition, DOS comparisons and final validation |
 | [Level progression](systems/level-progression.md) | IM-021A–E exits, arrival poses, persistence, campaign endings, replay commands and phase two acceptance |

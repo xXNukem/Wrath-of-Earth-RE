@@ -83,4 +83,4 @@ Vortex Core conserva el error entre pasos y entrega cada eje en orden. WoE decid
 
 Debug y Release pasaron las 71 pruebas de WoE en cada configuración, incluidas las comparaciones de manos y HUD con DOS en CPU y Metal a escalas 1×–5×. Se verificaron por SHA-256 las 93 referencias anteriores y los 42 fotogramas de IM-023C/E. Vortex pasó 25/25 y Extremis RE (`f1dd755`) pasó 72/72 con la ampliación local de Vortex sobre `f3c3431`. [Animaciones](../../tests/first_person_weapon.cpp) · [HUD](../../tests/weapon_hud.cpp)
 
-IM-024 integró el movimiento de los blancos y los ataques enemigos con los proyectiles del jugador. Quedan pendientes la iluminación dinámica al disparar, el daño y la muerte en IM-025 y la reproducción de disparos, impactos y del aviso de reserva baja `13.SPC` en IM-028. [Cierre de IM-024](enemies.md#cierre-de-im-024)
+IM-024 integró el movimiento de los blancos y los ataques enemigos con los proyectiles del jugador. IM-025 integró la iluminación, el daño y la muerte. La reproducción de disparos, impactos y del aviso de reserva baja `13.SPC` corresponde a IM-028. [Cierre de IM-024](enemies.md#cierre-de-im-024)

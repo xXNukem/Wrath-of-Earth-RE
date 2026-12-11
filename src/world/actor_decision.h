@@ -1,5 +1,5 @@
 #pragma once
-#include "world/camera_pose.h"
+#include "world/projectiles.h"
 #include <optional>
 
 namespace woe {
@@ -16,6 +16,7 @@ struct ActorStep {
     const ActorCatalog& catalog;
     GameRandom& gameplay;
     GameRandom& heading;
+    PlayerHitHandler hitPlayer{};
 };
 
 enum class ActorAttack { none, projectileAtPlayer, contactWithPlayer };
