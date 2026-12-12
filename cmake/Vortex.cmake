@@ -5,7 +5,7 @@ function(woe_add_vortex)
     set(VORTEX_ENABLE_SDL3 ON)
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG dd468dc95f97d72d13354f77f9e6d4abd4e7ac12
+        GIT_TAG da6111eff23d25dbdcee99cff19a3596b2c25988
     )
     FetchContent_MakeAvailable(vortex)
     if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/gpu/indexed_grid_scene.h")
