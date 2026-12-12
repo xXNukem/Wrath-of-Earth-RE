@@ -5,7 +5,7 @@
 #include "render/hud_portrait.h"
 #include "resources/level_data.h"
 #include "resources/hud_resources.h"
-#include <vortex/core/graphics/indexed_blit.h>
+#include <vortex/core/graphics/indexed_layers.h>
 #include <vortex/core/rational_time.h>
 
 namespace woe {
@@ -21,24 +21,17 @@ public:
     void reset();
     void recolor(const std::array<std::uint32_t,256>& palette,const std::vector<std::uint32_t>& background,
                  std::vector<std::uint32_t>& layer) {
-        dirty_.push_back({0,0,320,240});
+        layers_.invalidate({0,0,320,240});
         repaint(palette,background,layer);
     }
 private:
-    struct Patch {
-        vortex::IndexedRect box{};
-        std::vector<std::uint8_t> pixels;
-        int key=0;
-        std::vector<int> signature;
-    };
     enum Slot { mode, message, talkIcon, groundName, pickupIcon, modeName, gauge0, transition=gauge0+6, map=transition+65, marks, places, marker, compass, stride,
                 coordinateX, coordinateY, needle, contact, mapButtons, radius, radarFace, radarDots, aimCandidate, sightMark,
                 armingStatus=sightMark+4, lockStatus, targetInfo, weaponRow=targetInfo+4, weaponAmmo=weaponRow+7,
                 weaponIcon=weaponAmmo+3, weaponStats, systemLabel, systemDiagram=systemLabel+8, systemGauge, inventoryRow, inventoryIcon=inventoryRow+10, inventoryDrop, inventoryUse, compactIcon, timerTitle, timerValue, portrait, cursor, count };
-    std::array<Patch,count> patches_;
+    vortex::IndexedLayers layers_{count};
     WeaponPieces weapons_{};
     VisorPiece frame_{};
-    std::vector<vortex::IndexedRect> dirty_;
     std::vector<int> radarPoints_;
     template<class Draw,class Signature=std::initializer_list<int>> void set(Slot,vortex::IndexedRect,int,const Signature&,Draw);
     void drawWeapons(const HudResources&,const HudReadouts&);

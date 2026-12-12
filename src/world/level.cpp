@@ -1,7 +1,9 @@
+#include <vortex/core/geometry/neighborhood.h>
 #include "world/level.h"
 #include "resources/combat_lighting.h"
 #include <algorithm>
 #include <vortex/core/rational_time.h>
+#include <vortex/core/graphics/indexed_light_grid.h>
 #include <cstdlib>
 namespace woe {
 Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session) {
@@ -31,7 +33,7 @@ bool Level::sample_animations(CameraPose player) {
     const bool cycle=vortex::consumeSampleInterval(actorCycleTicks_,60);
     const bool action=doors.sample_phase(player.x>>16,player.y>>16);
     if (cycle || action)
-        for (auto& actor:instances_.entities) actor.advance_animation(cycle,action);
+        vortex::advanceSampledFrames(instances_.entities,[&](auto& actor){ return actor.animation_step(cycle,action); });
     advance_mines();
     return cycle;
 }
@@ -88,26 +90,21 @@ std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
 
 // N_NORM:04C9h prepares a working A0 plane before any ray or sprite is sampled.
 void Level::prepare_lighting() const {
-    if (!lighting_ || projectiles.records().empty()) {
+    if (lightRevision_==projectiles.revision()) return;
+    if (!lighting_) {
+        lightRevision_=projectiles.revision();
         projectileLight_.clear();
         return;
     }
-    projectileLight_.resize(128*128);
-    for (unsigned y=0;y<128;++y)
-        std::copy_n(decoded().data()+256*y,128,projectileLight_.data()+128*y);
     const auto& shots=projectiles.records();
-    for (auto it=shots.rbegin();it!=shots.rend();++it) {
-        const int x=it->x>>16,y=it->y>>16;
-        if (x>=128 || y>=128) continue;
-        auto& center=projectileLight_[128*y+x];
-        if (!lighting_->illuminates(center)) continue;
-        center=0;
-        for (int dy=-1;dy<=1;++dy) for (int dx=-1;dx<=1;++dx) {
-            if ((!dx && !dy) || unsigned(x+dx)>=128 || unsigned(y+dy)>=128) continue;
-            auto& cell=projectileLight_[128*(y+dy)+x+dx];
-            cell=lighting_->neighbour(cell);
-        }
-    }
+    projectileLight_.publish(decoded().data(),128,128,256,1,
+        shots.rbegin(),shots.rend(),[](const auto& shot){ return std::pair{int(shot.x>>16),int(shot.y>>16)}; },
+        [&](auto& center) {
+            if (!lighting_->illuminates(center)) return false;
+            center=0;
+            return true;
+        },[&](auto cell){ return lighting_->neighbour(cell); });
+    lightRevision_=projectiles.revision();
 }
 
 std::uint8_t Level::ambient_light(unsigned x,unsigned y) const {
@@ -116,8 +113,9 @@ std::uint8_t Level::ambient_light(unsigned x,unsigned y) const {
 }
 
 std::uint8_t Level::scene_light(unsigned x,unsigned y) const {
-    if (projectileLight_.empty()) return ambient_light(x,y);
-    return lighting_->selector(projectileLight_.at(128*y+x));
+    if (!lighting_) return ambient_light(x,y);
+    if (lightRevision_!=projectiles.revision()) prepare_lighting();
+    return lighting_->selector(projectileLight_.sample(x,y,[&]{return attribute(x,y,0);}));
 }
 
 void Level::reveal(unsigned x,unsigned y) {
@@ -300,19 +298,18 @@ std::optional<unsigned> Level::find_occupant(std::int64_t x,std::int64_t y,int r
     if (x < 0 || y < 0 || x >= extent || y >= extent) return {};
     const int cx = static_cast<int>(x >> 16), cy = static_cast<int>(y >> 16);
     if (vacatedCell>=0 && cy*128+cx!=vacatedCell && occupants_[cy*128+cx]>=0) return occupants_[cy*128+cx];
-    for (int row = std::max(0, cy - 1); row <= std::min(127, cy + 1); ++row) {
-        for (int col = std::max(0, cx - 1); col <= std::min(127, cx + 1); ++col) {
-            const int cell=row*128+col;
-            if (cell==vacatedCell) continue;
-            const int index=occupants_[cell];
-            if (index < 0) continue;
-            const auto& entity = instances().entities[index];
-            if (projectile && (owner==unsigned(index) || entity.dispatch()==4)) continue;
-            if (std::abs(x - entity.x()) <= radius && std::abs(y - entity.y()) <= radius)
-                return index;
-        }
-    }
-    return {};
+    std::optional<unsigned> found;
+    vortex::anyNeighbor(128,128,cx,cy,1,true,[&](int col,int row) {
+        const int cell=row*128+col;
+        const int index=occupants_[cell];
+        if (cell==vacatedCell || index<0) return false;
+        const auto& entity=instances().entities[index];
+        if (projectile && (owner==unsigned(index) || entity.dispatch()==4)) return false;
+        if (std::abs(x-entity.x())>radius || std::abs(y-entity.y())>radius) return false;
+        found=index;
+        return true;
+    });
+    return found;
 }
 
 }

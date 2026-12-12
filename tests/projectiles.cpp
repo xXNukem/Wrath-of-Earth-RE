@@ -1,3 +1,4 @@
+#include "test_video.h"
 #include "app/play_level.h"
 #include "world/actor_decision.h"
 #include "app/campaign_replay.h"
@@ -407,9 +408,8 @@ void verify(const std::filesystem::path& dir,bool metal) {
 int main(int argc,char** argv) try {
     if (argc!=3) return 2;
     const bool metal=std::string(argv[2])=="metal";
-    if (metal && !SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+    TestVideo video(metal);
     if (!metal) mentor_replay(argv[1]);
     mentor_death(argv[1],metal);
     verify(argv[1],metal);
-    if (metal) SDL_Quit();
 } catch (const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

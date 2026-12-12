@@ -38,8 +38,4 @@ struct SecondarySurface {
 std::optional<SecondarySurface> resolve_secondary(const Level&,const TextureSlots&,const ShadeTables*,
     const SecondaryHit&,const WallHit&,Viewport);
 
-void compose_secondary(const Level& level, const TextureSlots& textures, const std::array<std::uint32_t,256>& colors,
-                       const std::vector<SecondaryColumn>& columns,
-                       vortex::first_person::RenderWorkers& workers, WallFrame& frame, const ShadeTables* shades,
-                       vortex::first_person::SpanBatch& batch,std::vector<std::uint32_t>& samples);
 }

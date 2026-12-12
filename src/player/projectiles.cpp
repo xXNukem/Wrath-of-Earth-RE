@@ -79,57 +79,35 @@ void correct_course(Projectile& shot,std::uint32_t x,std::uint32_t y) {
     else shot.line=vortex::IncrementalLine(dx,dy);
 }
 
-void advance_projectile(Projectile& shot,Level& level,const vortex::effects::CollisionQuery& terrain,
-                        CameraPose player,const PlayerHitHandler& hitPlayer) {
-    if (!shot.life || !--shot.life) return;
-    if (shot.impact) {
-        if (++shot.impactAge==14*shot.impactCount) shot.life=0;
-        return;
-    }
-    shot.line.advance([&](bool alongY,int sign) {
-        const int displacement=sign*0x1800;
-        const auto x=std::int64_t(shot.x)+(alongY ? 0 : displacement);
-        const auto y=std::int64_t(shot.y)+(alongY ? displacement : 0);
-        const vortex::effects::Vec3 from{double(shot.x),double(shot.y)}, to{double(x),double(y)};
-        // DD48h tests terrain, eligible actor, then the player before committing this axis.
-        AttackHit hit{AttackHitKind::terrain,shot.owner,{},shot.type,std::uint32_t(x),std::uint32_t(y)};
-        if (!terrain.trace(terrain.context,from,to)) {
-            hit.victim=level.projectile_occupant(x,y,shot.owner);
-            if (hit.victim) hit.kind=AttackHitKind::actor;
-            else if (shot.owner && std::abs(std::int64_t(player.x)-x)<=0x6800 &&
-                     std::abs(std::int64_t(player.y)-y)<=0x6800) hit.kind=AttackHitKind::player;
-            else {
-                shot.x=hit.x;
-                shot.y=hit.y;
-                return true;
-            }
-        }
-        const bool killedActor=level.projectile_hit(hit,shot,player,hitPlayer);
-        if (killedActor || hit.kind==AttackHitKind::player) shot.life=0; // E13Fh unlinks before the next substep.
-        else {
-            shot.impact=true;
-            shot.firstFrame=false;
-        }
-        return false;
-    });
 }
-}
-
 void Projectiles::advance(Level& level,unsigned ticks,CameraPose player,const PlayerHitHandler& hitPlayer) {
-    // EFCCh sets a new error once per update. DD48h preserves it between substeps.
-    for (auto& shot:records_) {
-        if (shot.impact) continue;
+    if (records_.empty()) return;
+    revision_=++nextRevision_;
+    using vortex::effects::FlightContact;
+    const auto terrain=projectile_terrain(level);
+    const auto guide=[&](Projectile& shot) {
         if (shot.guidesToPlayer) correct_course(shot,player.x,player.y);
         else if (shot.target) {
             const auto& target=level.actor(*shot.target);
             if (target.state()<4) correct_course(shot,target.x(),target.y());
         }
-    }
-    const auto terrain=projectile_terrain(level);
-    const auto steps=std::min(ticks,128u)/2;
-    for (unsigned step=0;step<steps;++step)
-        for (auto it=records_.rbegin();it!=records_.rend();++it) advance_projectile(*it,level,terrain,player,hitPlayer);
-    const auto expired=[](const Projectile& shot){ return !shot.life; };
-    records_.erase(std::remove_if(records_.begin(),records_.end(),expired),records_.end());
+    };
+    vortex::effects::advanceFlights(records_,std::min(ticks,128u)/2,0x1800,guide,
+        [&](Projectile& shot,std::int64_t x,std::int64_t y) {
+            const vortex::effects::Vec3 from{double(shot.x),double(shot.y)}, to{double(x),double(y)};
+            // DD48h tests terrain, eligible actor, then the player before committing this axis.
+            AttackHit hit{AttackHitKind::terrain,shot.owner,{},shot.type,std::uint32_t(x),std::uint32_t(y)};
+            if (!terrain.trace(terrain.context,from,to)) {
+                hit.victim=level.projectile_occupant(x,y,shot.owner);
+                if (hit.victim) hit.kind=AttackHitKind::actor;
+                else if (shot.owner && std::abs(std::int64_t(player.x)-x)<=0x6800 &&
+                         std::abs(std::int64_t(player.y)-y)<=0x6800) hit.kind=AttackHitKind::player;
+                else return FlightContact::pass;
+            }
+            const bool killedActor=level.projectile_hit(hit,shot,player,hitPlayer);
+            if (killedActor || hit.kind==AttackHitKind::player) return FlightContact::expire;
+            shot.firstFrame=false;
+            return FlightContact::stop;
+    });
 }
 }

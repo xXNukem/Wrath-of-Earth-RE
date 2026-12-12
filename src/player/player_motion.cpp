@@ -1,3 +1,4 @@
+#include <vortex/world/actor_motion.h>
 #include <vortex/core/rational_time.h>
 #include "player/collision.h"
 #include "player/player_motion.h"
@@ -30,15 +31,11 @@ unsigned budget(int speed,std::uint16_t ticks) {
 }
 // 371Dh spends one terrain step after the two voluntary channels. An active
 // cell requests another pass even when collision vetoes this step.
-bool environmental_step(const Level& level,CameraPose& pose) {
-    const unsigned x=pose.x>>16, y=pose.y>>16;
-    if (x>=128 || y>=128) return false;
+std::optional<vortex::AxisDisplacement> terrain_drift(const Level& level,unsigned x,unsigned y) {
+    if (x>=128 || y>=128) return {};
     const unsigned code=level.attribute(x,y,9)&15;
-    if (code<10 || code>13) return false;
-    const bool alongY=code&1;
-    move_player_axis(level,alongY,alongY ? pose.y : pose.x,alongY ? pose.x : pose.y,
-                     code<12 ? 0x400 : -0x400);
-    return true;
+    if (code<10 || code>13) return {};
+    return vortex::AxisDisplacement{bool(code&1),code<12 ? 0x400 : -0x400};
 }
 
 }
@@ -55,22 +52,11 @@ void PlayerMotion::Stepper::prepare(const CameraProjection& projection,int angle
     }
 }
 
-void PlayerMotion::Stepper::advance(CameraPose& p,const Level& level,bool reverse,unsigned& remaining) {
+vortex::MotionChannel PlayerMotion::Stepper::channel(bool reverse,unsigned remaining) {
     const unsigned quadrant=((heading+(reverse ? 2048 : 0))&4095)/1024;
     const int dx=(quadrant==1 || quadrant==2) ? -1024 : 1024;
     const int dy=quadrant>=2 ? -1024 : 1024;
-    auto& first = yFirst ? p.y : p.x;
-    auto& second = yFirst ? p.x : p.y;
-    std::int64_t attempted=first;
-    --remaining;
-    line.advance([&](bool secondary,int) {
-        if (secondary) move_player_axis(level,!yFirst,second,attempted,yFirst ? dx : dy);
-        else {
-            attempted=move_player_axis(level,yFirst,first,second,yFirst ? dy : dx);
-            if (axial && first!=attempted) remaining=0; // 3AFC ends this channel's budget.
-        }
-        return true;
-    });
+    return {line,yFirst,axial,dx,dy,remaining};
 }
 
 void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& level,const CameraProjection& projection,
@@ -96,22 +82,12 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
     p.heading=(p.heading+unsigned(input.mouseTurn)+shifted_product(turn,ticks,8))&4095;
     next.forward_.prepare(projection,p.heading);
     next.lateral_.prepare(projection,(p.heading+1024)&4095);
-    auto f=budget(speed,ticks), l=budget(lateral,ticks);
-    auto drift=budget(0x2000,ticks);
-    while (f || l || drift) {
-        if (f) {
-            next.forward_.advance(p,level,speed>0,f);
-        }
-        if (l) {
-            // The DOS lateral direction adjustment preserves the sign in this range.
-            next.lateral_.advance(p,level,lateral>0,l);
-        }
-        if (drift) {
-            --drift;
-            if (!environmental_step(level,p) && !f && !l) drift=0;
-        }
-        if (continueAfterStep && !continueAfterStep(p)) break;
-    }
+    vortex::moveChannels(p.x,p.y,next.forward_.channel(speed>0,budget(speed,ticks)),
+        next.lateral_.channel(lateral>0,budget(lateral,ticks)),budget(0x2000,ticks),
+        [&](bool vertical,auto coordinate,auto cross,int delta) {
+            return player_passage(level,vertical,coordinate,cross,delta);
+        },[&](auto x,auto y){return terrain_drift(level,x>>16,y>>16);},
+        [&]{return !continueAfterStep || continueAfterStep(p);});
     // 3848h consumes elapsed IRQ ticks before longitudinal decay.
     if (speed || lateral) {
         constexpr int rows[]={-6,-6,-5,-5,-4,-3,-2,-1,0,-1,-2,-3,-4,-5,-5,-6};

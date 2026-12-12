@@ -1,5 +1,6 @@
 #pragma once
 #include "resources/normal_palette.h"
+#include <vortex/core/frame_sequence.h>
 #include <vector>
 
 namespace woe {
@@ -16,12 +17,7 @@ public:
     const auto& colors() const { return colors_; }
     bool has_colors() const { return hasColors_; }
 private:
-    struct Program {
-        unsigned mode,phase,period;
-        std::uint16_t remaining;
-        std::vector<std::uint32_t> frames;
-    };
-    std::array<Program,24> programs_;
+    std::array<vortex::FrameTrack<std::uint32_t>,24> programs_;
     std::array<std::uint8_t,16> rows_;
     std::array<std::uint8_t,96> remap_;
     std::array<Rgb,12> colors_{};

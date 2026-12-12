@@ -1,3 +1,4 @@
+#include "test_video.h"
 #include "app/play_level.h"
 #include "app/campaign_replay.h"
 #include "level_fixture.h"
@@ -44,11 +45,13 @@ void scanout(const std::filesystem::path& dir) {
     const CameraPose eye{0xe8200,0x5d8200,0x800};
     auto emitter=assets.level.actor(54);
     emitter.set_position(0xb8000,0x5d8000);
-    LevelRenderer scene(assets,1);
+    LevelRenderer scene(assets,4);
     const std::uint64_t dos[]={0x0ec0c6c296d10688ULL,0x48bf07f8e4608992ULL};
     std::vector<std::uint32_t> baseline;
     for (unsigned shot=0;shot<2;++shot) {
         if (shot) assets.level.projectiles.fire_actor(54,emitter,assets.actors.projectile(7),eye);
+        // A parallel sonar query can be the first consumer after projectile admission.
+        require(scene.sonar_visibility(eye).any(),"Sonar sees geometry before the first scene draw");
         const auto frame=scene.render(eye);
         std::uint64_t hash=0xcbf29ce484222325ULL;
         for (auto pixel:frame.pixels) hash=(hash^(pixel>>24))*1099511628211ULL;
@@ -78,8 +81,7 @@ void footprint(const std::filesystem::path& dir) {
         actor.set_position(cx*65536+32768,cy*65536+32768);
         require(level.projectiles.fire_actor(54,actor,assets.actors.projectile(7),level.start_pose()),"BF launch");
     };
-    fire(x,y);
-    level.prepare_lighting();
+    fire(x,y); // Queries observe the birth before any rendering.
     for (int dy=0;dy<3;++dy) for (int dx=0;dx<3;++dx) {
         require(level.scene_light(x+dx-1,y+dy-1)==result[dy][dx],"DOS footprint during birth frame");
         require(level.attribute(x+dx-1,y+dy-1,0)==source[dy][dx],"Raw A0 changed");
@@ -94,7 +96,6 @@ void footprint(const std::filesystem::path& dir) {
     level.prepare_lighting();
     require(level.scene_light(x,y)==8,"Ineligible centre");
     level.projectiles={};
-    level.prepare_lighting();
     require(level.scene_light(x+1,y)==31,"Retired light restores scene");
 }
 
@@ -187,8 +188,7 @@ void frames(const std::filesystem::path& dir,bool metal) {
 int main(int argc,char** argv) try {
     if (argc!=3) return 2;
     const bool metal=std::string(argv[2])=="metal";
-    if (metal && !SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+    TestVideo video(metal);
     if (!metal) { programs(argv[1]); scanout(argv[1]); footprint(argv[1]); devices(argv[1]); }
     frames(argv[1],metal);
-    if (metal) SDL_Quit();
 } catch (const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

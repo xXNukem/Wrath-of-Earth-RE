@@ -7,8 +7,10 @@ bool Projectiles::launch(std::uint32_t x,std::uint32_t y,const ProjectileDefinit
                          vortex::IncrementalLine line,std::optional<unsigned> owner,std::optional<unsigned> target) {
     if (records_.size()>=capacity) return false;
     records_.reserve(capacity);
-    records_.push_back({x,y,def.lifetime,unsigned(def.projectileType&127),def.impactBase,def.impactCount,
-                        target,line,false,(def.projectileType&128)!=0,0,owner,owner && *owner!=launcherOwner && def.correctsCourse,def.power});
+    records_.push_back({{x,y,def.lifetime,line,false,0,14u*def.impactCount},
+                        unsigned(def.projectileType&127),def.impactBase,def.impactCount,target,
+                        (def.projectileType&128)!=0,owner,owner && *owner!=launcherOwner && def.correctsCourse,def.power});
+    revision_=++nextRevision_;
     return true;
 }
 

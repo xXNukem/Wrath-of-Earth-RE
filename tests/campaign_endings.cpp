@@ -1,6 +1,7 @@
 #include "app/campaign_replay.h"
 #include "app/play_level.h"
 #include "world/actor_decision.h"
+#include <SDL3/SDL_timer.h>
 #include <fstream>
 #include <iostream>
 #ifdef WOE_GPU

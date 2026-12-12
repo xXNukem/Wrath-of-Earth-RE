@@ -53,6 +53,7 @@ void render_horizontal_planes(const PlaneTables& tables, const Level& level,
                               WallFrame& frame, PlaneVisitor visitor, void* context, const ShadeTables* shades,
                               vortex::first_person::GridPlaneScratch* scratch) {
     const Viewport view(int(frame.hits.size())/scene_width);
+    if (shades) level.prepare_lighting();
     PlanePolicy policy{level,textures,visited,frame,shades,tables,view.scale};
     const vortex::first_person::GridPlaneView grid{128,128,scene_width,rows,view.scale,
         int(pose.x),int(pose.y),forward.dx,forward.dy,176,64,

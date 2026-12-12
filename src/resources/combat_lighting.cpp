@@ -24,9 +24,12 @@ CombatLighting::CombatLighting(const std::filesystem::path& directory) {
     for (unsigned i=0;i<programs_.size();++i) {
         auto& p=programs_[i];
         const unsigned count=bytes.at(pos+1);
-        p.mode=bytes.at(pos); p.phase=bytes.at(pos+2);
+        const unsigned mode=bytes.at(pos);
+        p.varyPeriod=mode==0;
+        p.varyFrame=mode==4;
+        p.phase=bytes.at(pos+2);
         p.period=word(pos+3); p.remaining=word(pos+5);
-        if (!count || p.phase>=count || (p.mode!=0 && p.mode!=2 && p.mode!=4))
+        if (!count || p.phase>=count || (mode!=0 && mode!=2 && mode!=4))
             throw std::runtime_error("Invalid lighting program");
         pos+=7;
         for (unsigned j=0;j<count;++j,pos+=4) {
@@ -49,18 +52,13 @@ std::uint8_t CombatLighting::selector(std::uint8_t light) const {
 
 void CombatLighting::advance(std::uint16_t ticks,GameRandom& random) {
     unsigned dac=0; // 2C9Ah resets the VGA write address before the second list.
-    for (unsigned i=0;i<programs_.size();++i) {
-        auto& p=programs_[i];
-        p.remaining-=ticks;
-        if (!(p.remaining&0x8000)) continue;
-        p.remaining=p.mode==0 ? random.next()&p.period : p.period;
-        p.phase=p.mode==4 ? random.next()&(p.frames.size()-1) : (p.phase+1)%p.frames.size();
-        const auto frame=p.frames[p.phase];
-        if (i<12) rows_[i]=frame>>8;
-        else {
-            colors_[dac++]={std::uint8_t(frame),std::uint8_t(frame>>8),std::uint8_t(frame>>16)};
-            hasColors_=true;
-        }
-    }
+    vortex::advanceFrameTracks(programs_,ticks,[&](unsigned mask){ return random.next()&mask; },
+        [&](std::size_t i,std::uint32_t frame) {
+            if (i<12) rows_[i]=frame>>8;
+            else {
+                colors_[dac++]={std::uint8_t(frame),std::uint8_t(frame>>8),std::uint8_t(frame>>16)};
+                hasColors_=true;
+            }
+    });
 }
 }

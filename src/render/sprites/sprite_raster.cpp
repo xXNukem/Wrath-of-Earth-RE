@@ -1,17 +1,22 @@
 #include "render/sprites/sprite_raster.h"
 #include <vortex/render/first_person/render_workers.h>
 #include <stdexcept>
+#include <algorithm>
 
 namespace woe {
+const std::vector<std::uint32_t>& primary_depths(const std::vector<WallHit>& hits,SpriteScratch& scratch) {
+    auto& depths=scratch.wall_depth;
+    depths.resize(hits.size());
+    std::transform(hits.begin(),hits.end(),depths.begin(),[](const auto& hit) {
+        return hit.kind ? std::uint32_t(hit.depth) : UINT32_MAX;
+    });
+    return depths;
+}
+
 const SpriteColumns& sprite_spans(const SpriteBatch& batch, const CameraPose& pose, const ColumnRay& forward,
                            const ShadeTables& shades, Viewport view, Shading shading,
                            const std::vector<WallHit>& hits, SpriteScratch& scratch) {
-    auto& primary = scratch.wall_depth;
-    primary.resize(view.width());
-    for (int x = 0; x < view.width(); ++x) {
-        const auto& hit = hits.at(x);
-        primary[x] = hit.kind ? std::uint32_t(hit.depth) : UINT32_MAX;
-    }
+    const auto& primary=primary_depths(hits,scratch);
     prepare_sprites(batch.bank, batch.objects, pose, forward, primary, shades, view,
                     shading == Shading::unshaded, scratch);
     vortex::sprites::prepareIndexedSpriteSpans(sprite_projection(pose, forward, view), batch.bank,

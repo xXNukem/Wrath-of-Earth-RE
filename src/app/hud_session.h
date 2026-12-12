@@ -54,7 +54,8 @@ private:
     std::uint16_t waitLimit_{},waitTicks_{};
     enum class Phase { ready, fadeOut, fadeIn, wait, conversation } phase_=Phase::ready;
     int nextScreen_{};
-    unsigned fadeClock_{},retrace_{},portraitBank_{};
+    vortex::FractionalFrames fade_;
+    unsigned portraitBank_{};
     bool startBlack_{};
     HudFace face_;
     vortex::SampleInterval portraitInterval_;

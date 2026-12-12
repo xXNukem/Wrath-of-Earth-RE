@@ -33,7 +33,7 @@ add_library(woe_resources STATIC
     src/resources/texture_library.cpp
     src/resources/normal_palette.cpp)
 target_include_directories(woe_resources PUBLIC src)
-target_link_libraries(woe_resources PRIVATE Vortex::Core)
+target_link_libraries(woe_resources PUBLIC Vortex::Core)
 
 add_library(woe_world STATIC src/world/projectiles.cpp src/world/actor_motion.cpp src/world/actor_decision.cpp src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
 target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)

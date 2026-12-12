@@ -44,8 +44,7 @@ int main(int argc, char** argv) {
     for (int height = 32; height < 280; ++height) {
         woe::WallHit hit{};
         hit.scale = height - 1;
-        std::vector<first_person::VerticalSpan> spans;
-        woe::append_primary_spans(hit, woe::Viewport{}, {}, false, 0, spans);
+        const auto spans=woe::primary_spans(hit,woe::Viewport{});
         const auto& lower = spans.at(1);
         int accumulator = 0;
         int source = 0;

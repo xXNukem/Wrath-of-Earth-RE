@@ -1,4 +1,5 @@
 #pragma once
+#include <vortex/core/graphics/indexed_light_grid.h>
 #include "resources/level_data.h"
 #include "world/projectiles.h"
 #include "world/doors.h"
@@ -15,7 +16,7 @@ public:
     static Level load(RscArchive&,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session = {});
     LevelDoors doors;
     Projectiles projectiles;
-    void bind_lighting(std::shared_ptr<const CombatLighting> lighting) { lighting_=std::move(lighting); }
+    void bind_lighting(std::shared_ptr<const CombatLighting> lighting) { lighting_=std::move(lighting); lightRevision_.reset(); }
     void prepare_lighting() const;
     std::uint8_t scene_light(unsigned x,unsigned y) const;
     std::uint8_t ambient_light(unsigned x,unsigned y) const;
@@ -84,7 +85,8 @@ private:
     std::uint8_t actorCycleTicks_{};
     unsigned scriptTicks_{}, useWait_{};
     std::shared_ptr<const CombatLighting> lighting_;
-    mutable std::vector<std::uint8_t> projectileLight_;
+    mutable vortex::IndexedLightField projectileLight_;
+    mutable std::optional<std::uint64_t> lightRevision_;
     std::vector<int> occupants_;
     std::vector<std::uint8_t> exploration_;
     std::uint64_t explorationRevision_{};

@@ -3,7 +3,7 @@
 #include "render/hud_state.h"
 #include "render/sprites/sprite_raster.h"
 #include "render/visited_cells.h"
-#include <vortex/render/first_person/raycast/projected_segment.h>
+#include <vortex/render/first_person/sprites/indexed_panels.h>
 
 namespace woe {
 class LevelPanels {
@@ -16,19 +16,6 @@ class LevelPanels {
                                  ColumnRay, Viewport, Shading, const std::vector<WallHit> &, SpriteScratch &);
 
   private:
-    struct Node {
-        bool panel;
-        std::size_t index;
-        std::int64_t depth;
-        int height;
-    };
-    struct Panel {
-        std::size_t index;
-        vortex::sprites::IndexedSplit64 split;
-        vortex::first_person::ProjectedSegment segment;
-    };
-    std::vector<Node> order_;
-    std::vector<Panel> panels_;
-    std::vector<std::size_t> entities_;
+    vortex::sprites::IndexedPanels composition_;
 };
 } // namespace woe

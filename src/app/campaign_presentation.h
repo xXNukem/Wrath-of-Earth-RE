@@ -1,4 +1,5 @@
 #pragma once
+#include <vortex/core/frame_sequence.h>
 #include "resources/campaign_strip.h"
 #include "resources/defeat_page.h"
 #include "resources/rsc_archive.h"
@@ -40,7 +41,8 @@ private:
     std::vector<std::uint32_t> rgba_;
     vortex::ChannelTables channels_{};
     vortex::SampleInterval frameInterval_;
-    unsigned frameTicks_{},age_{},retraces_{},clock_{};
+    unsigned frameTicks_{},age_{};
+    vortex::FractionalFrames retraces_;
     bool scrolling_{},skip_{},dirty_{},black_{},transformed_{},paced_{},pending_{};
     void start(std::string name,bool scrolling,unsigned interval);
     void begin_content();

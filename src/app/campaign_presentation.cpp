@@ -30,19 +30,19 @@ void CampaignPresentation::start_defeat() {
     dirty_=paced_=pending_=true;
     transformed_=false;
     stage_=Stage::exitBlack;
-    retraces_=clock_=0;
+    retraces_={};
     if (!black_) color_step(0);
 }
 
 void CampaignPresentation::fade(Stage stage) {
     stage_=stage;
-    retraces_=clock_=0;
+    retraces_={};
     color_step(0);
 }
 void CampaignPresentation::color_step(unsigned step) {
     transformed_=true;
     pending_=paced_;
-    for (unsigned i=0;i<256;++i) {
+    channels_=vortex::makeChannelTables([&](unsigned,unsigned i) {
         const unsigned dac=i>>2;
         unsigned value;
         switch (stage_) {
@@ -52,16 +52,16 @@ void CampaignPresentation::color_step(unsigned step) {
         case Stage::brighten: value=dac_step<33>(dac,step); break;
         default: value=dac-dac_step<25>(dac,step); break;
         }
-        const unsigned rgb=(value<<2)|(value>>4);
-        for (unsigned c=0;c<3;++c) channels_[c][i]=rgb<<(24-8*c);
-    }
+        return (value<<2)|(value>>4);
+    });
 }
 
 void CampaignPresentation::begin_content() {
     strip_.emplace(archive_.read(name_),scrolling_,scrollPalette_);
     black_=transformed_=skip_=false;
     dirty_=true;
-    age_=clock_=retraces_=0;
+    age_=0;
+    retraces_={};
     if (scrolling_) {
         stage_=Stage::scroll;
         if (!strip_->next()) fade(Stage::tail);
@@ -83,7 +83,7 @@ void CampaignPresentation::skip() {
 }
 void CampaignPresentation::tick() {
     if (!active() || pending_) return;
-    if (stage_==Stage::exitBlack && retraces_==24 && !black_) {
+    if (stage_==Stage::exitBlack && retraces_.frame()==24 && !black_) {
         black_=dirty_=pending_=true;
         transformed_=false;
         return;
@@ -101,7 +101,7 @@ void CampaignPresentation::tick() {
     }
     // 3C34h publishes column 24 before 3C3Dh writes the endpoint without
     // waiting for another retrace. Only advance once the prior frame was sent.
-    if (paced_ && retraces_==24 && stage_!=Stage::exitBlack) {
+    if (paced_ && retraces_.frame()==24 && stage_!=Stage::exitBlack) {
         if (stage_==Stage::white) { fade(Stage::black); return; }
         if (stage_==Stage::defeatIn) {
             stage_=Stage::defeatFrames;
@@ -121,13 +121,11 @@ void CampaignPresentation::tick() {
         return;
     }
     if (stage_==Stage::brighten) ++age_;
-    clock_+=60*4659;
-    if (clock_<1193182) return;
-    clock_-=1193182;
-    ++retraces_;
+    const auto sample=retraces_.sample(60*4659,1193182);
+    if (!sample) return;
     if (stage_==Stage::exitBlack) {
-        if (!black_) color_step(retraces_);
-        if (retraces_==48) {
+        if (!black_) color_step(sample->frame);
+        if (sample->frame==48) {
             defeat_.emplace(archive_,defeatGraphics_);
             black_=false;
             dirty_=true;
@@ -135,16 +133,16 @@ void CampaignPresentation::tick() {
         }
         return;
     }
-    if (paced_) { color_step(retraces_); return; }
+    if (paced_) { color_step(sample->frame); return; }
     if (stage_==Stage::scroll) {
-        if (retraces_<frameTicks_) return;
-        retraces_=0;
+        if (sample->frame<frameTicks_) return;
+        retraces_.rewind();
         if (skip_ || !strip_->next()) fade(Stage::tail);
         else dirty_=true;
         return;
     }
     const auto steps=stage_==Stage::brighten ? 33u : 25u;
-    if (retraces_<steps-1) { color_step(retraces_); return; }
+    if (sample->frame<steps-1) { color_step(sample->frame); return; }
     switch (stage_) {
     case Stage::lead: begin_content(); break;
     case Stage::brighten:

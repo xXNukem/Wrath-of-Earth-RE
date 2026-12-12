@@ -2,7 +2,7 @@
 #include "world/level.h"
 #include "resources/actor_catalog.h"
 #include "resources/game_random.h"
-#include <vortex/core/geometry/incremental_line.h>
+#include <vortex/core/geometry/grid_contact.h>
 #include <algorithm>
 #include <cstdlib>
 #include <stdexcept>
@@ -24,20 +24,12 @@ Sight sight_line(const Level& level, const EntitySpriteInstance& actor, const Ac
     const int length=std::max(dx,std::abs(dy));
     if (length>=48) return Sight::outside;
     const bool axial=!dx || !dy;
-    const auto transparent=[&] {
-        if (unsigned(x)>=128 || unsigned(y)>=128) return false;
-        return step.catalog.admits_sight(level.attribute(x,y,9)); // FS:5891h
-    };
-    vortex::IncrementalLine line(dx,dy);
-    for (int i=0;i<length;++i) {
-        if (!line.advance([&](bool vertical,int sign) {
-                // EA32/EA57 sample before stepping. Oblique rays probe after each axis.
-                if (axial && !transparent()) return false;
-                (vertical ? y : x)+=sign;
-                return axial || transparent();
-            })) return Sight::blocked;
-    }
-    return Sight::clear;
+    const auto sample=axial ? vortex::AxisSample::before : vortex::AxisSample::after;
+    const bool clear=vortex::traceGridCells(x,y,endX,endY,sample,[&](int cx,int cy) {
+        return unsigned(cx)<128 && unsigned(cy)<128 &&
+               step.catalog.admits_sight(level.attribute(cx,cy,9)); // FS:5891h
+    });
+    return clear ? Sight::clear : Sight::blocked;
 }
 
 class ActorUpdate {

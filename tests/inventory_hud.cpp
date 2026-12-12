@@ -1,3 +1,4 @@
+#include "test_video.h"
 #include "app/campaign_replay.h"
 #include "app/play_level.h"
 #include <fstream>
@@ -97,7 +98,6 @@ void verify(const std::filesystem::path& dir,const char* references,int scale,bo
 int main(int argc,char** argv) try {
     if (argc!=4) return 2;
     const bool metal=std::string(argv[3])=="metal";
-    if (metal && !SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+    TestVideo video(metal);
     for (int scale=1;scale<=5;++scale) verify(argv[1],argv[2],scale,metal);
-    if (metal) SDL_Quit();
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

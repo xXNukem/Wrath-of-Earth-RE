@@ -1,8 +1,8 @@
 #include "world/actor_decision.h"
 #include "world/level.h"
-#include "world/passage_probe.h"
+#include <vortex/core/geometry/grid_contact.h>
 #include <stdexcept>
-#include <vortex/core/geometry/incremental_line.h>
+#include <vortex/world/actor_motion.h>
 
 namespace woe {
 namespace {
@@ -22,7 +22,7 @@ bool actor_passage(const Level& level,EntitySpriteInstance& actor,bool vertical,
     switch (kind) {
     case 0: case 5: case 6: case 7: break;
     case 3: case 4: case 9: case 10:
-        if (!crosses_panel_diagonal(kind,edge,side,span)) break;
+        if (!vortex::GridContact<64,1024>::intersectsDiagonal(kind==4 || kind==10,edge,side,span)) break;
         if (kind<8) return false;
         [[fallthrough]];
     case 8:
@@ -36,37 +36,34 @@ bool actor_passage(const Level& level,EntitySpriteInstance& actor,bool vertical,
 
 void Level::place_actor(unsigned ordinal,std::int32_t x,std::int32_t y) {
     auto& actor=instances_.entities.at(ordinal);
-    if (unsigned(x)>=(128u<<16) || unsigned(y)>=(128u<<16))
-        throw std::out_of_range("Actor position outside level");
-    occupants_.at(128*actor.cell_y()+actor.cell_x())=-1;
+    vortex::ActorGrid{128,128,1<<16,occupants_}.place(ordinal,
+        vortex::GridPosition{actor.x(),actor.y()},{x,y});
     actor.set_position(x,y);
-    occupants_.at(128*actor.cell_y()+actor.cell_x())=ordinal;
 }
 
 bool Level::step_actor(unsigned ordinal,const ActorStep& step) {
     auto& actor=instances_.entities[ordinal];
     const auto h=headings.at(actor.orientation());
-    vortex::IncrementalLine line(h.yFirst?h.dy:h.dx,h.yFirst?h.dx:h.dy);
-    int x=actor.x(), y=actor.y();
     const int distance=64*std::min<unsigned>(step.ticks,128);
-    const bool terrainClear=line.advance([&](bool secondary,int sign) {
-            const bool vertical=secondary!=h.yFirst;
-            auto& coordinate=vertical?y:x;
-            coordinate+=sign*distance;
-            return probe_leading_edge(coordinate+sign*0x6800,vertical?x:y,0x6400,51,
-                [&](int edge,int side,int span){ return actor_passage(*this,actor,vertical,edge,side,span); });
-        });
-
-    const auto oldCell=128*actor.cell_y()+actor.cell_x();
-
+    vortex::ActorGrid grid{128,128,1<<16,occupants_};
+    vortex::GridActorPose pose{{actor.x(),actor.y()},actor.orientation(),actor.group()};
     const auto overlapsPlayer=[](int axis,std::uint32_t player) {
         const auto delta=std::int64_t(axis)-player;
         return delta>=-0x8000 && delta<0x8000;
     };
-    const bool clear=terrainClear && !occupied(x,y,0xd000,oldCell) &&
-                     !(overlapsPlayer(x,step.player.x) && overlapsPlayer(y,step.player.y));
-    place_actor(ordinal,clear?x:actor.x(),clear?y:actor.y());
-    return clear;
+    const auto result=grid.move(ordinal,pose,{h.dx,h.dy,distance,actor.movement_repeats(),h.yFirst},
+        [&](auto p,bool vertical,int sign) {
+            return vortex::GridContact<64,1024>::leadingEdge((vertical?p.y:p.x)+sign*0x6800,
+                vertical?p.x:p.y,0x6400,51,[&](int edge,int side,int span) {
+                    return actor_passage(*this,actor,vertical,edge,side,span);
+                });
+        },[&](auto p,int oldCell) {
+            return occupied(p.x,p.y,0xd000,oldCell) ||
+                   (overlapsPlayer(p.x,step.player.x) && overlapsPlayer(p.y,step.player.y));
+        },vortex::PhaseTrigger::sampled,0,[&](const auto& current) {
+            actor.set_position(current.position.x,current.position.y);
+        });
+    return result.contact==vortex::ActorContact::none;
 }
 
 ActorDecision Level::update_actor(unsigned ordinal,const ActorStep& step) {
@@ -84,10 +81,7 @@ ActorDecision Level::update_actor(unsigned ordinal,const ActorStep& step) {
     }
     auto decision=decide_actor(actor,*this,step,ordinal);
     while (decision.move) {
-        bool clear=true;
-        for (unsigned repeat=0;repeat<actor.movement_repeats() && clear;++repeat)
-            clear=step_actor(ordinal,step);
-        if (clear) break;
+        if (step_actor(ordinal,step)) break;
         if (!(actor.dispatch()&8)) {
             blocked_actor(actor,step);
             break;

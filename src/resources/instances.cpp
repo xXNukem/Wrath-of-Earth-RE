@@ -1,3 +1,4 @@
+#include <vortex/core/frame_sequence.h>
 #include "resources/instances.h"
 #include "resources/item_catalog.h"
 
@@ -85,15 +86,12 @@ ActorFrames EntitySpriteInstance::current_frames() const {
     }
 }
 
-void EntitySpriteInstance::advance_animation(bool cycle,bool action) {
+vortex::SampledFrame<std::uint8_t> EntitySpriteInstance::animation_step(bool cycle,bool action) {
     const unsigned state=dispatch();
-    if (state==3 || state==4) {
-        // DA16h leaves the terminal phase for the decision routine in the same pass.
-        if (action) ++raw[0x11];
-    } else if (cycle && (state<=2 || (state>=8 && state<=13))) {
-        const auto count=(state==1 || state==2) ? raw[0x09] : raw[0x0b];
-        if (++raw[0x11]>=count) raw[0x11]=0;
-    }
+    // DA16h: the following actor decision consumes the terminal action ordinal.
+    if (state==3 || state==4) return {raw[0x11],action,{}};
+    const bool animated=state<=2 || (state>=8 && state<=13);
+    return {raw[0x11],cycle && animated,(state==1 || state==2) ? raw[0x09] : raw[0x0b]};
 }
 
 LevelInstances decode_instances(const std::vector<std::uint8_t>& decoded) {

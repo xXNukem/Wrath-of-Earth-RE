@@ -79,6 +79,8 @@ int primary_wall_slot(const Level& level, int kind, unsigned appearance, unsigne
 ColumnRay trace_walls(const Level& level, const CameraProjection& camera, const GridSlopes& slopes,
                       CameraPose pose, Viewport view, vortex::first_person::RenderWorkers& workers,
                       VisitedCells& visited, std::vector<SecondaryColumn>& secondary, WallFrame& frame, WallTraceScratch& scratch) {
+    // The sonar query enters here independently of scene rendering.
+    level.prepare_lighting();
     auto& columns=scratch.columns;
     camera.rays(pose,view,columns);
     std::fill(frame.hits.begin(),frame.hits.end(),WallHit{});
@@ -91,45 +93,10 @@ ColumnRay trace_walls(const Level& level, const CameraProjection& camera, const 
     return columns[view.width()/2];
 }
 
-void append_primary_spans(const WallHit& hit, Viewport view, const IndexedTexture& texture,
-                          bool shaded, unsigned offset, std::vector<vortex::first_person::VerticalSpan>& spans) {
+std::array<first_person::VerticalSpan,2> primary_spans(const WallHit& hit,Viewport view) {
     const int size=hit.scale+view.scale, extent=std::min(size,view.horizon());
     const int divisor=size+(size<32*view.scale ? view.scale : 0), phase=size<32*view.scale ? 32 : 31;
-    // Keep the prepared-span sampler; omit source-zero runs before translation.
-    auto append=[&](first_person::VerticalSpan span,unsigned sourceBase) {
-        if (!shaded) { spans.push_back(span); return; }
-        first_person::appendMaskedSpan(spans,span,0,view.height(),[&](int sample) {
-            return texture.wall(hit.column,sourceBase+sample)!=0;
-        });
-    };
-    append({view.horizon()-extent,view.horizon(),view.horizon()-1,32*divisor-1-phase,32,divisor,offset},0);
-    append({view.horizon(),view.horizon()+extent,view.horizon(),phase,32,divisor,offset+32},32);
-}
-
-PrimarySurface resolve_primary(const WallHit& hit,Viewport view,const TextureSlots& textures,const ShadeTables* shades) {
-    return {require_texture(textures,hit.slot),
-            shades ? shades->wall_table(hit.shade_attribute,hit.scale/view.scale) : std::nullopt};
-}
-
-void draw_primary_walls(const TextureSlots& textures, const PlaneTables& planes, Viewport view,
-                        const ShadeTables* shades, first_person::RenderWorkers& workers, WallFrame& frame,
-                        vortex::first_person::SpanBatch& batch,std::vector<std::uint32_t>& samples) {
-    batch.reset();
-    samples.clear();
-    for (int x = 0; x < view.width(); ++x) {
-        const auto& hit = frame.hits[x];
-        if (!hit.kind) { batch.endColumn(); continue; }
-        const auto [texture,table]=resolve_primary(hit,view,textures,shades);
-        append_primary_spans(hit, view, texture, shades != nullptr, unsigned(samples.size()), batch.spans);
-        batch.endColumn();
-        const IndexedMaterial column{texture.indices.data()+64*hit.column,64,1,planes.colors.data(),
-                                     table ? shades->translation(*table) : nullptr};
-        const auto first=samples.size();
-        samples.resize(first+64);
-        column.write(samples.data()+first,64);
-    }
-    if (!workers.composeVerticalSpans(frame.pixels, view.width(), view.height(), batch.columns.data(),
-                                      batch.spans.data(), batch.spans.size(), samples.data(), samples.size()))
-        throw std::logic_error("Invalid primary wall spans");
+    return {{{view.horizon()-extent,view.horizon(),view.horizon()-1,32*divisor-1-phase,32,divisor,0},
+             {view.horizon(),view.horizon()+extent,view.horizon(),phase,32,divisor,32}}};
 }
 }

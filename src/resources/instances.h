@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vortex/core/frame_sequence.h>
 #include <array>
 #include <cstdint>
 #include <vector>
@@ -56,7 +57,8 @@ struct EntitySpriteInstance {
     // +0Ch remains opaque. Preserve it in raw with the rest of the DOS record.
     ActorFrames frames(ActorSequence sequence) const;
     ActorFrames current_frames() const;
-    void advance_animation(bool cycle,bool action);
+    vortex::SampledFrame<std::uint8_t> animation_step(bool cycle,bool action);
+    void advance_animation(bool cycle,bool action) { animation_step(cycle,action).advance(); }
 private:
     void set_dword(unsigned offset,std::uint32_t value) { set_word(offset,value); set_word(offset+2,value>>16); }
     void set_word(unsigned offset,std::uint16_t value) {

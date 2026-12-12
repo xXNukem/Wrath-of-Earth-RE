@@ -13,12 +13,6 @@ namespace {
 using Rect=vortex::IndexedRect;
 using Bytes=std::vector<std::uint8_t>;
 
-Rect intersection(Rect a, Rect b) {
-    const int x=std::max(a.x,b.x), y=std::max(a.y,b.y);
-    return {x,y,std::max(0,std::min(a.x+a.width,b.x+b.width)-x),
-                std::max(0,std::min(a.y+a.height,b.y+b.height)-y)};
-}
-
 using Canvas=HudCanvas;
 
 Rect panelBounds(const HudResources::Panel& p) {
@@ -38,29 +32,16 @@ Bytes decimal(Bytes label,unsigned value,unsigned digits) {
 
 template<class Draw,class Signature>
 void HudInstruments::set(Slot slot,Rect box,int key,const Signature& signature,Draw draw) {
-    auto& p=patches_[slot];
-    const auto old=p.box;
-    const bool same=box.x==old.x && box.y==old.y && box.width==old.width && box.height==old.height;
-    if (same && std::equal(signature.begin(),signature.end(),p.signature.begin(),p.signature.end())) return;
-    if (!same && old.width) dirty_.push_back(old);
-    p.box=box;
-    p.key=key;
-    p.signature.assign(signature.begin(),signature.end());
-    p.pixels.assign(std::size_t(box.width)*box.height,static_cast<std::uint8_t>(key));
-    draw(Canvas{box,p.pixels});
-    dirty_.push_back(box);
+    layers_.set(slot,box,key,signature,[&](auto& pixels){draw(Canvas{box,pixels});});
 }
 
 void HudInstruments::hide(Slot slot) {
-    auto& p=patches_[slot];
-    if (p.box.width) dirty_.push_back(p.box);
-    p.box={};
-    p.signature.clear();
+    layers_.hide(slot);
 }
 
 void HudInstruments::reset() {
     for (int i=0;i<count;++i) hide(Slot(i));
-    for (const auto& piece:weapons_) if (piece.piece) dirty_.push_back(piece.bounds());
+    for (const auto& piece:weapons_) if (piece.piece) layers_.invalidate(piece.bounds());
     weapons_={};
     firstUpdate_=true;
     lastTicks_=0;
@@ -488,28 +469,11 @@ void HudInstruments::drawPortrait(const HudResources& h,const HudReadouts& state
 
 void HudInstruments::repaint(const std::array<std::uint32_t,256>& palette,const std::vector<std::uint32_t>& background,
                              std::vector<std::uint32_t>& layer) {
-    for (auto dirty:dirty_) {
-        const auto area=intersection(dirty,{0,0,320,240});
-        if (!area.width || !area.height) continue;
-        const int start=320*area.y+area.x;
-        vortex::blitNearest(background.data()+start,area.width,area.height,320,layer.data()+start,320,
-                            area.width,area.height,0,0,1,1);
-        for (const auto& piece:weapons_) {
-            const auto part=intersection(area,piece.bounds());
-            if (!part.width || !part.height) continue;
+    layers_.repaint(320,240,palette,background,layer,weapons_,
+        [](const auto& piece){return piece.bounds();},[&](const auto& piece,Rect part) {
             piece.compose(part,palette,layer);
             frame_.compose(part,palette,layer);
-        }
-        for (const auto& p:patches_) {
-            const auto r=intersection(area,p.box);
-            if (!r.width || !r.height) continue;
-            const Rect src{r.x-p.box.x,r.y-p.box.y,r.width,r.height};
-            if (!vortex::composeIndexed({p.pixels.data(),p.box.width,p.box.height,palette.data(),nullptr,p.key},
-                    p.box.width,src,layer.data(),320,240,320,r))
-                throw std::logic_error("Invalid HUD instrument composition");
-        }
-    }
-    dirty_.clear();
+        });
 }
 
 bool HudInstruments::update(const HudResources& h,const Level& level,CameraPose pose,ColumnRay direction,
@@ -520,8 +484,8 @@ bool HudInstruments::update(const HudResources& h,const Level& level,CameraPose 
     const auto light=state.shades ? level.ambient_light(pose.x>>16,pose.y>>16) : 0;
     const auto next=first_person_weapon(h,state,light);
     for (unsigned i=0;i<next.size();++i) if (!(next[i]==weapons_[i])) {
-        if (weapons_[i].piece) dirty_.push_back(weapons_[i].bounds());
-        if (next[i].piece) dirty_.push_back(next[i].bounds());
+        if (weapons_[i].piece) layers_.invalidate(weapons_[i].bounds());
+        if (next[i].piece) layers_.invalidate(next[i].bounds());
     }
     weapons_=next;
     frame_={&h.bank.pieces[h.frame_piece],h.frame_x,h.frame_y};

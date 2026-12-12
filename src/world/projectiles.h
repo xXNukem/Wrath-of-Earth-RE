@@ -1,7 +1,8 @@
 #pragma once
 #include "world/camera_pose.h"
-#include <vortex/core/geometry/incremental_line.h>
+#include <vortex/effects/projectile_motion.h>
 #include <array>
+#include <atomic>
 #include <optional>
 #include <functional>
 #include <vector>
@@ -41,13 +42,10 @@ struct AttackHit {
     std::uint32_t x,y;
 };
 
-struct Projectile {
-    std::uint32_t x,y;
-    unsigned life,type,impactBase,impactCount;
+struct Projectile : vortex::effects::DirectedFlight {
+    unsigned type,impactBase,impactCount;
     std::optional<unsigned> target;
-    vortex::IncrementalLine line;
-    bool impact{}, firstFrame=true;
-    unsigned impactAge{};
+    bool firstFrame=true;
     std::optional<unsigned> owner;
     bool guidesToPlayer{};
     std::int8_t power{};
@@ -59,6 +57,7 @@ class Projectiles {
 public:
     static constexpr unsigned launcherOwner=0xfffffffeu; // DOS owner field for a floor launcher.
     void burst(CameraPose,const CameraProjection&,const ProjectileDefinition&);
+    std::uint64_t revision() const { return revision_; }
     const auto& records() const { return records_; }
     bool fire(WeaponState&,PlayerState&,GameRandom&,const CameraProjection&,CameraPose,const WeaponSight&);
     bool fire_actor(unsigned owner,const EntitySpriteInstance&,const ProjectileDefinition&,CameraPose player);
@@ -68,6 +67,8 @@ private:
     static constexpr unsigned capacity=256;
     bool launch(std::uint32_t x,std::uint32_t y,const ProjectileDefinition&,vortex::IncrementalLine,
                 std::optional<unsigned> owner,std::optional<unsigned> target);
+    inline static std::atomic<std::uint64_t> nextRevision_{};
+    std::uint64_t revision_{}; // Zero denotes the empty birth state.
     std::vector<Projectile> records_;
 };
 }

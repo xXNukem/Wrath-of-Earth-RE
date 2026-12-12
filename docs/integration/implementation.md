@@ -2,6 +2,40 @@
 
 The historical RE-001 through RE-009 investigations remain indexed in the [research status](../research-status.md). The proposed IM sequence follows the fixed-pose level-000 design in [RE-009](vortex-rendering.md). VORTEX-ARCH-001 governs engine changes. Ordinary API extensions within the authorized owner and scope proceed under the existing authorization. Structural decisions outside that authorization require owner review.
 
+## Architecture review
+
+Apply [ARCH-013 third-game acceptance](../../../VortexEngine/docs/architecture-contract.md#third-game-acceptance-arch-020) in the selected sibling checkout, or the same section of the installed contract. The [ARCH-020 implementation record](../../../VortexEngine/docs/arch-020.md) lists the migrated paths and their tests.
+
+Resolve the checkout selected by [the dependency declaration](../../cmake/Vortex.cmake) and the configured FetchContent override. Open its `docs/architecture-contract.md`. Read the selected VORTEX-ARCH-001 in full, through its final section. At entry, record its revision or fingerprint, local changes, the production caller and the owner of the whole mechanism and its coordination. At closure, trace each equivalent route to its executor and resource release. Cite the real calls, replaced or remaining code, focused tests and any scoped ARCH-014 exception. Report COMPLIANT, REQUIRES CORRECTION, INSUFFICIENT EVIDENCE, or REQUIRES STRUCTURAL DECISION. Report missing local instructions or broken references. This versioned entry also applies when private agent files are unavailable.
+
+### ARCH-019A verification (historical)
+
+Self-review of WoE `280629a` with the sibling Vortex source at the pin `6636430` and local instruction changes. Both findings require ordinary corrections in existing owners.
+
+| Behaviour | Production evidence | Architectural verdict |
+|---|---|---|
+| Leading-edge collision | [Player movement and projectile terrain](../../src/player/collision.cpp) call `clear_terrain`. [Actor motion](../../src/world/actor_motion.cpp) calls the same edge probe (`src/world/passage_probe.h` at `280629a`) from `Level::step_actor`. WoE interprets A9 and supplies footprints. The game also splits the edge, sequences callbacks and stops after a veto. | **REQUIRES CORRECTION**. The spatial query belongs in Vortex. The Release checks `actor_motion_dos` and `projectiles_cpu_dos` passed. |
+| Intermediate indexed GPU target | [LevelRenderer](../../src/render/level_renderer.cpp) constructs [GpuScene](../../src/integration/gpu_scene.cpp). Its constructor creates `indexTarget_`, `draw` submits to it and samples it during palette resolution, and the destructor releases it. The caller supplies a separate output target. | **REQUIRES CORRECTION**. The GPU backend owns intermediate resource lifetime and reusable pass coordination. WoE selects the DAC. The Release check `combat_lighting_metal` passed. |
+
+### ARCH-019B integration (historical)
+
+Self-review of working trees based on WoE `280629a`, Extremis `f1dd755` and Vortex `6636430`. Both games use the sibling engine checkout. The selected contract includes the ARCH-019A instructions (SHA-256 `efd4ad39c39ac7027225f046a1e57038dbf4ecf3f1be45741c8abef8bb96326f`). The built engine manifest fingerprint is `84c11e30c53ff5a745303353f7669abe7f15a17101ab22f6409234e490f028ec`. The two findings above describe the entry state. The remaining entry paths were the door group and connection-word updates, sampled sequence loops, A0 preparation and timed programs, and the two games’ projectile traversal loops.
+
+| Mechanism and verdict | WoE production path | Extremis production path and ownership evidence |
+|---|---|---|
+| Doors — **COMPLIANT** | [LevelDoors](../../src/world/doors.cpp) decodes links, padlocks, proximity and A9 writes. Vortex `OpeningGroups` binds shared leaves, advances, holds, reverses and publishes transitions. | `closedDoors → pairOpeningFaces` rejects ambiguous pairs. `DoorControl::updateDoors → OpeningGeometry::update` advances the packed states and publishes barriers and retracted faces. The game specifies the phase thresholds. |
+| Animation — **COMPLIANT** | [Level::sample_animations](../../src/world/level.cpp) selects the sampled bindings of native records. Vortex advances the batch. [HudPanelPlayback](../../src/render/hud_panel_playback.h) supplies the DOS phase tables to `SampledPhaseBank`. | `ItemSession::animate → FramePlayback` delivers completion. Decorative and material clocks, actor cycles, reverse movement and cinematic frame endpoints use Vortex. Sprite choices, ANM decoding, voice cues and the ordering of campaign stages belong to the games. |
+| Lighting — **COMPLIANT** | `Level::prepare_lighting → prepareIndexedLightGrid` copies pitched A0 and applies ordered emitters. [CombatLighting](../../src/resources/combat_lighting.cpp) supplies the DOS delays, masks and DAC writes to `advanceFrameTracks`. | `lampTint → firstSquareEmitter` selects the first eligible lamp in sector order. Extremis supplies its radius, attenuation and color. The ports share neither lighting tables nor a mandatory lighting model. |
+| Projectiles — **COMPLIANT** | [Projectiles::advance](../../src/player/projectiles.cpp) supplies guidance, target priority and impact consequences to `advanceFlights`, which retains the line error and owns substeps, expiry and retirement. | `WeaponFire::update → FixedFrameClock → ProjectileSlots::advanceRays` uses stable slots and continuous contact distances. The game queues the last impact sprite and selects when leaving the view retires a shot. |
+| Navigation and collision — **COMPLIANT** | [Player/projectile collision](../../src/player/collision.cpp) and [actor motion](../../src/world/actor_motion.cpp) call `GridContact` for split-edge traversal and diagonal contact. The local probe was deleted. Actor sight selects origin or destination sampling for the Vortex integer cell traversal. | Player and enemy proposals use `slideCircle`, local broad-phase bounds and directed clearance. Player passage across successive sectors uses `blockedAlongSegment`; polygon lookup uses `locatePolygon`. The native sector words and correction distances stay in the port. |
+| GPU resolution — **COMPLIANT** | [LevelRenderer](../../src/render/level_renderer.cpp) passes its destination through [GpuScene](../../src/integration/gpu_scene.cpp) to `PreparedSpanScene::submitIndexed`. The backend allocates, resizes and releases the intermediate texture and submits both passes. | `GpuView::present` consumes the resolved color target from `SceneRenderer` with `OverlayPass::draw`. This color path needs no intermediate index texture. |
+
+`vortex_simulation_mechanisms` exercises the portable public API independently of both games. `vortex_scene_residency` reads back the entire indexed resolve after palette changes, rejected input and resizing. Debug and Release CTest each passed 77 WoE, 77 Extremis (original assets and both arrival frame references), and 28 Vortex with Metal. Release Vortex with SDL and GPU disabled passed 21 tests. All six standalone Metal verifiers passed their thresholds. An external CMake client built and ran against installed Core on macOS arm64 and x86_64 (Rosetta). The independent mechanism cases also passed AddressSanitizer and UndefinedBehaviorSanitizer. An initial Extremis audio volume test failed once, then passed in isolation and in the final suites. WoE's 30 world captures match the pre-extraction executable byte for byte and the CPU/Metal suite compares their RGBA pixels at scales 1–5. All 93 files in the IM-021E checksum list passed.
+
+Select the working Vortex source with `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine` for WoE and `-DEXTREMIS_VORTEX_SOURCE_DIR=/path/to/VortexEngine` for Extremis. Both source pins predate these APIs. No structural decision or temporary ARCH-014 exception was needed.
+
+## Milestones
+
 | Milestone | Deliverable and check |
 |---|---|
 | IM-001 | Complete. Portable build, SDL window, Vortex framebuffer and CTest startup check. |

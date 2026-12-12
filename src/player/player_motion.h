@@ -1,7 +1,7 @@
 #pragma once
 
 #include "geometry/camera.h"
-#include <vortex/core/geometry/incremental_line.h>
+#include <vortex/world/actor_motion.h>
 #include <array>
 #include <chrono>
 #include <functional>
@@ -47,7 +47,7 @@ private:
         bool yFirst{}, axial{};
         vortex::IncrementalLine line;
         void prepare(const CameraProjection&,int angle);
-        void advance(CameraPose&,const Level&,bool reverse,unsigned& remaining);
+        vortex::MotionChannel channel(bool reverse,unsigned remaining);
     };
     CameraPose pose_;
     std::uint16_t stridePhase_{}; // GS:98BE, updated after longitudinal decay.

@@ -1,3 +1,5 @@
+#include <vortex/core/geometry/neighborhood.h>
+#include <vortex/core/frame_sequence.h>
 #include "render/sprites/level_sprites.h"
 #include "world/level.h"
 #include "resources/item_catalog.h"
@@ -36,7 +38,8 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         const auto x=object.raw[1], y=object.raw[2];
         if (!seen(x,y)) continue;
         const auto& item=items.items.at(object.id());
-        const auto phase=std::uint8_t((steps+item.initialPhase)%item.frameCount);
+        const vortex::FrameSequence cycle{item.frameCount,vortex::Playback::loop};
+        const auto phase=std::uint8_t(cycle.sample(steps+item.initialPhase).frame);
         visible_.push_back({object.x(),object.y(),std::uint16_t(commonBase_+item.spriteBase),
                             phase,level.scene_light(x,y),{},false,{}});
     }
@@ -46,12 +49,10 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         const auto& p=*it;
         if (p.firstFrame) continue;
         const int x=p.x>>16,y=p.y>>16;
-        bool visible=false;
-        for (int dy=-1;dy<=1 && !visible;++dy)
-            visible=seen(x-1,y+dy) || seen(x,y+dy) || seen(x+1,y+dy);
-        if (!visible) continue;
+        if (!vortex::anyNeighbor(128,128,x,y,1,true,seen)) continue;
         const auto& flight=items.items.at(p.type);
-        const unsigned image=p.impact?p.impact_frame():flight.spriteBase+(steps+flight.initialPhase)%flight.frameCount;
+        const vortex::FrameSequence cycle{flight.frameCount,vortex::Playback::loop};
+        const unsigned image=p.impact ? p.impact_frame() : flight.spriteBase+cycle.sample(steps+flight.initialPhase).frame;
         visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,0});
     }
     const auto cell_count=visible_.size();
@@ -59,10 +60,7 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         const auto& entity=level.instances().entities[index];
         if ((entity.flags() & 2) && entity.state()<3) continue;
         const int x=entity.cell_x(),y=entity.cell_y();
-        bool found=false;
-        for (int dy=-1; dy<=1 && !found; ++dy)
-            found=seen(x-1,y+dy) || seen(x,y+dy) || seen(x+1,y+dy);
-        if (!found) continue;
+        if (!vortex::anyNeighbor(128,128,x,y,1,true,seen)) continue;
         const auto frames=entity.current_frames();
         const auto facing=frames.directional ? std::optional(entity.orientation()) : std::nullopt;
         auto base=frames.first;

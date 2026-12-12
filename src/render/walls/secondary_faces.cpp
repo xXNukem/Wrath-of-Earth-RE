@@ -70,34 +70,4 @@ std::optional<SecondarySurface> resolve_secondary(const Level& level,const Textu
     return SecondarySurface{*span,offset/4096,require_texture(textures,offset/4096),table};
 }
 
-void compose_secondary(const Level& level, const TextureSlots& textures, const std::array<std::uint32_t,256>& colors,
-                       const std::vector<SecondaryColumn>& columns,
-                       first_person::RenderWorkers& workers, WallFrame& frame, const ShadeTables* shades,
-                       vortex::first_person::SpanBatch& batch,std::vector<std::uint32_t>& samples) {
-    std::size_t count = 0;
-    for (const auto& col : columns) count += col.count;
-    const Viewport view(int(columns.size())/scene_width);
-    batch.reset();
-    samples.clear();
-    batch.spans.reserve(count);
-    samples.reserve(16*count);
-    for (int x=0;x<view.width();++x) {
-        for (unsigned i=0;i<columns[x].count;++i) {
-            const auto surface=resolve_secondary(level,textures,shades,columns[x].hits[i],frame.hits[x],view);
-            if (!surface) continue;
-            auto span=surface->span;
-            const IndexedMaterial material{surface->texture.indices.data()+span.offset,16,1,colors.data(),
-                                           surface->shade ? shades->translation(*surface->shade) : nullptr};
-            span.offset=unsigned(samples.size());
-            const auto first=samples.size();
-            samples.resize(first+16);
-            material.write(samples.data()+first,16);
-            batch.spans.push_back(span);
-        }
-        batch.endColumn();
-    }
-    if (!workers.composeVerticalSpans(frame.pixels,view.width(),view.height(),batch.columns.data(),
-                                      batch.spans.data(),batch.spans.size(),samples.data(),samples.size()))
-        throw std::logic_error("Invalid secondary face batch");
-}
 }

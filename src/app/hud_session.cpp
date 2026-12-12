@@ -97,9 +97,8 @@ void HudSession::execute() {
             if (page.screen<0) change_page(4);
             page.fadingOut=true;
             if (startBlack_) page.light=0;
-            retrace_=0;
+            fade_={};
             phase_=Phase::fadeOut;
-            fadeClock_=0;
             break;
         case HudOpcode::redraw: change_page(page.screen); break;
         case HudOpcode::portrait:
@@ -143,12 +142,9 @@ void HudSession::advance(unsigned ticks) {
             if (++waitTicks_>waitLimit_) dismiss();
         } else if (phase_==Phase::fadeOut || phase_==Phase::fadeIn) {
             // 3B78h waits for VGA vertical retrace; the game timer runs at PIT/4659.
-            fadeClock_+=60*4659;
-            if (fadeClock_<1193182) continue;
-            fadeClock_-=1193182;
-            ++retrace_;
-            if (retrace_==24) { // 3C06h: 24 retraces followed by the final palette write.
-                retrace_=0;
+            const auto frame=fade_.sample(60*4659,1193182,24);
+            if (!frame) continue;
+            if (frame->complete) { // 3C06h: 24 retraces followed by the final palette write.
                 if (phase_==Phase::fadeOut) {
                     change_page(nextScreen_<0?4:nextScreen_);
                     page.light=0;
@@ -161,7 +157,7 @@ void HudSession::advance(unsigned ticks) {
                     execute();
                 }
             } else {
-                page.light=phase_==Phase::fadeIn?retrace_:(startBlack_?0:25-retrace_);
+                page.light=phase_==Phase::fadeIn?frame->frame:(startBlack_?0:25-frame->frame);
             }
         }
         if (!modal()) return;

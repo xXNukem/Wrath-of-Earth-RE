@@ -5,9 +5,12 @@ function(woe_add_vortex)
     set(VORTEX_ENABLE_SDL3 ON)
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG 66364309690b81bf2638a5042f81856627f6c750
+        GIT_TAG dd468dc95f97d72d13354f77f9e6d4abd4e7ac12
     )
     FetchContent_MakeAvailable(vortex)
+    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/gpu/indexed_grid_scene.h")
+        message(FATAL_ERROR "ARCH-020 requires the updated Vortex source. Set FETCHCONTENT_SOURCE_DIR_VORTEX to that checkout.")
+    endif()
     if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/geometry/incremental_line.h")
         message(FATAL_ERROR "IM-023D requires incremental lines. Configure with -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/updated/VortexEngine.")
     endif()

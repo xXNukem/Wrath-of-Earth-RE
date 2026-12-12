@@ -6,14 +6,13 @@
 #include <algorithm>
 #include <bitset>
 #include <stdexcept>
-#include <vortex/core/rational_time.h>
+#include <vortex/core/frame_sequence.h>
 
 namespace woe {
 // 8360h selects the transition for each panel. 90D8h dispatches the open
 // panels in ascending order, consuming shared random bytes on damaged frames.
 class HudPanelPlayback {
 public:
-    HudPanelPlayback() { phases_.fill(7); }
     void advance(const HudResources& h,const HudReadouts& state,std::uint64_t elapsed,
                  const Level& level,CameraPose pose,int steps) {
         std::array<std::optional<std::uint16_t>,6> values{};
@@ -38,13 +37,10 @@ public:
             }
         }
         if (!elapsed && mode_==state.mode) return;
-        if (mode_!=state.mode) {
-            for (unsigned i=0;i<phases_.size();++i)
-                phases_[i]=(h.panels[i].mode==unsigned(state.mode)?h.panelOpen:h.panelClose).at(phases_[i]);
-            mode_=state.mode;
-        }
-        if (interval_.advance(elapsed,20))
-            for (auto& phase:phases_) phase=h.panelNext.at(phase);
+        phases_.advance(mode_!=state.mode,[&](std::size_t i)->const auto& {
+            return h.panels[i].mode==unsigned(state.mode) ? h.panelOpen : h.panelClose;
+        },elapsed,20,h.panelNext);
+        mode_=state.mode;
         visible_.reset();
         if (state.compact || state.controller()==InstrumentStatus::offline) return;
         if (state.controller()==InstrumentStatus::impaired && !state.randomByte)
@@ -69,10 +65,9 @@ public:
 private:
     std::array<int,6> heights_{1,1,2,1,1,1};
     std::bitset<6> gauges_;
-    std::array<unsigned,65> phases_;
+    vortex::SampledPhaseBank<65> phases_{7};
     std::bitset<65> visible_;
     std::optional<HudMode> mode_;
-    vortex::SampleInterval interval_;
     unsigned drift_{};
 };
 }
