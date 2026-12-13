@@ -12,6 +12,9 @@
 #include "resources/shade_tables.h"
 #include "world/level.h"
 
+#include <filesystem>
+#include <memory>
+
 namespace woe {
 struct LevelContents {
     Level level;

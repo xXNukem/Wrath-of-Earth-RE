@@ -1,30 +1,22 @@
+#include "test_check.h"
+#include "reference_digest.h"
 #include "world/level.h"
 #include "resources/rsc_archive.h"
 
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <stdexcept>
+#include <vector>
 
 namespace {
-void require(bool condition, const char* message) {
-    if (!condition) throw std::runtime_error(message);
-}
+using woe_test::require;
 
-template<class Records>
-std::uint64_t fingerprint(const Records& records) {
-    std::uint64_t hash = 14695981039346656037ull;
-    for (const auto& record : records)
-        for (auto byte : record.raw)
-            hash = (hash ^ byte) * 1099511628211ull;
-    return hash;
-}
+using woe_test::fingerprint;
 
 void expect_invalid(const std::vector<std::uint8_t>& bytes) {
-    try {
-        woe::decode_instances(bytes);
-    } catch (const std::runtime_error&) {
-        return;
-    }
-    throw std::runtime_error("Accepted malformed instance list");
+    woe_test::expect_rejection<std::runtime_error>(
+        [&] { woe::decode_instances(bytes); }, "Accepted malformed instance list");
 }
 }
 
@@ -32,7 +24,7 @@ int main(int argc, char** argv) {
     if (argc != 3) return 1;
     woe::RscArchive archive(argv[1]);
     const auto level = woe::Level::load(archive, 0, std::filesystem::file_size(argv[2]));
-    const auto instances = level.instances();
+    const auto& instances = level.instances();
     require(instances.panels.size()==225 && instances.panels.at(0x3ba/9).slot()==0x95 &&
             instances.panels.at(0x3a8/9).slot()==0x19, "Panel descriptors");
     const auto bank = level.sprites();
@@ -55,7 +47,7 @@ int main(int argc, char** argv) {
         const auto data = woe::LevelData::load(archive, i, std::filesystem::file_size(argv[2]));
         require(fingerprint(data.instances().ground) == floorHashes[i], "Original floor records");
     }
-    const auto& first = level.ground_objects().front();
+    const auto& first = level.ground_objects().at(0);
     require(first.id() == 4 && first.x() == 0x2b8000 && first.y() == 0x1f8000, "Ground placement");
 
     unsigned occupied = 0;
@@ -67,7 +59,9 @@ int main(int argc, char** argv) {
         require(level.occupied(entity.x(), entity.y()), "Registered level-000 entity");
 
     struct Reference {
-        unsigned ordinal, x_cell, y_cell, base, stored_facing, live_facing, image;
+        unsigned ordinal;
+        int x_cell, y_cell;
+        unsigned base, stored_facing, live_facing, image;
     };
     constexpr Reference references[] = {
         {46,81,16,232,0,4,246}, {47,77,16,232,0,5,245},

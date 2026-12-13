@@ -1,16 +1,35 @@
 #include "resources/level_stream.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
+#include <vector>
 
 namespace woe {
 namespace {
+constexpr unsigned stream_end = 256, grow_width = 257, reset_table = 258, first_phrase = 259;
+constexpr unsigned initial_width = 9;
+
 class CodeReader {
 public:
     CodeReader(const std::vector<std::uint8_t>& input, std::size_t start) : input_(input), index_(start) {}
     std::size_t end() const { return index_ + (remaining_ != 8); }
 
-    std::uint32_t next(unsigned width) {
+    // Both skipping and expanding a stream must consume width changes at
+    // the same bit positions. Only the decoder needs to reset its dictionary.
+    std::uint32_t next(const char* width_error) {
+        auto code = read_bits(width_);
+        while (code == grow_width) {
+            if (width_ == 32) throw std::runtime_error(width_error);
+            code = read_bits(++width_);
+        }
+        if (code == reset_table) width_ = initial_width;
+        return code;
+    }
+
+private:
+    std::uint32_t read_bits(unsigned width) {
         std::uint32_t code = 0;
         while (width) {
             if (index_ >= input_.size()) throw std::runtime_error("Truncated level code");
@@ -27,10 +46,10 @@ public:
         return code;
     }
 
-private:
     const std::vector<std::uint8_t>& input_;
     std::size_t index_ = 0;
     unsigned remaining_ = 8;
+    unsigned width_ = initial_width;
 };
 
 struct Phrase {
@@ -47,33 +66,25 @@ std::vector<std::uint8_t> decode_level_stream(const std::vector<std::uint8_t>& i
 
 std::vector<std::uint8_t> decode_level_stream(const std::vector<std::uint8_t>& input,
                                               std::size_t output_limit, std::size_t& position) {
-    constexpr unsigned end = 256, grow = 257, reset = 258, first_phrase = 259;
     std::vector<Phrase> table;
     std::vector<std::uint8_t> output;
     std::vector<std::uint8_t> reversed;
     CodeReader bits(input, position);
-    unsigned width = 9;
-    std::uint32_t previous = end;
+    std::uint32_t previous = stream_end;
     std::uint8_t first = 0;
     for (;;) {
-        const auto code = bits.next(width);
-        if (code == end) {
+        const auto code = bits.next("Level code exceeds native index width");
+        if (code == stream_end) {
             position = bits.end();
             return output;
         }
-        if (code == grow) {
-            if (width == 32) throw std::runtime_error("Level code exceeds native index width");
-            ++width;
-            continue;
-        }
-        if (code == reset) {
+        if (code == reset_table) {
             table.clear();
-            previous = end;
-            width = 9;
+            previous = stream_end;
             continue;
         }
         const auto next = first_phrase + table.size();
-        if (code > next || (code == next && previous == end))
+        if (code > next || (code == next && previous == stream_end))
             throw std::runtime_error("Undefined level dictionary code");
 
         // For the as-yet unassigned code, expand previous + its first byte.
@@ -93,7 +104,7 @@ std::vector<std::uint8_t> decode_level_stream(const std::vector<std::uint8_t>& i
         if (reversed.size() > output_limit - output.size())
             throw std::runtime_error("Decoded level exceeds output limit");
         output.insert(output.end(), reversed.rbegin(), reversed.rend());
-        if (previous != end) table.push_back({previous, first});
+        if (previous != stream_end) table.push_back({previous, first});
         previous = code;
     }
 }
@@ -116,13 +127,7 @@ std::vector<std::uint8_t> read_following_stream(const std::vector<std::uint8_t>&
         if (stream == following) return decode_level_stream(input, limit, position);
         // Locate the end code without allocating or expanding the intervening streams.
         CodeReader bits(input, position);
-        unsigned width = 9;
-        for (;;) {
-            const auto code = bits.next(width);
-            if (code == 256) break;
-            if (code == 258) width = 9;
-            if (code == 257 && ++width > 32) throw std::runtime_error("Invalid level code width");
-        }
+        while (bits.next("Invalid level code width") != stream_end) {}
         position = bits.end();
     }
 }

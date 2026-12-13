@@ -1,24 +1,36 @@
+#include "test_check.h"
+#include "reference_digest.h"
 #include "test_video.h"
 #include "app/campaign_replay.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
-#include <iostream>
+#include "render/first_person_weapon.h"
 #include "render/hud_canvas.h"
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+using woe_test::require;
 
 // Fingerprints of all four VGA planes over 320x180, cleared to FEh in DOSBox-X.
 void compare_dos(const std::vector<std::uint32_t>& plane,std::uint64_t expected,const std::string& sample) {
-    std::uint64_t hash=0xcbf29ce484222325ULL;
-    for (unsigned i=0;i<320*180;++i) {
-        hash^=plane[i]==256?254:plane[i];
-        hash*=0x100000001b3ULL;
-    }
-    if (hash!=expected) throw std::runtime_error("DOS pixel mismatch: "+sample);
+    woe_test::Digest hash;
+    require(plane.size() >= 320 * 180, "Incomplete DOS plane");
+    for (unsigned i = 0; i < 320 * 180; ++i)
+        hash.sample(plane[i] == 256 ? 254 : plane[i]);
+    if (hash.value != expected) throw std::runtime_error("DOS pixel mismatch: "+sample);
 }
 
 void verify(const std::filesystem::path& dir,int scale,bool metal) {
@@ -31,11 +43,10 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
     PlaySession session(dir);
     PlayLevel play(dir,5,{},1,scale,session,helmet.shared_bank());
     auto& sim=play.simulation;
-    auto& hud=play.hud.emplace(h,session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
-    auto tap=[&](SDL_Scancode code){ sim.key(code,true); sim.key(code,false); };
-    tap(SDL_SCANCODE_F2);
-    tap(SDL_SCANCODE_F8);
+    auto& hud = woe_test::attach_hud(play, session, h);
+    using woe_test::tap;
+    tap(sim, SDL_SCANCODE_F2);
+    tap(sim, SDL_SCANCODE_F8);
     require(!session.weapons.flash_ticks(),"Test trigger leaked into normal play");
     prepare_replay(CampaignReplay::weapons,session,sim,play.assets.level,0);
     const auto here=sim.pose();
@@ -46,9 +57,7 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
 #ifdef WOE_GPU
     if (metal) {
         gpu.emplace(helmet);
-        require(gpu->world.resize(view.width(),view.height()),SDL_GetError());
-        play.scene.initialize_gpu(gpu->device.get());
-        play.scene.render_gpu(gpu->world.colorTarget(),here);
+        gpu->render_backdrop(play.scene, view, here);
     }
 #endif
     std::array<std::uint32_t,256> indices,colors;
@@ -65,6 +74,14 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
     auto annotation=empty;
     auto& s=hud.state;
     s.shades=&play.assets.shade_tables;
+    {
+        HudReadouts extreme;
+        extreme.shades = s.shades;
+        extreme.weapons = &session.weapons;
+        extreme.sceneRowOffset = std::numeric_limits<int>::max();
+        const auto hands = first_person_weapon(h, extreme, 0);
+        require(hands[3].y == 135 + extreme.sceneRowOffset / 2, "Hand row offset overflow");
+    }
     unsigned now=0;
     auto sample=[&](const std::string& name,std::uint64_t digest) {
         for (int n=0;n<40;++n) hud.advance_instruments(4,play.assets.level,pose);
@@ -94,6 +111,9 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
         const bool used=helmet.update(play.assets.level,pose,direction,0,now,s);
         require(used==(pieces[2].piece==&h.bank.pieces[29]),"Use gesture presentation");
         const auto& pixels=helmet.compose(world);
+        require(pixels.size() == backdrop.size() &&
+                pixels.size() == woe_test::frame_pixel_count(helmet.width(), helmet.height()),
+                "HUD composition dimensions");
         const int block=std::max(2,scale);
         for (int y=0;y<helmet.height();++y) for (int x=0;x<helmet.width();++x) {
             const int pos=y*helmet.width()+x, logical=(y/block)*320+x/block;
@@ -103,10 +123,7 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
             if (pixels[pos]!=expected) throw std::runtime_error(name+" HUD order at "+std::to_string(x)+","+std::to_string(y));
         }
 #ifdef WOE_GPU
-        if (gpu) {
-            require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
-            gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),pixels);
-        }
+        if (gpu) gpu->compare_overlay(helmet, pixels);
 #endif
     };
     constexpr std::uint64_t idle[]={0xf002c5b4bcd2ad3b,0xef824f8f01b629d0,0xb0e7f56909ec856b,0x6463fe95f6cdfa35,
@@ -115,17 +132,17 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
                                     0xe34a5f346e45179c,0xb759842982595fea,0x3a8edbe5a5529f18};
     auto& weapons=session.weapons;
     for (unsigned i=0;i<7;++i) {
-        tap(SDL_Scancode(SDL_SCANCODE_1+i));
+        tap(sim, SDL_Scancode(SDL_SCANCODE_1+i));
         sample("idle "+std::to_string(i),idle[i]);
-        tap(SDL_SCANCODE_F8);
+        tap(sim, SDL_SCANCODE_F8);
         sample("fire "+std::to_string(i),fire[i]);
         if (i==0) {
-            tap(SDL_SCANCODE_2);
+            tap(sim, SDL_SCANCODE_2);
             sample("switch during condenser flash",fire[1]);
-            tap(SDL_SCANCODE_F1);
+            tap(sim, SDL_SCANCODE_F1);
             sample("leave attack while firing",idle[0]);
-            tap(SDL_SCANCODE_F2);
-            tap(SDL_SCANCODE_1);
+            tap(sim, SDL_SCANCODE_F2);
+            tap(sim, SDL_SCANCODE_1);
             weapons.advance(50);
             sample("70 ticks",fire[0]);
             weapons.advance(1);
@@ -150,7 +167,7 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
         }
         weapons.advance(400);
     }
-    tap(SDL_SCANCODE_F1);
+    tap(sim, SDL_SCANCODE_F1);
     s.sceneRowOffset=-3;
     sample("left step",0x50052acdeebccf3b);
     s.rightHandMoves=true;
@@ -158,9 +175,9 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
 }
 }
 
-int main(int argc,char** argv) try {
-    if (argc!=3) return 2;
-    const bool metal=std::string(argv[2])=="metal";
-    TestVideo video(metal);
-    for (int scale=1;scale<=5;++scale) verify(argv[1],scale,metal);
-} catch (const std::exception& e){ std::cerr<<e.what()<<'\n'; return 1; }
+int main(int argc, char** argv) {
+    if (argc != 3) return 2;
+    return woe_test::verify_hud_scales(argv[2], [argv](int scale, bool metal) {
+        verify(argv[1], scale, metal);
+    });
+}

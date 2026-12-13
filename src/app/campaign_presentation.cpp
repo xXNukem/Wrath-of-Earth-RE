@@ -2,6 +2,12 @@
 #include <vortex/core/graphics/channel_fade.h>
 #include <vortex/core/graphics/indexed_material.h>
 
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
 namespace woe {
 void CampaignPresentation::reset() {
     playback_.reset();
@@ -35,9 +41,12 @@ void CampaignPresentation::start_defeat() {
 }
 
 void CampaignPresentation::fade(Stage stage) {
-    if (stage==Stage::black)
-        playback_.start({{stage,25},{Stage::blackEndpoint,1,vortex::StageGate::interval,1}},Stage::idle);
-    else playback_.start({{stage,paced_?25u:stage==Stage::brighten?32u:24u}},Stage::idle);
+    if (stage == Stage::black) {
+        playback_.start({{stage, 25}, {Stage::blackEndpoint, 1, vortex::StageGate::interval, 1}}, Stage::idle);
+    } else {
+        const unsigned unpacedFrames = stage == Stage::brighten ? 32 : 24;
+        playback_.start({{stage, paced_ ? 25u : unpacedFrames}}, Stage::idle);
+    }
     retraces_={};
     color_step(0);
 }
@@ -66,8 +75,12 @@ void CampaignPresentation::begin_content() {
     if (!strip_->next()) { fade(Stage::tail); return; }
     if (scrolling_) playback_.start({{Stage::scroll,frameTicks_}},Stage::idle);
     else if (strip_->palette_changed()) fade(Stage::brighten);
-    else playback_.start({{Stage::movie,1,vortex::StageGate::interval,frameTicks_}},Stage::idle);
+    else begin_movie();
 }
+void CampaignPresentation::begin_movie() {
+    playback_.start({{Stage::movie, 1, vortex::StageGate::interval, frameTicks_}}, Stage::idle);
+}
+
 void CampaignPresentation::advance_strip() {
     if (skip_ || !strip_->next()) { fade(Stage::tail); return; }
     playback_.restart();
@@ -78,6 +91,23 @@ void CampaignPresentation::skip() {
     if (stage==Stage::brighten || stage==Stage::movie || stage==Stage::scroll ||
         stage==Stage::defeatFrames || stage==Stage::defeatWait) skip_=true;
 }
+void CampaignPresentation::advance_defeat() {
+    if (skip_) {
+        fade(Stage::defeatOut);
+        return;
+    }
+    const bool drawing = playback_.stage() == Stage::defeatFrames;
+    const auto frame = playback_.frame();
+    const auto change = playback_.advance(1);
+    if (change.complete) {
+        fade(Stage::defeatOut);
+    } else if (drawing && change.advanced) {
+        defeat_->draw_frame(frame);
+        dirty_ = true;
+        playback_.awaitPresentation();
+    }
+}
+
 void CampaignPresentation::tick() {
     if (!active() || frame_pending()) return;
     const auto stage=playback_.stage();
@@ -88,15 +118,8 @@ void CampaignPresentation::tick() {
         transformed_=false;
         return;
     }
-    if (stage==Stage::defeatFrames || stage==Stage::defeatWait) {
-        if (skip_) { fade(Stage::defeatOut);return; }
-        const auto change=playback_.advance(1);
-        if (change.complete) { fade(Stage::defeatOut);return; }
-        if (stage==Stage::defeatFrames && change.advanced) {
-            defeat_->draw_frame(frame);
-            dirty_=true;
-            playback_.awaitPresentation();
-        }
+    if (stage == Stage::defeatFrames || stage == Stage::defeatWait) {
+        advance_defeat();
         return;
     }
     if (stage==Stage::blackEndpoint || stage==Stage::movie) {
@@ -106,7 +129,7 @@ void CampaignPresentation::tick() {
     // 3C34h publishes column 24 before 3C3Dh writes the endpoint without
     // waiting for another retrace. Only the explicit presentation unlocks it.
     const bool endpoint=paced_ && frame==24 && stage!=Stage::exitBlack;
-    const bool pulse=endpoint || retraces_.sample(60*4659,1193182).has_value();
+    const bool pulse=endpoint || presentation_detail::sample_retrace(retraces_);
     const auto age=playback_.time()+1;
     const auto change=playback_.advance(1,pulse);
     if (!change.advanced) return;
@@ -114,7 +137,13 @@ void CampaignPresentation::tick() {
         if (change.complete) advance_strip();
     } else if (!change.entered) {
         if (stage!=Stage::exitBlack || !black_) color_step(playback_.frame());
-    } else if (stage==Stage::exitBlack) {
+    } else {
+        finish_fade(stage, age);
+    }
+}
+
+void CampaignPresentation::finish_fade(Stage stage, std::uint64_t age) {
+    if (stage == Stage::exitBlack) {
         defeat_.emplace(archive_,defeatGraphics_);
         black_=false;
         dirty_=true;
@@ -135,7 +164,8 @@ void CampaignPresentation::tick() {
         begin_content();
     } else if (stage==Stage::brighten) {
         transformed_=false;
-        playback_.start({{Stage::movie,1,vortex::StageGate::interval,frameTicks_}},Stage::idle);
+        // The first movie interval includes time spent brightening the palette.
+        begin_movie();
         if (playback_.advance(age).complete) advance_strip();
     } else {
         strip_.reset();

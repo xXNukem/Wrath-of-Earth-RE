@@ -2,7 +2,12 @@
 #include "resources/hud_resources.h"
 #include <vortex/core/graphics/pixel_canvas.h>
 #include <vortex/core/graphics/indexed_text.h>
-#include <stdexcept>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <vector>
 
 namespace woe {
 struct HudCanvas : vortex::IndexedCanvas {
@@ -45,11 +50,29 @@ struct HudCanvas : vortex::IndexedCanvas {
         layout.wrap=vortex::TextWrap::clipStarts;
         target.draw(textRun(hud,codes),layout);
     }
-    void panel(const HudResources::Panel& p) {
-        const int x=4*p.byteX+4,y=int(p.centerY)-int(p.halfHeight);
-        const int w=p.halfWidthBytes*8,h=p.halfHeight*2;
-        border({x-1,y-1,w+2,h+2},1);
-        if (p.shaded) fill(x,y,w,h,10,true);
+    static vortex::IndexedRect panelBounds(const HudResources::Panel& panel) {
+        return {int(4 * panel.byteX + 3), int(panel.centerY) - int(panel.halfHeight) - 1,
+                int(panel.halfWidthBytes * 8 + 2), int(panel.halfHeight * 2 + 2)};
+    }
+
+    void panel(const HudResources::Panel& panel) {
+        const auto bounds = panelBounds(panel);
+        border(bounds, 1);
+        if (panel.shaded) fill(bounds.x + 1, bounds.y + 1, bounds.width - 2, bounds.height - 2, 10, true);
+    }
+
+    static constexpr vortex::IndexedRect portraitBounds{HudResources::portrait_x, HudResources::portrait_y,
+                                                         HudResources::portrait_size, HudResources::portrait_size};
+
+    void portrait(const HudResources& hud, unsigned bank, int eyes, int mouth) {
+        constexpr int eyeRows = 27;
+        constexpr auto area = portraitBounds;
+        const auto& frames = hud.portraits.at(bank);
+        const auto& upper = frames.at(static_cast<std::size_t>(eyes));
+        const auto& lower = frames.at(static_cast<std::size_t>(mouth));
+        image(upper.data(), area.width, eyeRows, area.x, area.y, -1);
+        image(lower.data() + area.width * eyeRows, area.width, area.height - eyeRows,
+              area.x, area.y + eyeRows, -1);
     }
 };
 

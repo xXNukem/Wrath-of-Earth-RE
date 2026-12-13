@@ -1,7 +1,11 @@
 #include "world/actor_decision.h"
 #include "world/level.h"
-#include <stdexcept>
+#include "resources/dos_data.h"
 #include <vortex/world/actor_motion.h>
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
 
 namespace woe {
 namespace {
@@ -68,7 +72,8 @@ ActorDecision Level::update_actor(unsigned ordinal,const ActorStep& step) {
     if (actor.dispatch()==4 || actor.dispatch()==5) {
         // ECB8h runs in actor order after the shared animation clock. A zero-length
         // sequence releases its cell on this dispatch even without a clock advance.
-        if (actor.dispatch()==4 && static_cast<std::int8_t>(actor.group())>=static_cast<std::int8_t>(actor.state4_limit())) {
+        if (actor.dispatch() == 4 &&
+            dos_data::signed_byte(actor.group()) >= dos_data::signed_byte(actor.state4_limit())) {
             vortex::ActorGrid{128,128,1<<16,occupants_}.release({actor.cell_x()<<16,actor.cell_y()<<16});
             actor.raw[15]=5;
             actor.raw[17]=0;

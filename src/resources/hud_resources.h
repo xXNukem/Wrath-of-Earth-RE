@@ -5,6 +5,11 @@
 #include "resources/hud_screen.h"
 #include <vortex/input/pointer.h>
 
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <vector>
+
 namespace woe {
 // Coordinates are logical DOS pixels. Cursor rectangles include both endpoints.
 struct HudCursorRegion {

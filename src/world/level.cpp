@@ -1,11 +1,30 @@
-#include <vortex/world/actor_motion.h>
 #include "world/level.h"
 #include "resources/combat_lighting.h"
-#include <algorithm>
-#include <vortex/core/rational_time.h>
+#include "resources/dos_data.h"
+
 #include <vortex/core/graphics/indexed_light_grid.h>
+#include <vortex/core/rational_time.h>
+#include <vortex/world/actor_motion.h>
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
+#include <memory>
+#include <optional>
+#include <utility>
+
 namespace woe {
+namespace {
+constexpr unsigned armed_mine = 0x1b;
+constexpr unsigned last_mine_frame = 0x25;
+
+bool active_mine(const GroundObject& object) {
+    return object.deviceCounter && object.id() >= armed_mine && object.id() <= last_mine_frame;
+}
+}
+
 Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session) {
     Level level(LevelData::load(archive,number,librarySize),
                 session ? std::move(session) : std::make_shared<ScenarioState>());
@@ -31,7 +50,7 @@ void Level::accrue_animation_ticks(std::uint16_t elapsed) {
 }
 
 bool Level::sample_animations(CameraPose player) {
-    const bool cycle=vortex::consumeSampleInterval(actorCycleTicks_,60);
+    const bool cycle=vortex::consumeSampleInterval(actorCycleTicks_, animation_interval);
     const bool action=doors.sample_phase(player.x>>16,player.y>>16);
     if (cycle || action)
         vortex::advanceSampledFrames(instances_.entities,[&](auto& actor){ return actor.animation_step(cycle,action); });
@@ -41,35 +60,45 @@ bool Level::sample_animations(CameraPose player) {
 
 void Level::advance_mines() {
     // DB81h follows both animation gates, even when neither clock expired.
-    auto& ground=ground_objects();
-    for (auto it=ground.begin();it!=ground.end();) {
-        auto& mine=*it;
-        if (mine.deviceCounter && mine.id()>=0x1b && mine.id()<=0x25) {
-            const int occupant=occupants_[128*mine.raw[2]+mine.raw[1]];
-            if (mine.id()==0x25) {
-                it=ground.erase(it);
+    auto& ground = ground_objects();
+    for (auto it = ground.begin(); it != ground.end();) {
+        auto& mine = *it;
+        if (!active_mine(mine)) {
+            ++it;
+            continue;
+        }
+        if (mine.id() == last_mine_frame) {
+            it = ground.erase(it);
+            continue;
+        }
+
+        // A script can move an object after loading. Never let a column
+        // outside the grid alias the next row of the occupancy table.
+        const unsigned x = mine.raw[1], y = mine.raw[2];
+        const int occupant = x < 128 && y < 128 ? occupants_[128 * y + x] : -1;
+        if (mine.id() == armed_mine) {
+            if (occupant < 0) {
+                ++it;
                 continue;
             }
-            if (mine.id()!=0x1b || occupant>=0) {
-                if (mine.id()==0x1b) instances_.entities[occupant].raw[0x15]=0;
-                if (mine.id()==0x20 && occupant>=0) {
-                    auto& actor=instances_.entities[occupant];
-                    actor.raw[15]=4;
-                    actor.raw[17]=0;
-                }
-                ++mine.raw[0];
-            }
+            instances_.entities[occupant].raw[0x15] = 0;
+        } else if (mine.id() == 0x20 && occupant >= 0) {
+            auto& actor = instances_.entities[occupant];
+            actor.raw[15] = 4;
+            actor.raw[17] = 0;
         }
+        ++mine.raw[0];
         ++it;
     }
 }
 
 bool Level::device_ready(unsigned id) const {
-    const auto& ground=ground_objects();
-    const auto active=std::count_if(ground.begin(),ground.end(),[id](const GroundObject& object) {
-        return object.deviceCounter && (id==0x18 ? object.id()==0x19 : object.id()>=0x1b && object.id()<=0x25);
+    const auto& ground = ground_objects();
+    const bool launcher = id == 0x18;
+    const auto active = std::count_if(ground.begin(), ground.end(), [launcher](const GroundObject& object) {
+        return launcher ? object.deviceCounter && object.id() == 0x19 : active_mine(object);
     });
-    return active<(id==0x18 ? 1 : 16);
+    return active < (launcher ? 1 : 16);
 }
 
 std::optional<CameraPose> Level::sample_launcher() {
@@ -92,14 +121,15 @@ std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
 // N_NORM:04C9h prepares a working A0 plane before any ray or sprite is sampled.
 void Level::prepare_lighting() const {
     if (!lighting_) return;
-    const auto& shots=projectiles.records();
+    const CombatLighting& lighting = *lighting_;
+    const auto& shots = projectiles.records();
     projectileLight_.refresh(projectiles.revision(),decoded().data(),128,128,256,1,
         shots.rbegin(),shots.rend(),[](const auto& shot){ return std::pair{int(shot.x>>16),int(shot.y>>16)}; },
         [&](auto& center) {
-            if (!lighting_->illuminates(center)) return false;
+            if (!lighting.illuminates(center)) return false;
             center=0;
             return true;
-        },[&](auto cell){ return lighting_->neighbour(cell); });
+        },[&](auto cell){ return lighting.neighbour(cell); });
 }
 
 std::uint8_t Level::ambient_light(unsigned x,unsigned y) const {
@@ -132,11 +162,19 @@ ScriptEffects Level::execute(ScriptEvent event, CameraPose pose, const UseTarget
 
 void Level::initialize_script(CameraPose pose) {
     if (script_) return;
-    session_->showCountdown=0;
-    session_->variables[512]=0; // 568Ch, before the entry script.
     script_.emplace(*this);
-    try { publish(execute(ScriptEvent::initialize,pose)); }
-    catch (...) { script_.reset(); throw; }
+    // 568Ch resets these two bytes before the entry script. They precede
+    // the interpreter's undo log, so a failed entry must restore them here.
+    const auto countdown = std::exchange(session_->showCountdown, 0);
+    const auto friendlyFire = std::exchange(session_->variables[512], 0);
+    try {
+        publish(execute(ScriptEvent::initialize, pose));
+    } catch (...) {
+        session_->showCountdown = countdown;
+        session_->variables[512] = friendlyFire;
+        script_.reset();
+        throw;
+    }
 }
 
 bool Level::projectile_hit(const AttackHit& hit,const Projectile& shot,CameraPose player,const PlayerHitHandler& hitPlayer) {
@@ -158,13 +196,13 @@ bool Level::damage_actor(unsigned ordinal,std::int8_t power,bool playerShot) {
         for (auto& other:instances_.entities)
             if (other.raw[0x0a]) other.raw[0x10]&=0x7f;
         // E032h leaves the pointer past the last actor in EBX. E040h subtracts BL.
-        power=static_cast<std::int8_t>(0x5efce + instances_.actorEndOffset);
+        power = dos_data::signed_byte(static_cast<std::uint8_t>(0x5efce + instances_.actorEndOffset));
     }
     const auto vitality=actor.vitality();
     if (vitality!=0xff) {
         actor.raw[0x14]=static_cast<std::uint8_t>(vitality-power);
         // SUB/JLE compares the signed operands, including in the overflow case.
-        if (static_cast<std::int8_t>(vitality)<=power) {
+        if (dos_data::signed_byte(vitality) <= power) {
             const auto carried=actor.carried_item();
             if (carried<0xfe)
                 instances_.ground.push_back({{std::uint8_t(carried&0x7f),actor.cell_x(),actor.cell_y()}});
@@ -204,8 +242,8 @@ bool Level::update_cell(CameraPose pose) {
     initialize_script(pose);
     const unsigned cell = (pose.x >> 16) | ((pose.y >> 16) << 8);
     if (lastCell_ == cell) return true;
-    lastCell_ = cell;
     publish(execute(ScriptEvent::enterCell,pose));
+    lastCell_ = cell;
     return !requestedLevel_ && !reposition_;
 }
 

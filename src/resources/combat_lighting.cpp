@@ -1,7 +1,13 @@
 #include "resources/combat_lighting.h"
+#include "resources/dos_data.h"
 #include "resources/rsc_archive.h"
 #include "resources/game_random.h"
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <numeric>
 #include <stdexcept>
@@ -16,11 +22,10 @@ CombatLighting::CombatLighting(const std::filesystem::path& directory) {
     std::ifstream exe(directory/"WOE.EXE",std::ios::binary);
     constexpr unsigned first=0x1f96,second=0x20e4,end=0x22fa;
     std::array<std::uint8_t,end-first> bytes;
-    exe.seekg(0xf9c0+first);
+    exe.seekg(dos_data::fs_base + first);
     if (!exe.read(reinterpret_cast<char*>(bytes.data()),bytes.size()))
         throw std::runtime_error("Incomplete lighting programs");
     unsigned pos=0;
-    const auto word=[&](unsigned i){return bytes.at(i)|(unsigned(bytes.at(i+1))<<8);};
     for (unsigned i=0;i<programs_.size();++i) {
         auto& p=programs_[i];
         const unsigned count=bytes.at(pos+1);
@@ -28,18 +33,19 @@ CombatLighting::CombatLighting(const std::filesystem::path& directory) {
         p.varyPeriod=mode==0;
         p.varyFrame=mode==4;
         p.phase=bytes.at(pos+2);
-        p.period=word(pos+3); p.remaining=word(pos+5);
+        p.period = dos_data::word(bytes, pos + 3);
+        p.remaining = dos_data::word(bytes, pos + 5);
         if (!count || p.phase>=count || (mode!=0 && mode!=2 && mode!=4))
             throw std::runtime_error("Invalid lighting program");
         pos+=7;
         for (unsigned j=0;j<count;++j,pos+=4) {
-            const auto v=word(pos)|(std::uint32_t(word(pos+2))<<16);
+            const auto v = dos_data::dword(bytes, pos);
             if (i<12 ? ((v&255) || v>=0x2000) : (v&0xffc0c0c0))
                 throw std::runtime_error("Invalid lighting program frame");
             p.frames.push_back(v);
         }
         if (i==11 || i==23) {
-            if (word(pos)!=0xffff || first+pos+2!=(i==11 ? second : end))
+            if (dos_data::word(bytes, pos) != 0xffff || first+pos+2!=(i==11 ? second : end))
                 throw std::runtime_error("Invalid lighting program boundary");
             pos+=2;
         }

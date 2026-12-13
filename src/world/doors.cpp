@@ -1,6 +1,12 @@
 #include "world/doors.h"
 #include "world/level.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <limits>
+#include <optional>
 #include <stdexcept>
+#include <vector>
 
 namespace woe {
 namespace {
@@ -76,12 +82,16 @@ bool LevelDoors::request_for_actor(EntitySpriteInstance& actor) {
     const auto cell=actor.contact_cell();
     const auto leaf=groups_.atCell(cell&255,cell>>8);
     if (!leaf) return false;
+    // 2F79h stores a byte offset, not the ordinal of the panel.
+    const auto head = groups_.at(*leaf).leaves.front();
+    if (head > std::numeric_limits<std::uint32_t>::max() / PanelInstance::stride)
+        throw std::overflow_error("Door link outside the DOS instance area");
     if (!start(*leaf,vortex::OpeningOrder::open)) {
         actor.raw[18]=(actor.orientation()+4)&7;
         actor.raw[15]&=7;
         return false;
     }
-    actor.set_door_link(9*groups_.at(*leaf).leaves.front()); // 2F79h, offset in the DOS instance area.
+    actor.set_door_link(static_cast<std::uint32_t>(head * PanelInstance::stride));
     actor.set_direction_timer(0x400);
     return true;
 }
@@ -89,11 +99,12 @@ bool LevelDoors::request_for_actor(EntitySpriteInstance& actor) {
 void LevelDoors::maintain_actor_link(EntitySpriteInstance& actor,bool checkDistance,const Level& level) {
     const auto link=actor.door_link();
     if (!link) return;
-    if (checkDistance && !groups_.near(link/9,actor.cell_x(),actor.cell_y(),1)) {
+    const auto panel = link / PanelInstance::stride;
+    if (checkDistance && !groups_.near(panel,actor.cell_x(),actor.cell_y(),1)) {
         actor.set_door_link(0);
         return;
     }
-    groups_.request(link/9,true,vortex::OpeningOrder::holdOpen,[&](const auto& change) {
+    groups_.request(panel,true,vortex::OpeningOrder::holdOpen,[&](const auto& change) {
         auto& leaf=panels_[change.leaf].raw;
         if (!change.driven) leaf[8]=32;
         if (level.attribute(leaf[0],leaf[1],9)>=0x80)

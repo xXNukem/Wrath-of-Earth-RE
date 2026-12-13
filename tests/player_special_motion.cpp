@@ -1,8 +1,13 @@
 #include "app/play_input.h"
 #include "level_fixture.h"
 #include "resources/texture_library.h"
+
 #include <algorithm>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
 #include <iostream>
+#include <stdexcept>
 
 namespace {
 using namespace level_fixture;

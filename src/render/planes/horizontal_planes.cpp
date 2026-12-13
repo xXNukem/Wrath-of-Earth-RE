@@ -1,34 +1,50 @@
 #include "render/planes/horizontal_planes.h"
-#include "world/level.h"
+#include "geometry/viewport.h"
 #include "resources/panorama.h"
+#include "world/level.h"
+
+#include <cstddef>
+#include <stdexcept>
 
 namespace woe {
-using namespace vortex::first_person;
+using vortex::first_person::IndexedGridView;
+using vortex::first_person::RenderWorkers;
 
 IndexedGridView grid_view(const GridResources& resources,const PlaneTables& tables,const Panorama& sky,
                           CameraPose pose,Viewport view) {
     constexpr int rows=scene_height/2;
-    const GridPlaneView planes{128,128,scene_width,rows,view.scale,int(pose.x),int(pose.y),0,0,
-        176,64,(4095-int(pose.heading & 4095))/8,2,true,tables.distances.data()};
+    const vortex::first_person::GridPlaneView planes{
+        128,128,scene_width,rows,view.scale,int(pose.x),int(pose.y),0,0,
+        scene_focal_pixels,64,(4095-int(pose.heading & 4095))/8,2,true,tables.distances.data()};
     return {planes,tables.colors,{sky.pixels().data(),Panorama::stride,rows,tables.colors.data()},
         &resources,[](const void* ctx,int x,int y) {
             const auto& level=static_cast<const GridResources*>(ctx)->level;
-            return GridTiles{level.attribute(x,y,1),level.attribute(x,y,2)};
+            return vortex::first_person::GridTiles{level.attribute(x,y,1),level.attribute(x,y,2)};
         },GridResources::image,{},255};
 }
 
 void render_horizontal_planes(RscArchive& archive, const Level& level, const NormalPalette& palette,
                               const TextureSlots& textures, const Panorama& sky, CameraPose pose, ColumnRay forward,
                               const VisitedCells& visited, RenderWorkers& workers, WallFrame& frame) {
+    const auto width = frame.hits.size();
+    if (width % scene_width || width > scene_width * Viewport::max_scale)
+        throw std::invalid_argument("Invalid plane width");
+    const Viewport viewport(static_cast<int>(width / scene_width));
+    const auto count = width * std::size_t(viewport.height());
+    if (frame.pixels.size() < count ||
+        (!frame.ceiling_zero.empty() && frame.ceiling_zero.size() < count / 2))
+        throw std::invalid_argument("Incomplete plane target");
+
     const auto tables=load_plane_tables(archive,palette);
     const GridResources resources{level,textures};
-    auto view=grid_view(resources,tables,sky,pose,Viewport(int(frame.hits.size())/scene_width));
+    auto view=grid_view(resources,tables,sky,pose,viewport);
     view.planes.forwardX=forward.dx;
     view.planes.forwardY=forward.dy;
     view.hits=&frame.hits;
     view.visible=visited.data();
     view.visibleCount=visited.size();
-    const GridPlaneTarget target{frame.pixels.data(),frame.ceiling_zero.data(),view.panorama};
-    IndexedGridFrame{}.planes(workers,view,&target);
+    auto* mask = frame.ceiling_zero.empty() ? nullptr : frame.ceiling_zero.data();
+    const vortex::first_person::GridPlaneTarget target{frame.pixels.data(), mask, view.panorama};
+    vortex::first_person::IndexedGridFrame{}.planes(workers,view,&target);
 }
 }

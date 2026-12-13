@@ -6,8 +6,12 @@
 #include "resources/normal_palette.h"
 #include <vortex/core/graphics/color.h>
 
+#include <filesystem>
+#include <vector>
+
 // Independent reference for the two fixed +Y centre rays and host 660Eh.
-int main(int, char** argv) {
+int main(int argc, char** argv) {
+    if (argc != 2) return 1;
     using namespace woe;
     using namespace vortex;
     const std::filesystem::path dir(argv[1]);

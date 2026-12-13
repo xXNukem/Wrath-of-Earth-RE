@@ -1,19 +1,26 @@
+#include "test_check.h"
+#include "test_video.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
-#include <algorithm>
-#include <iostream>
-#include <string_view>
-#ifdef __APPLE__
-#include <sys/resource.h>
-#endif
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
 
+#include <algorithm>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string_view>
+
+#ifdef __APPLE__
+#include <sys/resource.h>
+#endif
+
 namespace {
 using namespace woe;
-void require(bool ok,const char* message) {
-    if (!ok) throw std::runtime_error(message);
-}
+using woe_test::require;
 
 
 void compare_world(const Level& live,const Level& cold) {
@@ -47,8 +54,7 @@ void test(const std::filesystem::path& directory,bool metal) {
     if (gpu) play.scene.initialize_gpu(gpu->device.get());
 #endif
     auto& simulation=play.simulation;
-    auto& hud=play.hud.emplace(*hudResources,session.random,session.player,simulation.sonar,play.assets.archive());
-    simulation.attach_hud(hud);
+    auto& hud = woe_test::attach_hud(play, session, *hudResources);
     simulation.reset(0);
     simulation.key(SDL_SCANCODE_W,true);
     simulation.key(SDL_SCANCODE_D,true);
@@ -158,7 +164,7 @@ void test(const std::filesystem::path& directory,bool metal) {
         if (gpu) {
             play.scene.render_gpu(gpu->world.colorTarget());
             gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,reference);
-            require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
+            gpu->draw_overlay(helmet);
             gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),helmet.compose(reference));
         }
 #endif
@@ -188,15 +194,9 @@ void test(const std::filesystem::path& directory,bool metal) {
 }
 }
 int main(int argc,char** argv) try {
-    bool metal=false;
-#ifdef WOE_GPU
-    metal=argc==3 && std::string_view(argv[2])=="--metal";
-    if (metal) require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());
-#endif
-    if (argc!=2 && !metal) return 2;
+    const bool metal = argc == 3 && std::string_view(argv[2]) == "--metal";
+    if (argc != 2 && !metal) return 2;
+    TestVideo video(metal);
     test(argv[1],metal);
-#ifdef WOE_GPU
-    if (metal) SDL_Quit();
-#endif
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

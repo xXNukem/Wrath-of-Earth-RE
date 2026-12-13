@@ -1,8 +1,12 @@
-#include "player/collision.h"
 #include "player/player_motion.h"
+#include "player/collision.h"
 #include "world/level.h"
+
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
+#include <functional>
+#include <optional>
 
 namespace woe {
 namespace {
@@ -14,12 +18,14 @@ int terrain(const Level& level,CameraPose p) {
 }
 
 // IMUL followed by SHRD AX,DX,count retains the low word of the shifted product.
-unsigned shifted_product(int speed,std::uint16_t ticks,unsigned count) {
+unsigned shifted_product(std::int64_t speed, std::uint16_t ticks, unsigned count) {
     const int signedTicks=ticks<32768 ? ticks : int(ticks)-65536;
     return std::uint16_t(std::uint32_t(speed*signedTicks)>>count);
 }
 unsigned budget(int speed,std::uint16_t ticks) {
-    return speed ? std::uint16_t(1+shifted_product(std::abs(speed),ticks,14)) : 0;
+    if (!speed) return 0;
+    const auto magnitude = std::abs(static_cast<std::int64_t>(speed));
+    return static_cast<std::uint16_t>(1 + shifted_product(magnitude, ticks, 14));
 }
 // 371Dh spends one terrain step after the two voluntary channels. An active
 // cell requests another pass even when collision vetoes this step.
@@ -49,13 +55,13 @@ vortex::StrideTrack stride(int speed,int lateral,std::uint16_t ticks) {
 
 void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& level,const CameraProjection& projection,
                           const std::function<bool(CameraPose)>& continueAfterStep) {
-    const int increment=terrain(level,pose_)>>3;
+    const std::int64_t increment = terrain(level, pose_) >> 3;
     const int factor=input.fast ? 2 : 1;
     auto next=*this;
     auto& speed=next.longitudinal_;
     if (input.visorSpeed) speed=*input.visorSpeed;
-    if (input.backward) speed=std::min(speed+increment,0x10e0*factor);
-    if (input.forward) speed=std::max(speed-increment,-0x21c0*factor);
+    if (input.backward) speed = static_cast<int>(std::min<std::int64_t>(speed + increment, 0x10e0 * factor));
+    if (input.forward) speed = static_cast<int>(std::max<std::int64_t>(speed - increment, -0x21c0 * factor));
     // The second directional action overwrites the first if both are held.
     const int side=input.turnRight ? -1 : int(input.turnLeft);
     auto& turn=next.turnSpeed_;
@@ -83,7 +89,7 @@ void PlayerMotion::update(MotionInput input,std::uint16_t ticks,const Level& lev
         const int decay=terrain(level,p)>>4;
         speed=speed>0 ? std::max(0,speed-decay) : std::min(0,speed+decay);
     }
-    next.stridePhase_ = std::uint16_t(next.stridePhase_ + speed);
+    next.stridePhase_ = static_cast<std::uint16_t>(next.stridePhase_ + static_cast<unsigned>(speed));
     *this=next;
 }
 }

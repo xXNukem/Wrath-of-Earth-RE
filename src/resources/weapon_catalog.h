@@ -1,5 +1,7 @@
 #pragma once
 #include "resources/projectile_catalog.h"
+
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <string>

@@ -1,9 +1,28 @@
 #include "app/hud_session.h"
 #include <vortex/core/graphics/indexed_blit.h>
+
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <functional>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace woe {
+namespace {
+void prepare_text(std::vector<std::uint8_t>& glyphs) {
+    std::replace(glyphs.begin(), glyphs.end(), std::uint8_t{44}, std::uint8_t{254});
+}
+
+// Little-endian two-character names F0 through F5.
+unsigned portrait_bank(unsigned name, const char* error) {
+    const unsigned digit = name >> 8;
+    if ((name & 255) != 'F' || digit < '0' || digit > '5') throw std::runtime_error(error);
+    return digit - '0';
+}
+}
+
 HudSession::HudSession(const HudResources& resources,GameRandom& random,const PlayerState& player,Sonar& sonar,RscArchive& archive)
     :campaign(archive,resources.scrollPalette,resources.defeat),resources_(resources),random_(random),sonar_(sonar) {
     state.player=&player;
@@ -11,7 +30,6 @@ HudSession::HudSession(const HudResources& resources,GameRandom& random,const Pl
     state.playback=&playback_;
     state.randomByte=[this]{return random_.next();};
     state.cursor=pointer_.position();
-
 }
 void HudSession::change_level() {
     campaign.reset();
@@ -75,50 +93,55 @@ void HudSession::execute() {
         case HudOpcode::message: {
             const auto slot=head_;
             messages_[slot]=std::move(cmd);
-            head_=(head_+1)&7;
+            head_ = (head_ + 1) % messageSlots;
             if (slot==tail_) begin_message();
             break;
         }
-        case HudOpcode::conversation: {
-            change_page(4);
-            std::replace(cmd.glyphs.begin(),cmd.glyphs.end(),std::uint8_t{44},std::uint8_t{254});
-            page.drawing.push_back({HudOpcode::text,{},0,std::move(cmd.glyphs)});
-            const auto ticks=std::uint16_t(cmd.duration);
-            script_.start({{Phase::conversation,1,vortex::StageGate::confirm,
-                            std::max<std::uint16_t>(1,ticks),false,std::min<std::uint16_t>(0x500,ticks)}},Phase::ready);
-            break;
-        }
+        case HudOpcode::conversation: begin_conversation(cmd); break;
         case HudOpcode::wait:
             portraitInterval_={};
             // A strict word comparison with FFFFh can only finish on input.
             script_.start({{Phase::wait,1,vortex::StageGate::confirm,std::uint16_t(cmd.args[0]+1)}},Phase::ready);
             break;
-        case HudOpcode::restore: case HudOpcode::screen:
-            nextScreen_=cmd.op==HudOpcode::restore ? -1 : int(cmd.args[0]);
-            startBlack_=page.generation==0;
-            if (page.screen<0) change_page(4);
-            page.fadingOut=true;
-            if (startBlack_) page.light=0;
-            fade_={};
-            script_.start({{Phase::fadeOut,24},{Phase::fadeIn,24}},Phase::ready);
-            break;
+        case HudOpcode::restore: begin_fade(-1); break;
+        case HudOpcode::screen: begin_fade(static_cast<int>(cmd.args[0])); break;
         case HudOpcode::redraw: change_page(page.screen); break;
         case HudOpcode::portrait:
-            if (cmd.args[0]<0x3046 || cmd.args[0]>0x3546 || (cmd.args[0]&255)!='F')
-                throw std::runtime_error("Invalid briefing portrait");
-            portraitBank_=(cmd.args[0]>>8)-'0';
+            portraitBank_ = portrait_bank(cmd.args[0], "Invalid briefing portrait");
             face_.blink=0;
             face_.mouth=0;
             page.mouth=0;
             break;
         case HudOpcode::text:
-            std::replace(cmd.glyphs.begin(),cmd.glyphs.end(),std::uint8_t{44},std::uint8_t{254});
+            prepare_text(cmd.glyphs);
             [[fallthrough]];
         case HudOpcode::line: page.drawing.push_back(std::move(cmd)); break;
         }
     }
     if (!campaign.active() && !result) campaign.reset();
 }
+
+void HudSession::begin_conversation(HudCommand& command) {
+    change_page(4);
+    prepare_text(command.glyphs);
+    page.drawing.push_back({HudOpcode::text, {}, 0, std::move(command.glyphs)});
+    const auto ticks = static_cast<std::uint16_t>(command.duration);
+    const auto timeout = std::max<std::uint16_t>(1, ticks);
+    const auto minimum = std::min<std::uint16_t>(0x500, ticks);
+    script_.start({{Phase::conversation, 1, vortex::StageGate::confirm, timeout, false, minimum}},
+                  Phase::ready);
+}
+
+void HudSession::begin_fade(int screen) {
+    nextScreen_ = screen;
+    startBlack_ = page.generation == 0;
+    if (page.screen < 0) change_page(4);
+    page.fadingOut = true;
+    if (startBlack_) page.light = 0;
+    fade_ = {};
+    script_.start({{Phase::fadeOut, 24}, {Phase::fadeIn, 24}}, Phase::ready);
+}
+
 void HudSession::dismiss() {
     if (campaign.active()) campaign.skip();
     else if (script_.stage()==Phase::conversation || script_.stage()==Phase::wait) step_page(true);
@@ -133,7 +156,7 @@ void HudSession::step_page(bool confirm) {
     }
     const bool fading=phase==Phase::fadeIn || phase==Phase::fadeOut;
     // 3B78h clocks the palette from retrace, retaining the fractional phase at 3C06h.
-    const bool pulse=fading && fade_.sample(60*4659,1193182).has_value();
+    const bool pulse=fading && presentation_detail::sample_retrace(fade_);
     const auto change=script_.advance(confirm?0:1,pulse,confirm);
     if (!change.advanced) return;
     if (change.complete) {
@@ -171,7 +194,7 @@ void HudSession::begin_message() {
     else message_.start({{Message::display},hold,{Message::remove}},Message::idle);
 }
 void HudSession::previous_message() {
-    const auto slot=(tail_+7)&7;
+    const auto slot = (tail_ + messageSlots - 1) % messageSlots;
     if (slot==head_ || !messages_[slot]) return;
     tail_=slot;
     begin_message();
@@ -184,11 +207,10 @@ void HudSession::step_message(unsigned ticks) {
     if (stage==Message::display) {
         state.message=m.glyphs;
         if (m.args[1]) {
-            const unsigned bank=m.args[1];
-            if ((bank&255)!='F' || bank>>8<'0' || bank>>8>'5') throw std::runtime_error("Invalid message portrait");
+            const auto bank = portrait_bank(m.args[1], "Invalid message portrait");
             face_={};
             state.face=std::array<int,2>{0,0};
-            state.speaker=HudReadouts::Speaker{(bank>>8)-'0',++serial_};
+            state.speaker=HudReadouts::Speaker{bank, ++serial_};
         } else {state.speaker.reset(); state.face.reset();}
         state.noise.reset();
     } else if (stage==Message::hold) {
@@ -196,7 +218,7 @@ void HudSession::step_message(unsigned ticks) {
         state.face.reset();
         state.speaker.reset();
     } else if (stage==Message::remove) {
-        tail_=(tail_+1)&7;
+        tail_ = (tail_ + 1) % messageSlots;
         state.noise.reset();
         if (tail_!=head_) begin_message();
     } else {
@@ -207,15 +229,21 @@ void HudSession::step_message(unsigned ticks) {
     }
 }
 void HudSession::contrast(int delta) {
-    const int value=int(state.brightness)+delta;
-    if (value>100 || value<0) {
-        state.contrastRamp=(state.contrastRamp+(value>100?1:3))%4;
-        state.brightness=value>100?0:100;
-    } else state.brightness=value;
+    const auto value = static_cast<std::int64_t>(state.brightness) + delta;
+    if (value > 100 || value < 0) {
+        state.contrastRamp = (state.contrastRamp + (value > 100 ? 1 : 3)) % 4;
+        state.brightness = value > 100 ? 0 : 100;
+    } else {
+        state.brightness = static_cast<unsigned>(value);
+    }
 }
+
 void HudSession::cycle_mode(int delta) {
-    select(static_cast<HudMode>((int(state.mode)+delta+7)%7));
+    const auto count = static_cast<int>(resources_.modeNames.size());
+    const int next = static_cast<int>(state.mode) + delta % count;
+    select(static_cast<HudMode>((next + count) % count));
 }
+
 void HudSession::repeat_pan(CameraPose pose) {
     if (heldPan_!=HudAction::none) map_action(heldPan_,pose);
 }
@@ -252,45 +280,66 @@ unsigned HudSession::movement_region() const {
     const auto hit=vortex::input::firstRegion(pointer_.position(),resources_.cursor_regions);
     return hit ? resources_.cursor_regions[*hit].cursor : 8;
 }
-bool HudSession::button(unsigned event,CameraPose pose,const std::function<void()>& useScenario) {
+
+bool HudSession::select_button(HudAction action) {
+    // DOS uses a separate handler address for each entry in these three panels.
+    constexpr unsigned weaponZero = 0xb8e0, firstWeapon = 0xb8f1, lastWeapon = 0xb90a;
+    constexpr unsigned firstSystem = 0xb910, lastSystem = 0xb948;
+    constexpr unsigned firstSlot = 0xb950, lastSlot = 0xb998;
+    const auto code = static_cast<unsigned>(action);
+    if (code == weaponZero || (code >= firstWeapon && code <= lastWeapon)) {
+        if (selectWeapon) selectWeapon(code == weaponZero ? 0 : 1 + (code - firstWeapon) / 5);
+    } else if (code >= firstSystem && code <= lastSystem) {
+        state.selectedSystem = (code - firstSystem) / 8;
+    } else if (code >= firstSlot && code <= lastSlot) {
+        if (selectSlot) selectSlot((code - firstSlot) / 8);
+    } else {
+        return false;
+    }
+    return true;
+}
+
+void HudSession::activate_button(HudAction action, unsigned event, CameraPose pose) {
+    if (select_button(action)) return;
+    switch (action) {
+    case HudAction::drag: pointer_.drag(true); break;
+    case HudAction::release:
+        heldPan_ = HudAction::none;
+        if (event == 129) pointer_.drag(false);
+        break;
+    case HudAction::nextMode: cycle_mode(1); break;
+    case HudAction::previousMode: cycle_mode(-1); break;
+    case HudAction::increaseContrast: contrast(25); break;
+    case HudAction::decreaseContrast: contrast(-25); break;
+    case HudAction::infrared: if (requestInfrared) requestInfrared(); break;
+    case HudAction::dropItem: if (requestDrop) requestDrop(); break;
+    case HudAction::useItem: if (requestItemUse) requestItemUse(); break;
+    case HudAction::pickup: if (requestPickup) requestPickup(); break;
+    case HudAction::objectEvent: if (requestObjectScript) requestObjectScript(); break;
+    case HudAction::compact: state.compact = !state.compact; break;
+    case HudAction::panLeft: case HudAction::panRight: case HudAction::panUp: case HudAction::panDown:
+        heldPan_ = action;
+        map_action(action, pose);
+        break;
+    case HudAction::previousMessage: previous_message(); break;
+    default: map_action(action, pose); break;
+    }
+}
+
+bool HudSession::button(unsigned event, CameraPose pose, const std::function<void()>& useScenario) {
     if (modal()) return false;
-    bool use=false;
-    const auto dispatch=[&](const auto& areas) {
-        pointer_.dispatch(areas,event,bool(event&128),[&](const auto& r) {
-            const auto code=static_cast<unsigned>(r.handler);
-            if (code==0xb8e0 || (code>=0xb8f1 && code<=0xb90a)) {
-                if (selectWeapon) selectWeapon(code==0xb8e0 ? 0 : 1+(code-0xb8f1)/5);
-                return;
-            }
-            if (code>=0xb910 && code<=0xb948) { state.selectedSystem=(code-0xb910)/8; return; }
-            if (code>=0xb950 && code<=0xb998) {
-                if (selectSlot) selectSlot((code-0xb950)/8);
-                return;
-            }
-            switch (r.handler) {
-            case HudAction::drag: pointer_.drag(true); break;
-            case HudAction::release: heldPan_=HudAction::none; if (event==129) pointer_.drag(false); break;
-            case HudAction::use:
-                use=true;
+    bool use = false;
+    const auto dispatch = [&](const auto& areas) {
+        pointer_.dispatch(areas, event, bool(event & 128), [&](const auto& region) {
+            if (region.handler == HudAction::use) {
+                use = true;
                 if (useScenario) useScenario();
-                break;
-            case HudAction::nextMode: cycle_mode(1); break;
-            case HudAction::previousMode: cycle_mode(-1); break;
-            case HudAction::increaseContrast: contrast(25); break;
-            case HudAction::decreaseContrast: contrast(-25); break;
-            case HudAction::infrared: if (requestInfrared) requestInfrared(); break;
-            case HudAction::dropItem: if (requestDrop) requestDrop(); break;
-            case HudAction::useItem: if (requestItemUse) requestItemUse(); break;
-            case HudAction::pickup: if (requestPickup) requestPickup(); break;
-            case HudAction::objectEvent: if (requestObjectScript) requestObjectScript(); break;
-            case HudAction::compact: state.compact=!state.compact; break;
-            case HudAction::panLeft: case HudAction::panRight: case HudAction::panUp: case HudAction::panDown:
-                heldPan_=r.handler; map_action(r.handler,pose); break;
-            case HudAction::previousMessage: previous_message(); break;
-            default: map_action(r.handler,pose); break;
+            } else {
+                activate_button(region.handler, event, pose);
             }
         });
     };
+    // A shared action can change the active panel before its own areas are tested.
     dispatch(resources_.sharedAreas);
     if (state.controller()!=InstrumentStatus::offline) {
         if (state.mode==HudMode::automap) dispatch(resources_.mapAreas);

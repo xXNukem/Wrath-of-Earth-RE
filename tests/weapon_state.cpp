@@ -1,14 +1,48 @@
+#include "test_check.h"
 #include "player/weapon_state.h"
 #include "player/player_state.h"
 #include "resources/game_random.h"
 #include "resources/item_catalog.h"
 #include "resources/rsc_archive.h"
+
+#include <array>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
 #include <iostream>
-#include <stdexcept>
+#include <iterator>
 
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+using woe_test::require;
+
+void check_catalog(const WeaponCatalog& catalog) {
+    struct Reference {
+        const char* name;
+        unsigned reload, range, power, life, cost, sight;
+    };
+    constexpr Reference dos[] = {
+        {"ATMOSPHERIC CONDENSER GUN", 120, 100, 1, 166, 0, 0},
+        {"IONIC PARTICLE GUN", 200, 300, 3, 500, 0x3ff, 0},
+        {"RAPID IONIC PARTICLE GUN", 80, 300, 3, 500, 0x5ff, 0},
+        {"TRACKING PLASMA GUN", 200, 400, 12, 666, 0x7ff, 2},
+        {"DROP TO LAUNCH MISSILE", 320, 1000, 24, 1666, 0xfff, 0},
+        {"SHORT RANGE MISSILE", 320, 1000, 30, 1666, 0xfff, 4},
+        {"MULTIPLE SMART WARHEAD", 400, 1000, 30, 1666, 0x3fff, 0},
+    };
+    require(catalog.size() == std::size(dos), "Original catalog length");
+    for (unsigned i = 0; i < catalog.size(); ++i) {
+        const auto& entry = catalog[i];
+        const auto& expected = dos[i];
+        require(entry.name == expected.name && entry.range == expected.range &&
+                entry.relativePower == expected.power && entry.reloadTicks == expected.reload &&
+                entry.displayed_reload() == expected.reload / 4 && entry.cost == expected.cost &&
+                entry.projectileType == 0xb8 + i && entry.lifetime == expected.life &&
+                entry.sightSelector == expected.sight, "Original weapon catalog");
+    }
+    require(catalog[3].guidance==WeaponGuidance::trackingSight && catalog[5].guidance==WeaponGuidance::homing &&
+            catalog[6].ammunitionLabel=="1-4 MISSILES","F3 guidance and multiple-warhead caption");
+}
 
 void verify(const std::filesystem::path& directory) {
     const auto exe=directory/"WOE.EXE";
@@ -18,23 +52,7 @@ void verify(const std::filesystem::path& directory) {
     PlayerState player(exe);
     using Supply=WeaponSupply;
     const auto charge=[&](Supply s){ return weapons.charge(s,player); };
-    const auto& catalog=weapons.catalog;
-    const unsigned reload[]={120,200,80,200,320,320,400};
-    const unsigned range[]={100,300,300,400,1000,1000,1000};
-    const unsigned power[]={1,3,3,12,24,30,30};
-    const unsigned life[]={166,500,500,666,1666,1666,1666};
-    const unsigned costs[]={0,0x3ff,0x5ff,0x7ff,0xfff,0xfff,0x3fff};
-    const unsigned sights[]={0,0,0,2,0,4,0};
-    const char* names[]={"ATMOSPHERIC CONDENSER GUN","IONIC PARTICLE GUN","RAPID IONIC PARTICLE GUN",
-                         "TRACKING PLASMA GUN","DROP TO LAUNCH MISSILE","SHORT RANGE MISSILE","MULTIPLE SMART WARHEAD"};
-    for (unsigned i=0;i<catalog.size();++i) {
-        const auto& w=catalog[i];
-        require(w.name==names[i] && w.range==range[i] && w.relativePower==power[i] &&
-                w.reloadTicks==reload[i] && w.displayed_reload()==reload[i]/4 && w.cost==costs[i] &&
-                w.projectileType==0xb8+i && w.lifetime==life[i] && w.sightSelector==sights[i],"Original weapon catalog");
-    }
-    require(catalog[3].guidance==WeaponGuidance::trackingSight && catalog[5].guidance==WeaponGuidance::homing &&
-            catalog[6].ammunitionLabel=="1-4 MISSILES","F3 guidance and multiple-warhead caption");
+    check_catalog(weapons.catalog);
     require(!weapons.selected() && !weapons.reload_ticks() && charge(Supply::battery)==0xffff &&
             !charge(Supply::plasma) && !charge(Supply::rockets) && !charge(Supply::homing),"DOS initial state");
     require(!weapons.collect_ammo(items.items[13]),"Manual item credited as ammunition");

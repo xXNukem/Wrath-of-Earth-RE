@@ -1,7 +1,9 @@
 #include "geometry/camera.h"
-#include "world/level.h"
 #include "resources/rsc_archive.h"
-#include <stdexcept>
+#include "world/level.h"
+
+#include <cstdint>
+#include <vector>
 
 namespace woe {
 CameraPose initial_camera_pose(const Level& level) {

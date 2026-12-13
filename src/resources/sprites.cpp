@@ -1,6 +1,10 @@
 #include "resources/sprites.h"
+#include "resources/dos_data.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
+#include <vector>
 
 namespace woe {
 std::vector<Sprite> decode_sprites(const std::vector<std::uint8_t>& bank,
@@ -10,10 +14,7 @@ std::vector<Sprite> decode_sprites(const std::vector<std::uint8_t>& bank,
     const auto sprite_count = table.size() / 4;
 
     auto offset = [&](std::size_t slot) {
-        std::uint32_t value = 0;
-        for (unsigned byte = 0; byte < 4; ++byte)
-            value |= std::uint32_t{table[slot * 4 + byte]} << (8 * byte);
-        return value;
+        return dos_data::dword(table, slot * 4);
     };
     if (offset(0) != 0) throw std::runtime_error("Invalid first sprite offset");
     std::vector<Sprite> sprites(sprite_count, Sprite{});

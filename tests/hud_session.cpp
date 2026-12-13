@@ -1,14 +1,62 @@
+#include "test_check.h"
 #include "app/hud_session.h"
 #include "app/test_poses.h"
 #include "render/level_renderer.h"
 #include "app/play_input.h"
 #include "render/helmet.h"
 #include "render/level_assets.h"
+
+#include <cstdint>
+#include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace {
-void require(bool v,const char* s) { if (!v) throw std::runtime_error(s); }
+using woe_test::require;
+
+void check_contrast_retry(woe::Helmet& helmet, woe::LevelAssets& world) {
+    woe::HudReadouts inputs;
+    inputs.contrastRamp = 4;
+    const auto saved = world.planes.colors;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        woe_test::expect_rejection<std::out_of_range>(
+            [&] { helmet.set_contrast(inputs, world.palette, world.planes.colors); },
+            "Invalid ramp cached as active");
+        require(world.planes.colors == saved, "Rejected ramp modified the world palette");
+    }
+    inputs.contrastRamp = 2;
+    require(helmet.set_contrast(inputs, world.palette, world.planes.colors), "Contrast retry");
+    woe::HudPage page;
+    page.screen = std::numeric_limits<int>::max();
+    woe_test::expect_rejection<std::out_of_range>([&] { helmet.present(page); }, "Invalid page index");
+    page.screen = 4;
+    page.drawing.push_back({woe::HudOpcode::line, {0x80000000u, 0, 0, 1, 1}, 0, {}});
+    woe_test::expect_rejection<std::out_of_range>([&] { helmet.present(page); }, "Invalid page coordinate");
+    page.drawing.clear();
+    helmet.present(page);
+}
+
+void check_adjustments(woe::HudSession& hud) {
+    using woe::HudMode;
+    hud.state.brightness = 100;
+    hud.state.contrastRamp = 3;
+    hud.contrast(std::numeric_limits<int>::max());
+    require(hud.state.brightness == 0 && hud.state.contrastRamp == 0, "Contrast upper limit");
+    hud.contrast(std::numeric_limits<int>::min());
+    require(hud.state.brightness == 100 && hud.state.contrastRamp == 3, "Contrast lower limit");
+
+    hud.select(HudMode::search);
+    hud.cycle_mode(-8);
+    require(hud.state.mode == HudMode::powerSave, "Backwards mode wrap");
+    hud.cycle_mode(std::numeric_limits<int>::max());
+    const int steps = std::numeric_limits<int>::max() % 7;
+    require(static_cast<int>(hud.state.mode) == (6 + steps) % 7, "Mode offset overflow");
+}
 }
 int main(int argc,char** argv) try {
     using namespace woe;
@@ -37,10 +85,12 @@ int main(int argc,char** argv) try {
         if(argc!=3) return;
         const auto& pixels=helmet.compose(std::vector<std::uint32_t>(256*164));
         std::ofstream out(std::string(argv[2])+std::to_string(page),std::ios::binary);
+        out.exceptions(std::ios::badbit | std::ios::failbit);
         for(int y=0;y<240;++y) for(int x=0;x<320;++x) {
             const auto v=pixels[2*y*640+2*x];
             out.put(char(v>>24));out.put(char(v>>16));out.put(char(v>>8));
         }
+        out.close();
     };
     step(24);
     require(!hud.page.portrait,"Portrait updated before 25 ticks");
@@ -139,5 +189,7 @@ int main(int argc,char** argv) try {
     session.player.condition(SuitSystem::battery)=0x3000;
     hud.button(2,sim.pose());sim.advance(32000000);
     require(session.player.condition(SuitSystem::battery)<0x80,"SONAR area failed to spend live battery");
+    check_adjustments(hud);
+    check_contrast_retry(helmet, world);
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

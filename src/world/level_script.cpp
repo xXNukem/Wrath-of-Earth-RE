@@ -1,14 +1,36 @@
+#include "world/level_script.h"
+#include "resources/dos_data.h"
 #include "world/level.h"
+
 #include <vortex/core/geometry/opening_groups.h>
-#include <stdexcept>
+
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace woe {
 namespace {
 // Missing game services defer the event. Invalid bytecode remains an error.
 struct PendingScriptOperation {};
+
+unsigned hud_operands(HudOpcode op) {
+    switch (op) {
+    case HudOpcode::redraw:
+    case HudOpcode::restore:
+    case HudOpcode::whiteFlash:
+    case HudOpcode::finale:
+        return 0;
+    case HudOpcode::movie: return 2;
+    case HudOpcode::message: return 3;
+    case HudOpcode::line: return 5;
+    default: return 1;
+    }
+}
 
 std::size_t cell(unsigned x, unsigned y) {
     if (x >= 128 || y >= 128) throw std::out_of_range("Script cell outside level");
@@ -44,8 +66,7 @@ public:
             block(0);
         }
         if (slots_) items_->inventory.get() = *slots_;
-        for (const auto& entry : occupancyWrites_)
-            level_.occupants_[entry.first]=entry.second;
+        for (const auto& [index, occupant] : occupancyWrites_) level_.occupants_[index] = occupant;
         undo_.clear();
         return std::move(effects_);
     }
@@ -94,8 +115,9 @@ private:
     }
     unsigned byte() { return script_.code_.at(pc_++); }
     unsigned word() {
-        const auto low = byte();
-        return low | (byte() << 8);
+        const auto value = dos_data::word(script_.code_, pc_);
+        pc_ += 2;
+        return value;
     }
     void guard(unsigned depth) {
         if (depth > 64 || ++steps_ > 65536) throw std::runtime_error("Level script control-flow limit");
@@ -217,8 +239,10 @@ private:
     void rectangle(unsigned op) {
         const auto x1=expr(0),y1=expr(0),x2=expr(0),y2=expr(0),value=expr(0);
         if (std::max({x1,y1,x2,y2})>=128) throw std::out_of_range("Script map rectangle");
-        for (auto y=std::min(y1,y2);y<=std::max(y1,y2);++y)
-            for (auto x=std::min(x1,x2);x<=std::max(x1,x2);++x) {
+        const auto [left, right] = std::minmax(x1, x2);
+        const auto [top, bottom] = std::minmax(y1, y2);
+        for (auto y = top; y <= bottom; ++y) {
+            for (auto x = left; x <= right; ++x) {
                 if (op==0x2f) write(script_.appearance_[cell(x,y)],value);
                 else if (op==0x0e) write(level_.attribute_byte(x,y,1),value);
                 else {
@@ -226,6 +250,60 @@ private:
                     write(terrain,(terrain&15)|(value<<4));
                 }
             }
+        }
+    }
+
+    void conditional(unsigned depth) {
+        const auto alternate = word();
+        const auto next = word();
+        if (expr(0)) {
+            block(depth + 1);
+        } else if (alternate != 0xffff) {
+            pc_ = alternate;
+            block(depth + 1);
+        }
+        pc_ = next;
+    }
+
+    void select_branch(unsigned depth) {
+        const auto next = word();
+        const auto table = pc_;
+        pc_ += 256 * 2; // The selector expression follows the absolute branch offsets.
+        const auto selector = expr(0) & 255;
+        const auto branch = dos_data::word(script_.code_, table + 2 * selector);
+        if (branch != 0xffff) {
+            pc_ = branch;
+            block(depth + 1);
+        }
+        pc_ = next;
+    }
+
+    void relocate_player(bool read_heading) {
+        const auto x = expr(0);
+        const auto y = expr(0);
+        // 751Eh keeps the heading on a two-coordinate relocation.
+        const auto heading = read_heading ? expr(0) : pose_.heading;
+        pose_ = {((x & 255u) << 16) | 0x8000, ((y & 255u) << 16) | 0x8000,
+                 static_cast<std::uint16_t>(heading)};
+        effects_.reposition = pose_;
+    }
+
+    void relocate_object(bool ground) {
+        const auto index = expr(0);
+        const auto x = expr(0);
+        const auto y = expr(0);
+        auto& list = level_.script_instances();
+        if (ground) {
+            // A previous pickup can shorten the original indexed ground list.
+            if (index >= list.ground.size()) return;
+            auto& record = list.ground[index].raw;
+            write(record[1], x);
+            write(record[2], y);
+        } else {
+            auto& record = list.cells.at(index).raw;
+            write(record[0], x);
+            write(record[1], y);
+        }
     }
 
     void block(unsigned depth) {
@@ -233,32 +311,9 @@ private:
             guard(depth);
             const auto op = byte();
             switch (op) {
-            case 0x00: { // IF: false branch (FFFF = absent), continuation, expression, true block.
-                const auto alternate = word(), next = word();
-                if (expr(0)) block(depth+1);
-                else if (alternate != 0xffff) { pc_ = alternate; block(depth+1); }
-                pc_ = next;
-                break;
-            }
-            case 0x01: { // CASE: continuation, 256 absolute branch offsets, selector expression.
-                const auto next = word();
-                const auto table = pc_;
-                pc_ += 512;
-                const auto selector = expr(0) & 255;
-                pc_ = table + 2 * selector;
-                const auto branch = word();
-                if (branch != 0xffff) { pc_ = branch; block(depth+1); }
-                pc_ = next;
-                break;
-            }
-            case 0x02: case 0x18: { // 751Eh keeps the heading on a two-coordinate relocation.
-                const auto x=expr(0), y=expr(0);
-                const auto heading=op==0x02 ? expr(0) : pose_.heading;
-                effects_.reposition=CameraPose{((x&255u)<<16)|0x8000,((y&255u)<<16)|0x8000,
-                                               static_cast<std::uint16_t>(heading)};
-                pose_=*effects_.reposition;
-                break;
-            }
+            case 0x00: conditional(depth); break;
+            case 0x01: select_branch(depth); break;
+            case 0x02: case 0x18: relocate_player(op == 0x02); break;
             case 0x03: {
                 const auto x = expr(0), y = expr(0), appearance = expr(0);
                 write(script_.appearance_[cell(x,y)], appearance);
@@ -296,7 +351,8 @@ private:
             }
             case 0x1a: case 0x20: case 0x21: case 0x22: case 0x23:
             case 0x24: case 0x25: case 0x26:
-                hudCommand(static_cast<HudOpcode>(op));
+            case 0x29: case 0x2a: case 0x2b: case 0x38:
+                hud_command(static_cast<HudOpcode>(op));
                 break;
             case 0x0b: {
                 const auto x=expr(0),y=expr(0),value=expr(0);
@@ -319,20 +375,7 @@ private:
                 write(flags,(flags&0x7f)|(enabled?0x80:0));
                 break;
             }
-            case 0x17: case 0x2d: {
-                const auto index=expr(0),x=expr(0),y=expr(0);
-                auto& list=level_.script_instances();
-                if (op==0x17) {
-                    auto& record=list.cells.at(index).raw;
-                    write(record[0],x); write(record[1],y);
-                } else {
-                    // A previous pickup can shorten the original indexed ground list.
-                    if (index>=list.ground.size()) break;
-                    auto& record=list.ground[index].raw;
-                    write(record[1],x); write(record[2],y);
-                }
-                break;
-            }
+            case 0x17: case 0x2d: relocate_object(op == 0x2d); break;
             case 0x19: {
                 const auto ordinal=expr(0), x=expr(0), y=expr(0);
                 relocate_actor(ordinal,x&255,y&255);
@@ -372,9 +415,6 @@ private:
                 if (items_) edit_slots().remove(id,op==0x27);
                 break;
             }
-            case 0x29: case 0x2a: case 0x2b: case 0x38:
-                hudCommand(static_cast<HudOpcode>(op));
-                break;
             case 0x37: expr(0); break; // Audio host.
             case 0x2c: discard(4); break;
             default:
@@ -383,30 +423,30 @@ private:
             }
         }
     }
-    void hudCommand(HudOpcode op) {
-        HudCommand command{op,{},0,{}};
-        const unsigned count = op==HudOpcode::movie ? 2 : op == HudOpcode::line ? 5 : op == HudOpcode::message ? 3 :
-            (op == HudOpcode::redraw || op == HudOpcode::restore || op==HudOpcode::whiteFlash || op==HudOpcode::finale) ? 0 : 1;
-        for (unsigned i=0; i<count; ++i) command.args[i]=expr(0);
-        if (op==HudOpcode::text || op==HudOpcode::message) {
-            read_text(command,command.args[op==HudOpcode::text ? 0 : 2]);
-        }
+
+    void hud_command(HudOpcode op) {
+        HudCommand command{op};
+        const auto count = hud_operands(op);
+        for (unsigned i = 0; i < count; ++i) command.args[i] = expr(0);
+        if (op == HudOpcode::text) read_text(command, command.args[0]);
+        if (op == HudOpcode::message) read_text(command, command.args[2]);
         effects_.hud.push_back(std::move(command));
     }
-    void read_text(HudCommand& command,unsigned index) {
-        const auto next=pc_;
-        pc_=0x16;
-        const auto directory=word();
-        pc_=directory+2*index;
-        pc_=word();
-        command.duration=word();
-        for (auto c=byte(); c!=0xff; c=byte()) {
-            if ((c>44 || (c==44 && command.op==HudOpcode::message)) && c<0xfc)
-                throw std::runtime_error("Invalid scenario glyph");
+
+    void read_text(HudCommand& command, unsigned index) const {
+        // Text uses an independent cursor. The next instruction is already at pc_.
+        const auto& code = script_.code_;
+        const auto directory = dos_data::word(code, 0x16);
+        std::size_t pos = dos_data::word(code, directory + 2 * index);
+        command.duration = dos_data::word(code, pos);
+        pos += 2;
+        for (auto c = code.at(pos++); c != 0xff; c = code.at(pos++)) {
+            const bool extraGlyph = c == 44 && command.op != HudOpcode::message;
+            if (!extraGlyph && !dos_data::text_code(c)) throw std::runtime_error("Invalid scenario glyph");
             command.glyphs.push_back(c);
         }
-        pc_=next;
     }
+
     void discard(unsigned count) {
         while (count--) expr(0);
     }

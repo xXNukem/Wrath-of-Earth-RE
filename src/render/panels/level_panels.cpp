@@ -1,7 +1,15 @@
 #include "render/panels/level_panels.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <utility>
+
 namespace woe {
 namespace {
+constexpr int use_depth = 0x18000; // One and a half cells in 16.16.
+
+
 vortex::sprites::IndexedPanelMaterial material(std::size_t index,const PanelInstance& record,
                                                 const LevelAssets& assets) {
     const auto mode=record.raw[3]&63;
@@ -34,7 +42,7 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
             if (record.raw[8]&0x20) return {}; // Script-disabled passive panel.
             return vortex::sprites::IndexedPanel{vortex::sprites::panelFrame(panel_cell(record))};
         },[&](auto index,const auto& segment) {
-            if (segment.crossesCenter && segment.firstDepth<=0x18000) {
+            if (segment.crossesCenter && segment.firstDepth <= use_depth) {
                 centeredPanels.push_back(index);
                 if (assets.level.doors.state(index)==0u) useTarget=index;
             }
@@ -42,15 +50,18 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
         },batch.cell_count,[](const auto& item,const auto& other) {
             return item.panel && other.panel ? item.height<other.height : item.depth>other.depth;
         },[&](const auto& sprite) {
-            const auto cell=batch.objects[sprite.placement].cellIndex;
-            if (cell && sprite.depth<=0x18000 && sprite.logicalCenter>=64 && sprite.logicalCenter<=190)
-                centeredCells.push_back(*cell);
-            const auto friendly = batch.objects[sprite.placement].friendlyContact;
-            const auto entity=batch.objects[sprite.placement].entityIndex;
-            if (friendly && entity && unsigned(sprite.logicalCenter)<scene_width)
-                candidates.push_back({*entity,sprite.logicalCenter,sprite.depth,*friendly});
-            if (friendly && sprite.depth > 0x11f9a && unsigned(sprite.logicalCenter) < scene_width)
-                contact = HudContact{sprite.logicalCenter, sprite.half_size, *friendly};
+            const auto& object = batch.objects[sprite.placement];
+            const int center = sprite.logicalCenter;
+            if (object.cellIndex && sprite.depth <= use_depth && center >= 64 && center <= 190)
+                centeredCells.push_back(*object.cellIndex);
+
+            if (!object.friendlyContact || center < 0 || center >= scene_width) return;
+            const bool friendly = *object.friendlyContact;
+            if (object.entityIndex)
+                candidates.push_back({*object.entityIndex, center, sprite.depth, friendly});
+            // Only the last eligible contact in draw order reaches the HUD.
+            if (sprite.depth > SightCandidate::depth_threshold)
+                contact = HudContact{center, sprite.half_size, friendly};
         }};
     return scratch.prepare(view,actor_batch(batch.bank,batch.objects,pose),&panels);
 }

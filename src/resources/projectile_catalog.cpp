@@ -1,14 +1,17 @@
 #include "resources/projectile_catalog.h"
+#include "resources/dos_data.h"
 #include "resources/hud_bank.h"
 #include "resources/item_catalog.h"
+
+#include <array>
+#include <cstdint>
 #include <stdexcept>
 
 namespace woe {
 ProjectileCatalog read_projectile_catalog(std::istream& executable) {
-    constexpr unsigned fs=0xf9c0;
     ProjectileCatalog definitions{};
     auto read=[&](unsigned address,auto& bytes) {
-        executable.seekg(fs+address);
+        executable.seekg(dos_data::fs_base + address);
         if (!executable.read(reinterpret_cast<char*>(bytes.data()),bytes.size()))
             throw std::runtime_error("Incomplete projectile catalog");
     };
@@ -30,7 +33,7 @@ ProjectileCatalog read_projectile_catalog(std::istream& executable) {
         const auto j=type-first;
         if (!count[j] || impact[j]+count[j]>HudBank::original_sprite_count || guidance[j]>1)
             throw std::runtime_error("Invalid projectile descriptor");
-        definitions[i]={types[i],std::uint16_t(lives[2*i] | (lives[2*i+1]<<8)),
+        definitions[i]={types[i],dos_data::word(lives, 2 * i),
                         impact[j],count[j],guidance[j]==1,powers[j]};
     }
     return definitions;

@@ -1,6 +1,10 @@
 #pragma once
 #include "world/level_script.h"
 
+#include <cstdint>
+#include <optional>
+#include <vector>
+
 namespace woe {
 // Scripted VGA page; the indices stay resident in the presentation cache.
 // Generation changes when 576Ah replaces the page and erases its annotations.

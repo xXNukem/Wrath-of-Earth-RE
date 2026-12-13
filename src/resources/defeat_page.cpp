@@ -1,19 +1,23 @@
 #include "resources/defeat_page.h"
 #include "resources/rsc_archive.h"
 #include <vortex/core/graphics/indexed_palette.h>
+
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
+#include <vector>
 
 namespace woe {
 DefeatPage::DefeatPage(RscArchive& archive,const DefeatGraphics& graphics)
-    : indices(320*240),graphics_(graphics),animation_(archive.read("DE")) {
+    : indices(320*240),frames_(graphics.frames),animation_(archive.read("DE")) {
     colors=vortex::palette::pack(graphics.palette,vortex::ChannelEncoding::upperSixBits);
     const auto logo=archive.read("WO");
     draw(logo,0,logo.size(),14,149);
-    draw(animation_,0,graphics_.frames.front(),36,80);
+    draw(animation_,0,frames_.front(),36,80);
 }
 void DefeatPage::draw_frame(unsigned frame) {
-    const auto start=graphics_.frames.at(frame);
-    const auto end=frame+1<graphics_.frames.size() ? graphics_.frames[frame+1] : animation_.size();
+    const auto start=frames_.at(frame);
+    const auto end=frame+1<frames_.size() ? frames_[frame+1] : animation_.size();
     draw(animation_,start,end,108,80);
 }
 void DefeatPage::draw(const std::vector<std::uint8_t>& data,std::size_t offset,std::size_t end,unsigned x,unsigned y) {
@@ -26,7 +30,8 @@ void DefeatPage::draw(const std::vector<std::uint8_t>& data,std::size_t offset,s
     for (unsigned plane=0;plane<4;++plane) {
         unsigned column=x+plane,row=y;
         for (;;) {
-            unsigned value=next(),count=1;
+            auto value = next();
+            unsigned count = 1;
             if (value==escape) {
                 count=next();
                 if (count==0xfe) break;

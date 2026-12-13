@@ -2,7 +2,11 @@
 
 #include "resources/instances.h"
 #include <vortex/core/geometry/opening_groups.h>
+
+#include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <vector>
 
 namespace woe {
 // Decode the level's orientation bits and split mode for a fixed cell.

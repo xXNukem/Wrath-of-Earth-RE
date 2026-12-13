@@ -1,6 +1,9 @@
 #pragma once
 
 #include "resources/normal_palette.h"
+
+#include <array>
+#include <cstdint>
 #include <string_view>
 
 namespace woe {

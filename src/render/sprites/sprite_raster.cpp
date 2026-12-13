@@ -1,5 +1,8 @@
 #include "render/sprites/sprite_raster.h"
 #include <vortex/render/first_person/render_workers.h>
+
+#include <array>
+#include <cstdint>
 #include <stdexcept>
 
 namespace woe {

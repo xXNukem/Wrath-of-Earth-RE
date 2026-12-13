@@ -1,8 +1,11 @@
 #pragma once
 
 #include "geometry/camera.h"
-#include "resources/shade_tables.h"
 #include <vortex/render/first_person/sprites/indexed_actors.h>
+
+#include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace woe {
 // Input coordinates are raw 16.16. For a directional selector, group includes

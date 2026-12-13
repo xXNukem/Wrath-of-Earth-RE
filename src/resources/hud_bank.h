@@ -3,6 +3,9 @@
 #include "resources/sprites.h"
 #include <vortex/core/graphics/indexed_runs.h>
 
+#include <array>
+#include <vector>
+
 namespace woe {
 class RscArchive;
 

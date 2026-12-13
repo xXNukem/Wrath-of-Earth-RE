@@ -1,11 +1,24 @@
 #include "render/helmet.h"
 #include "app/campaign_presentation.h"
-#include <vortex/core/graphics/channel_fade.h>
+#include "render/first_person_weapon.h"
 #include "render/hud_canvas.h"
 #include "resources/hud_resources.h"
 #include "resources/rsc_archive.h"
+
+#include <vortex/core/graphics/channel_fade.h>
 #include <vortex/core/graphics/color.h>
 #include <vortex/core/graphics/indexed_blit.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace woe {
 namespace {
@@ -36,6 +49,7 @@ Helmet::Helmet(const std::filesystem::path& directory, Viewport world)
 
 bool Helmet::set_contrast(const HudReadouts& state,NormalPalette& worldPalette,std::array<std::uint32_t,256>& worldColors) {
     const auto brightness=state.brightness>>(state.controller()!=InstrumentStatus::healthy);
+    const auto& ramp = resources_->contrastRamps.at(state.contrastRamp);
     const bool rampChanged=contrastRamp_!=state.contrastRamp || brightness_!=brightness;
     const auto read=[&](auto i){return worldPalette.dac[i];};
     const bool cycling=vortex::palette::update(palette_,16,12,vortex::ChannelEncoding::upperSixBits,read);
@@ -44,7 +58,6 @@ bool Helmet::set_contrast(const HudReadouts& state,NormalPalette& worldPalette,s
     if (rampChanged) {
         contrastRamp_=state.contrastRamp;
         brightness_=brightness;
-        const auto& ramp=resources_->contrastRamps.at(contrastRamp_);
         // Indexed world materials use normalized RGB. The helmet uses DAC bit replication.
         vortex::palette::update(worldColors,1,15,vortex::ChannelEncoding::nearestSixBits,[&](auto i) {
             const auto component=[&](unsigned c){return std::uint8_t(ramp[3*(i-1)+c]*brightness_/100);};
@@ -92,8 +105,11 @@ void Helmet::present(const HudPage& page,CampaignPresentation* campaign) {
     showingPage_=page.screen>=0;
     if (!showingPage_) return;
     if (page.screen!=4 && !screens_.count(page.screen)) {
+        if (page.screen > std::numeric_limits<unsigned char>::max() - '0') {
+            throw std::out_of_range("Invalid HUD screen number");
+        }
         RscArchive archive(directory_/"WOE.RSC");
-        const std::string name{'H',char('0'+page.screen)};
+        const std::string name{'H', char('0' + page.screen)};
         screens_.emplace(page.screen,HudScreen::load(archive,name+".PCX"));
     }
     const auto& screen=page.screen==4 ? resources_->helmet : screens_.at(page.screen);
@@ -113,17 +129,20 @@ void Helmet::present(const HudPage& page,CampaignPresentation* campaign) {
             return {20,30,288,HudCanvas::textRun(*resources_,cmd.glyphs).height(8,5)};
         }
         const auto& a=cmd.args;
-        const int x=a[0],y=a[1],xx=a[2],yy=a[3];
-        canvas.line(x,y,xx,yy,a[4],vortex::VerticalEndpoint::ExcludeBottom);
-        if (x>=320 || xx>=320 || y>=240 || yy>=240) return {};
+        constexpr unsigned limit = std::numeric_limits<int>::max();
+        if (a[0] > limit || a[1] > limit || a[2] > limit || a[3] > limit) {
+            throw std::out_of_range("Invalid HUD line coordinate");
+        }
+        const int x = int(a[0]), y = int(a[1]), xx = int(a[2]), yy = int(a[3]);
+        canvas.line(x, y, xx, yy, std::uint8_t(a[4]), vortex::VerticalEndpoint::ExcludeBottom);
+        if (x >= HudScreen::width || xx >= HudScreen::width || y >= HudScreen::height ||
+            yy >= HudScreen::height) return {};
         return {std::min(x,xx),std::min(y,yy),std::abs(xx-x)+1,std::abs(yy-y)+1};
     };
     const auto portrait=[&](HudCanvas canvas)->vortex::IndexedRect {
         if (!page.portrait) return {};
-        const auto& frames=resources_->portraits.at(*page.portrait);
-        canvas.image(frames.at(page.eyes).data(),48,27,248,184,-1);
-        canvas.image(frames.at(page.mouth).data()+48*27,48,21,248,211,-1);
-        return {248,184,48,48};
+        canvas.portrait(*resources_, *page.portrait, page.eyes, page.mouth);
+        return HudCanvas::portraitBounds;
     };
     // Sample contrast on each new page or fade column. Script annotations
     // precede the portrait in the existing VGA index buffer.

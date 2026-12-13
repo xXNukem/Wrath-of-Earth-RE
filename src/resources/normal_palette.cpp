@@ -2,6 +2,10 @@
 #include "resources/hud_screen.h"
 
 #include <vortex/core/graphics/indexed_palette.h>
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 

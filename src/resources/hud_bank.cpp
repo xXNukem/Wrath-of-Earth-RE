@@ -1,19 +1,18 @@
 #include "resources/hud_bank.h"
+#include "resources/dos_data.h"
 #include "resources/hud_screen.h"
 #include "resources/level_stream.h"
 #include "resources/rsc_archive.h"
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
+#include <vector>
 
 namespace woe {
 namespace {
 using Bytes = std::vector<std::uint8_t>;
-
-std::uint32_t bank_offset(const Bytes& data, std::size_t pos) {
-    return std::uint32_t(data.at(pos)) | (std::uint32_t(data.at(pos+1)) << 8) |
-        (std::uint32_t(data.at(pos+2)) << 16) | (std::uint32_t(data.at(pos+3)) << 24);
-}
 
 HudPiece decode_piece(const Bytes& bank, std::size_t commands, std::size_t pixels,
                       std::size_t end, unsigned bits) {
@@ -75,14 +74,14 @@ HudBank HudBank::load(RscArchive& archive) {
 
     HudBank result;
     result.sprites = decode_sprites(sprites, offsets);
-    if (bank_offset(bank, 0) != result.pieces.size() * 8)
+    if (dos_data::dword(bank, 0) != result.pieces.size() * 8)
         throw std::runtime_error("Invalid HUD piece directory");
     for (std::size_t i = 0; i < result.pieces.size(); ++i) {
-        const auto end = i + 1 == result.pieces.size() ? bank.size() : bank_offset(bank, 8*i + 8);
+        const auto end = i + 1 == result.pieces.size() ? bank.size() : dos_data::dword(bank, 8*i + 8);
         // BA58h / C0D4h consume bytes. BB74h alternates low and high nibbles
         // continuously across runs, columns and planes.
         const bool full_byte = (i >= 28 && i <= 30) || (i >= 47 && i <= 61);
-        result.pieces[i] = decode_piece(bank, bank_offset(bank, 8*i), bank_offset(bank, 8*i+4),
+        result.pieces[i] = decode_piece(bank, dos_data::dword(bank, 8*i), dos_data::dword(bank, 8*i+4),
                                         end, full_byte ? 8 : 4);
     }
     return result;

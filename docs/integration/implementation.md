@@ -56,7 +56,7 @@ ARCH-019B selected the working Vortex source with `-DFETCHCONTENT_SOURCE_DIR_VOR
 
 Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set `CMAKE_PREFIX_PATH` to the SDL3 installation prefix if needed.
 
-**ARCH-021 requires the local VortexEngine checkout with the migration changes.** The [FetchContent declaration](../../cmake/Vortex.cmake) retains `da6111eff23d25dbdcee99cff19a3596b2c25988`. That revision alone lacks the new APIs. Set `FETCHCONTENT_SOURCE_DIR_VORTEX` to the checkout root and check the resolved path in the build's `CMakeCache.txt`. Configuration stops if required headers are missing.
+The [FetchContent declaration](../../cmake/Vortex.cmake) pins Vortex at `542d8c7e54e99a8fa9e9ab7b3d2f4207b6fa5f60` for ARCH-021. To test local engine edits, set `FETCHCONTENT_SOURCE_DIR_VORTEX` to the sibling checkout root and check the resolved path in the build's `CMakeCache.txt`. Configuration stops if required headers are missing.
 
 Run these commands from the WoE root with a single-configuration generator on macOS or Linux.
 
@@ -91,7 +91,19 @@ In VORTEX-ARCH-021, [`run`](../../src/app/main.cpp) constructs [`PlayLevel`](../
 | [`LevelDoors`](../../src/world/doors.cpp) and [panel scripts](../../src/world/level_script.cpp) | `OpeningGroups::addChain`, `request`, `accrue` and `sample` coordinate linked leaves. Scripts use `visitOpeningChain`. WoE decodes the links, enforces locks and applies passage changes to A9. Rendering reads the same group poses. | `doors_dos_50_51`, `doors_dos_collision`, `wall_interaction_dos` |
 | [`WeaponSight::update` and `Projectiles::advance`](../../src/player/projectiles.cpp) | `TargetLocks::acquire` tracks eligible candidates. One [level-local pool](../../src/world/projectiles.h) uses `DirectedProjectiles::launch` for actors and `launchBatch` for player and floor launches. Vortex advances contacts and impact frames. WoE supplies guidance, eligibility and damage. [Sprite selection](../../src/render/sprites/level_sprites.cpp) calls `publish`. Only a successful presentation of a redrawn world calls `presented`. | `projectiles_cpu_dos`, `projectiles_metal`, `combat_damage_dos` |
 
-The test column identifies coverage. The final local build passed the 63 CPU and SDL cases in Release, Debug and Debug with ASan and UBSan. Both GPU builds compiled. The 14 device cases still need a Metal display for a fresh run. WoE audio remains pending under IM-028. The game has no production audio path.
+The test column identifies coverage. At ARCH-021 closure the local build passed 63 CPU and SDL cases in Release, Debug and Debug with ASan and UBSan. Both GPU builds compiled. The 14 device cases still need a Metal display for a fresh run. WoE audio remains pending under IM-028. The game has no production audio path.
+
+### C++17 maintenance
+
+The [shared C++17 guide](../../../VortexEngine/docs/cpp17.md) applies to production and tests. The following checks protect contracts that are easy to lose during maintenance.
+
+| Contract | Implementation and regression |
+|---|---|
+| Stream width and field order | [CodeReader](../../src/resources/level_stream.cpp) consumes width changes for both decoding and skipping. [DOS record reads](../../src/resources/dos_data.h) assemble unaligned fields in little-endian order. `level_synthetic` tests partial records, reset codes, nested branches and retry after a failed event. |
+| Simulation order | [PlaySimulation](../../src/app/play_input.cpp) retains actor, script and environment order. [Actor decisions](../../src/world/actor_decision.cpp) use separate gameplay and heading cursors. `actor_decisions_dos`, `actor_motion_dos` and `play_input` cover cursor positions, door waits and frame cadence. |
+| Display lifetime | [LevelRenderer](../../src/render/level_renderer.cpp) prepares one indexed scene for Vortex CPU and GPU execution. In [run](../../src/app/main.cpp) the scene and frame targets go out of scope before the display. The outer entry point closes SDL even on an argument error. `panorama_reference`, `hud_instrument_bounds`, `campaign_endings` and `level_transition_lifetime` exercise output extents, retry, page ownership and level changes. |
+
+The [test digests](../../tests/reference_digest.h) distinguish RGB, palette indices and HUD crops. A crop can contain 256 to represent an untouched pixel. Only the four-plane reference in [first_person_weapon.cpp](../../tests/first_person_weapon.cpp) maps that sentinel to the DOS clear value. Expected hashes remain in the individual tests.
 
 ## IM-001 source ownership and validation (historical snapshot)
 

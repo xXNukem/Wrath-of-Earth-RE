@@ -1,5 +1,7 @@
 #pragma once
 #include "world/projectiles.h"
+
+#include <cstdint>
 #include <optional>
 
 namespace woe {

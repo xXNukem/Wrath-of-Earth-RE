@@ -2,6 +2,9 @@
 #include "resources/instances.h"
 #include "resources/projectile_catalog.h"
 
+#include <cstdint>
+#include <optional>
+
 namespace woe {
 Projectiles::Launch Projectiles::describe(std::uint32_t x,std::uint32_t y,const ProjectileDefinition& def,
         vortex::IncrementalLine line,std::optional<unsigned> owner,std::optional<unsigned> target) {

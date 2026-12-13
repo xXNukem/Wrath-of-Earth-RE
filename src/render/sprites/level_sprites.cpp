@@ -1,8 +1,13 @@
-#include <vortex/core/geometry/neighborhood.h>
-#include <vortex/core/frame_sequence.h>
 #include "render/sprites/level_sprites.h"
-#include "world/level.h"
 #include "resources/item_catalog.h"
+#include "world/level.h"
+
+#include <vortex/core/frame_sequence.h>
+#include <vortex/core/geometry/neighborhood.h>
+
+#include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace woe {
 LevelSprites::LevelSprites(const Level& level, const std::vector<Sprite>& common) {
@@ -29,7 +34,7 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         visible_.push_back({cell.x(),cell.y(),cell.base(),cell.group(),{},
                             {},false,{},{},i});
     }
-    const auto steps=ticks/60;
+    const auto steps = ticks / Level::animation_interval;
     // Type 5 follows the type 1 list and precedes panels and entities.
     for (const auto& object : level.ground_objects()) {
         const auto x=object.raw[1], y=object.raw[2];

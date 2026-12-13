@@ -1,9 +1,11 @@
-#include <vortex/core/geometry/neighborhood.h>
 #include "player/sonar.h"
 #include "player/player_state.h"
 #include "resources/game_random.h"
 #include "world/level.h"
-#include <algorithm>
+
+#include <vortex/core/geometry/neighborhood.h>
+
+#include <iterator>
 #include <stdexcept>
 
 namespace woe {
@@ -30,6 +32,7 @@ void Sonar::update(Level& level,CameraPose pose,PlayerState& player,GameRandom& 
     if (lastCell_==cell) return;
     lastCell_=cell;
     constexpr unsigned cost[]={0,0x80,0x100,0x200,0x400,0x800,0x1000,0x2000};
+    static_assert(std::size(cost) == radiusCount && cost[0] == 0);
     while (charge<cost[radius_-1]) --radius_;
     charge-=cost[radius_-1];
     vortex::anyNeighbor(128,128,x,y,radius_,true,[&](int col,int row) {

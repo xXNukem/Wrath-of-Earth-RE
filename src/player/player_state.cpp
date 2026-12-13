@@ -1,8 +1,14 @@
 #include "player/player_state.h"
-#include <vortex/core/rational_time.h>
-#include "resources/game_random.h"
+#include "resources/dos_data.h"
 #include "player/inventory.h"
+#include "resources/game_random.h"
+
+#include <vortex/core/rational_time.h>
+
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 
@@ -12,6 +18,14 @@ constexpr unsigned full=0xffff;
 void subtract(std::uint16_t& value,unsigned loss) {
     value-=std::min<unsigned>(value,loss);
 }
+
+void increase_flash(std::uint8_t& flash) {
+    flash = static_cast<std::uint8_t>(std::min(63, flash + 16));
+}
+
+void decay_flash(std::uint8_t& flash) {
+    flash -= std::min<std::uint8_t>(2, flash);
+}
 }
 
 PlayerState::PlayerState(const std::filesystem::path& path,std::uint8_t difficulty)
@@ -19,7 +33,7 @@ PlayerState::PlayerState(const std::filesystem::path& path,std::uint8_t difficul
     systems_.fill(full);
     std::ifstream exe(path,std::ios::binary);
     const auto read=[&](unsigned offset,auto& bytes) {
-        exe.seekg(0xf9c0+offset);
+        exe.seekg(dos_data::fs_base + offset);
         if (!exe.read(reinterpret_cast<char*>(bytes.data()),bytes.size()))
             throw std::runtime_error("Incomplete WOE.EXE player environment tables");
     };
@@ -30,7 +44,7 @@ PlayerState::PlayerState(const std::filesystem::path& path,std::uint8_t difficul
     std::array<std::uint8_t,512> bytes;
     read(0x265e,bytes);
     for (unsigned i=0;i<chargingRate_.size();++i)
-        chargingRate_[i]=bytes[2*i] | (unsigned(bytes[2*i+1])<<8);
+        chargingRate_[i]=dos_data::word(bytes, 2 * i);
 }
 
 InstrumentStatus PlayerState::hud_status() const {
@@ -50,7 +64,7 @@ void PlayerState::expose(const Exposure& exposure,unsigned index,std::uint8_t& f
     if (!severity) return;
     const bool extreme=(severity&0x80)!=0;
     if (!extreme && random.next()<=exposure.threshold[index]) return;
-    flash=std::min<unsigned>(63,flash+16);
+    increase_flash(flash);
     if (damageSuppressed) return;
     if (extreme) { // F20Fh
         for (auto& system:systems_) subtract(system,0x4000);
@@ -65,7 +79,7 @@ void PlayerState::expose(const Exposure& exposure,unsigned index,std::uint8_t& f
 
 unsigned PlayerState::take_hit(std::int8_t power,GameRandom& random,Inventory& inventory) {
     if (damageSuppressed) return 0;
-    combatFlash_=std::min<unsigned>(63,combatFlash_+16);
+    increase_flash(combatFlash_);
     const auto loss=std::uint16_t(std::uint32_t(power)<<((difficulty_+9)&31));
     apply_suit_damage(loss,true,random);
     unsigned lost=0;
@@ -85,7 +99,7 @@ void PlayerState::apply_suit_damage(std::uint16_t loss,bool combat,GameRandom& r
     // F131h tests the remaining shield. Environmental damage enters the retry loop directly.
     if (!combat || random.next()>=((unsigned(shield)>>8)>>(difficulty_&31))) {
         for (int attempt=0;attempt<10;++attempt) {
-            const auto slot=(random.next()&14)/2;
+            const auto slot = (random.next() & 14u) / 2;
             if (slot && systems_[slot]) {
                 subtract(systems_[slot],loss);
                 break;
@@ -98,7 +112,7 @@ void PlayerState::apply_suit_damage(std::uint16_t loss,bool combat,GameRandom& r
 
 bool PlayerState::heal(unsigned gain) {
     if (health == full) return false;
-    health = std::min(full, health + gain);
+    health = static_cast<std::uint16_t>(health + std::min(gain, full - health));
     return true;
 }
 
@@ -115,7 +129,7 @@ bool PlayerState::recharge(std::uint16_t gain) {
     auto& battery=condition(SuitSystem::battery);
     const unsigned sum=unsigned(battery)+gain;
     if (sum<=full) {
-        battery=sum;
+        battery = static_cast<std::uint16_t>(sum);
         return true;
     }
     // 3B31h visits all eight words using the old battery until DX is committed.
@@ -126,7 +140,7 @@ bool PlayerState::recharge(std::uint16_t gain) {
         for (auto& system:systems_) {
             if (system==full) continue;
             changed=true;
-            system=std::min<unsigned>(full,system+4);
+            system = static_cast<std::uint16_t>(std::min<unsigned>(full, system + 4));
             if (!--remaining) break;
         }
         if (remaining==before) break;
@@ -142,9 +156,9 @@ void PlayerState::update(std::uint16_t ticks,std::uint8_t light,std::uint8_t ter
         if (ecmIntervals_) --ecmIntervals_;
         expose(radiation_,terrain&15,radiationFlash_,random);
         expose(temperature_,terrain>>4,temperatureFlash_,random);
-        combatFlash_-=std::min<unsigned>(2,combatFlash_);
-        radiationFlash_-=std::min<unsigned>(2,radiationFlash_);
-        temperatureFlash_-=std::min<unsigned>(2,temperatureFlash_);
+        decay_flash(combatFlash_);
+        decay_flash(radiationFlash_);
+        decay_flash(temperatureFlash_);
     }
     const auto units=std::uint16_t((std::uint32_t(ticks)*chargingRate_[light])>>5);
     const unsigned efficiency=0x8000+(condition(SuitSystem::bioSupport)>>1);

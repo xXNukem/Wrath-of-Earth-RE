@@ -1,3 +1,5 @@
+#include "test_check.h"
+#include "reference_digest.h"
 #include "render/level_renderer.h"
 #include "door_render_cycle.h"
 #include "world/actor_decision.h"
@@ -6,17 +8,27 @@
 #include "resources/rsc_archive.h"
 #include <vortex/render/first_person/render_workers.h>
 #ifdef WOE_GPU
+#include "test_video.h"
 #include <SDL3/SDL.h>
 #include <vortex/gpu/presenter.h>
 #endif
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
 #include <iostream>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace {
-void check(bool value, const char* message) {
-    if (!value) throw std::runtime_error(message);
-}
+using woe_test::require;
 
 template<class Draw>
 void check_missing_texture(Draw draw, int slot) {
@@ -69,11 +81,11 @@ void exercise(const woe::ShadeTables& shades, unsigned threads, int scale) {
         wall.depth = near.x - (x == 126);
     }
     draw();
-    check(pixel(128,81) == colors[0x40], "Last equal-depth opaque sprite wins");
-    check(pixel(128,82) == colors[0x21], "Far shaded sprite visible through both holes");
-    check(pixel(129,82) == colors[0x30], "Transparent tie preserves earlier sprite");
-    check(pixel(126,81) == background && pixel(127,81) == background, "Nearer and equal walls win");
-    if (scale > 1) check(pixel(127,81,1) == colors[0x40], "Independent physical wall depth");
+    require(pixel(128,81) == colors[0x40], "Last equal-depth opaque sprite wins");
+    require(pixel(128,82) == colors[0x21], "Far shaded sprite visible through both holes");
+    require(pixel(129,82) == colors[0x30], "Transparent tie preserves earlier sprite");
+    require(pixel(126,81) == background && pixel(127,81) == background, "Nearer and equal walls win");
+    if (scale > 1) require(pixel(127,81,1) == colors[0x40], "Independent physical wall depth");
     objects = {far};
     auto& indices = bank.images[0].indices;
     for (int v = 0; v < 64; ++v)
@@ -81,13 +93,13 @@ void exercise(const woe::ShadeTables& shades, unsigned threads, int scale) {
     objects[0].light = 16;
     std::fill(frame.pixels.begin(),frame.pixels.end(),background);
     draw();
-    if (scale == 1) check(pixel(128,58) == background && pixel(128,59) == colors[shades.translate(0,2)] &&
+    if (scale == 1) require(pixel(128,58) == background && pixel(128,59) == colors[shades.translate(0,2)] &&
           pixel(128,81) == colors[shades.translate(0,31)] && pixel(128,82) == colors[shades.translate(0,34)] &&
           pixel(128,104) == colors[shades.translate(0,63)] && pixel(128,105) == background, "Reduced vertical phase and edges");
     objects[0].alternate = true;
     std::fill(frame.pixels.begin(),frame.pixels.end(),background);
     draw();
-    check(pixel(128,81) == colors[255] && pixel(128,82) == background &&
+    require(pixel(128,81) == colors[255] && pixel(128,82) == background &&
           pixel(129,82) == colors[255], "Alternate logical parity");
 }
 
@@ -109,7 +121,7 @@ void compare_actor_animation(woe::LevelAssets& assets,woe::LevelRenderer& scene,
     const woe::SpriteBatch empty{measured,none};
     const auto background=scene.render(radView,woe::Shading::original_static,&empty).pixels;
     auto sample=[&](unsigned state,unsigned phase) {
-        check(rad.dispatch()==state && rad.group()==phase,"Unexpected Rad-out sequence");
+        require(rad.dispatch()==state && rad.group()==phase,"Unexpected Rad-out sequence");
         const auto record=rad.raw;
         auto pixels=draw(radView);
         // N_NORM:2ECBh in DOSBox-X, heading 800h and actor orientation 6.
@@ -120,13 +132,15 @@ void compare_actor_animation(woe::LevelAssets& assets,woe::LevelRenderer& scene,
             assets.level.attribute(rad.cell_x(),rad.cell_y(),0),{},false,{}}};
         const woe::SpriteBatch isolated{measured,onlyRad};
         const auto expected=scene.render(radView,woe::Shading::original_static,&isolated).pixels;
+        require(pixels.size() == expected.size() && background.size() == expected.size(),
+                "Actor isolation frame dimensions");
         unsigned opaque=0;
         for (std::size_t i=0;i<expected.size();++i) if (expected[i]!=background[i]) {
             ++opaque;
-            check(pixels[i]==expected[i],"Visible Rad-out differs from the DOS-selected image");
+            require(pixels[i]==expected[i],"Visible Rad-out differs from the DOS-selected image");
         }
-        check(opaque>0,"Rad-out must be visible");
-        check(rad.raw==record,"Presentation changed the live actor");
+        require(opaque>0,"Rad-out must be visible");
+        require(rad.raw==record,"Presentation changed the live actor");
     };
     sample(2,0);
     auto advance=[&](unsigned ticks,unsigned state,unsigned phase) {
@@ -146,20 +160,20 @@ void compare_actor_animation(woe::LevelAssets& assets,woe::LevelRenderer& scene,
 
 #ifdef WOE_GPU
 void compare_metal(const std::filesystem::path& directory, int scale) {
-    check(SDL_Init(SDL_INIT_VIDEO), SDL_GetError());
+    using woe_test::require_sdl;
     const woe::Viewport view(scale);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Sprite comparison",view.width(),view.height(),SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
-    check(bool(window),SDL_GetError());
+    require_sdl(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> presenter(
         vortex::gpu::createPresenter(window.get(),SDL_GPU_SHADERFORMAT_MSL),SDL_DestroyRenderer);
-    check(bool(presenter),SDL_GetError());
+    require_sdl(bool(presenter));
     std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> texture(SDL_CreateTexture(presenter.get(),
         SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_TARGET,view.width(),view.height()),SDL_DestroyTexture);
-    check(bool(texture),SDL_GetError());
+    require_sdl(bool(texture));
     auto* target=static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(texture.get()),
         SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
-    check(target,SDL_GetError());
+    require_sdl(target);
     auto assets = woe::LevelAssets::load(directory);
     woe::LevelRenderer scene(assets,2,scale);
     scene.initialize_gpu(vortex::gpu::presenterDevice(presenter.get()));
@@ -185,20 +199,23 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     auto compare = [&](woe::CameraPose camera, woe::Shading shading, const woe::SpriteBatch* override) {
         const auto expected = scene.render(camera, shading, override).pixels;
         if (override)
-            check(expected != scene.render(camera, shading).pixels, "Synthetic sprites must be visible");
+            require(expected != scene.render(camera, shading).pixels, "Synthetic sprites must be visible");
         scene.render_gpu(target, camera, shading, override);
-        check(SDL_SetRenderTarget(presenter.get(),texture.get()),SDL_GetError());
+        require_sdl(SDL_SetRenderTarget(presenter.get(),texture.get()));
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> raw(
             SDL_RenderReadPixels(presenter.get(),nullptr),SDL_DestroySurface);
-        check(bool(raw),SDL_GetError());
+        require_sdl(bool(raw));
         std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> pixels(
             SDL_ConvertSurface(raw.get(),SDL_PIXELFORMAT_RGBA8888),SDL_DestroySurface);
-        check(bool(pixels),SDL_GetError());
+        require_sdl(bool(pixels));
+        require(pixels->w == view.width() && pixels->h == view.height() &&
+              expected.size() == woe_test::frame_pixel_count(view.width(), view.height()),
+              "CPU/Metal frame dimensions");
         for (int y=0;y<view.height();++y) {
             const auto* row=reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(pixels->pixels)+y*pixels->pitch);
-            check(std::equal(row,row+view.width(),expected.begin()+y*view.width()),"CPU/Metal RGBA mismatch");
+            require(std::equal(row,row+view.width(),expected.begin()+y*view.width()),"CPU/Metal RGBA mismatch");
         }
-        check(SDL_SetRenderTarget(presenter.get(),nullptr),SDL_GetError());
+        require_sdl(SDL_SetRenderTarget(presenter.get(),nullptr));
         return expected;
     };
     for (auto shading : {woe::Shading::original_static, woe::Shading::unshaded})
@@ -217,16 +234,16 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     const auto activeField = scene.render(fieldPanel).pixels;
     scene.render_gpu(target, fieldControl);
     const auto selected = scene.use_targets();
-    check(selected.wall && selected.wall->x == 83 && selected.wall->y == 36 && selected.wall->face == 3,
+    require(selected.wall && selected.wall->x == 83 && selected.wall->y == 36 && selected.wall->face == 3,
           "Metal center wall target");
     assets.level.update_interaction(4, true, selected);
-    check(assets.level.attribute(83,36,3) == 0x54, "Metal field switch");
+    require(assets.level.attribute(83,36,3) == 0x54, "Metal field switch");
     compare(fieldControl, woe::Shading::original_static, nullptr);
-    check(scene.render(fieldPanel).pixels != activeField, "Linked field texture stayed visible");
+    require(scene.render(fieldPanel).pixels != activeField, "Linked field texture stayed visible");
     compare(fieldPanel, woe::Shading::original_static, nullptr);
     for (int i = 0; i < 64; ++i) assets.level.update_interaction(4,false,{});
-    check(assets.level.update_interaction(4,true,selected), "Repeated field use was not handled");
-    check(assets.level.attribute(83,36,3) == 0x3a, "Reactivated wall appearance");
+    require(assets.level.update_interaction(4,true,selected), "Repeated field use was not handled");
+    require(assets.level.attribute(83,36,3) == 0x3a, "Reactivated wall appearance");
     compare(fieldControl, woe::Shading::original_static, nullptr);
     compare(fieldPanel, woe::Shading::original_static, nullptr);
     compare_actor_animation(assets,scene,directory,[&](woe::CameraPose camera) {
@@ -248,8 +265,8 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
 int main(int argc, char** argv) try {
 #ifdef WOE_GPU
     if (argc==3 && std::string(argv[2])=="--metal") {
+        TestVideo video(true);
         for (int scale = 1; scale <= 5; ++scale) compare_metal(std::filesystem::path(argv[1]).parent_path(),scale);
-        SDL_Quit();
         return 0;
     }
 #endif
@@ -266,11 +283,9 @@ int main(int argc, char** argv) try {
         woe::LevelRenderer renderer(assets, 2);
         // Original VGA frames with only the requested node families dispatched.
         auto check_dos_frame = [&](std::optional<woe::CameraPose> pose, std::uint64_t reference) {
-            std::uint64_t rgb = 14695981039346656037ull;
-            for (auto pixel : renderer.render(pose,woe::Shading::original_static,nullptr,woe::LevelObjects::sprites_only).pixels)
-                for (int shift : {24,16,8})
-                    rgb = (rgb ^ ((pixel >> shift) & 255)) * 1099511628211ull;
-            check(rgb == reference, "DOS level sprite frame");
+            const auto frame = renderer.render(pose, woe::Shading::original_static, nullptr,
+                                               woe::LevelObjects::sprites_only);
+            require(woe_test::rgb_digest(frame.pixels) == reference, "DOS level sprite frame");
         };
         check_dos_frame(std::nullopt, 0xe2348156ba3cbd24ull);
         check_dos_frame(woe::CameraPose{0x4f8000,0x038000,1024}, 0x746dcb581e7f4328ull);
@@ -288,10 +303,10 @@ int main(int argc, char** argv) try {
         const woe::SpriteBatch empty_batch{bank, empty};
         const auto before = renderer.render(pose, woe::Shading::original_static, &empty_batch);
         auto after = renderer.render(pose, woe::Shading::original_static, &batch);
-        check(after.pixels != before.pixels, "LevelRenderer post-wall pass");
+        require(after.pixels != before.pixels, "LevelRenderer post-wall pass");
         image.indices.assign(4096, 0);
         after = renderer.render(pose, woe::Shading::original_static, &batch);
-        check(after.pixels == before.pixels, "Transparent sprite preserves the world frame");
+        require(after.pixels == before.pixels, "Transparent sprite preserves the world frame");
         compare_actor_animation(assets,renderer,directory,[&](woe::CameraPose camera) {
             return renderer.render(camera).pixels;
         });

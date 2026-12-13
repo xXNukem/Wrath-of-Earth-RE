@@ -1,15 +1,18 @@
 #include "resources/weapon_catalog.h"
+#include "resources/dos_data.h"
+
+#include <array>
 #include <charconv>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace woe {
 namespace {
 using Tables = std::array<std::uint8_t,0x5839>;
-
-unsigned word(const Tables& fs,unsigned address) {
-    return fs.at(address) | (unsigned(fs.at(address+1))<<8);
-}
 
 // The F3 catalog has its own bounds within the executable's FS data segment.
 std::string label(const Tables& fs,unsigned& address,unsigned end,std::vector<std::uint8_t>& glyphs) {
@@ -56,14 +59,14 @@ WeaponGuidance guidance(const std::string& text) {
 WeaponCatalog load_weapon_catalog(const std::filesystem::path& executable) {
     std::ifstream file(executable,std::ios::binary);
     Tables fs;
-    file.seekg(0xf9c0);
+    file.seekg(dos_data::fs_base);
     if (!file.read(reinterpret_cast<char*>(fs.data()),fs.size()))
         throw std::runtime_error("Incomplete WOE.EXE weapon tables");
     const auto shots=read_projectile_catalog(file);
     WeaponCatalog catalog{};
     for (unsigned id=0;id<catalog.size();++id) {
         auto& weapon=catalog[id];
-        unsigned name=word(fs,0x50fa+2*id), stats=word(fs,0x51dc+2*id);
+        unsigned name=dos_data::word(fs, 0x50fa+2*id), stats=dos_data::word(fs, 0x51dc+2*id);
         if (name<0x5108 || stats<0x51ea) throw std::runtime_error("Invalid F3 weapon directory");
         weapon.name=label(fs,name,0x51a4,weapon.nameGlyphs);
         weapon.range=number(label(fs,stats,0x5294,weapon.fieldGlyphs[0]));
@@ -71,13 +74,13 @@ WeaponCatalog load_weapon_catalog(const std::filesystem::path& executable) {
         const auto displayed=number(label(fs,stats,0x5294,weapon.fieldGlyphs[2]));
         weapon.ammunitionLabel=label(fs,stats,0x5294,weapon.fieldGlyphs[3]);
         weapon.relativePower=number(label(fs,stats,0x5294,weapon.fieldGlyphs[4]));
-        weapon.reloadTicks=word(fs,0x1f0e + 2*id);
+        weapon.reloadTicks=dos_data::word(fs, 0x1f0e + 2*id);
         if (weapon.reloadTicks!=4ull*displayed) throw std::runtime_error("Inconsistent F3 reload time");
-        weapon.cost=word(fs,0x1f32+2*id);
+        weapon.cost=dos_data::word(fs, 0x1f32+2*id);
         static_cast<ProjectileDefinition&>(weapon)=shots[id];
         weapon.sightSelector=fs[0x5294+id];
         const auto pointer=0x1f18+4*id;
-        weapon.supply=id==0 ? WeaponSupply::unlimited : supply(word(fs,pointer) | (word(fs,pointer+2)<<16));
+        weapon.supply=id==0 ? WeaponSupply::unlimited : supply(dos_data::dword(fs, pointer));
     }
     return catalog;
 }

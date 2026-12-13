@@ -2,6 +2,8 @@
 #include "geometry/viewport.h"
 #include "resources/shade_tables.h"
 #include "resources/panorama.h"
+
+#include <optional>
 #include <stdexcept>
 
 namespace woe {

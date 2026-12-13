@@ -4,6 +4,9 @@
 #include "resources/sprites.h"
 #include "render/sprites/sprite_raster.h"
 
+#include <cstdint>
+#include <vector>
+
 namespace woe {
 struct ItemCatalog;
 class LevelSprites {

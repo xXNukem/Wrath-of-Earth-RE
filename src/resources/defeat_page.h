@@ -1,5 +1,9 @@
 #pragma once
 #include "resources/normal_palette.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace woe {
@@ -17,7 +21,8 @@ public:
     std::vector<std::uint8_t> indices;
     std::array<std::uint32_t,256> colors;
 private:
-    const DefeatGraphics& graphics_;
+    // Offsets and palette are a snapshot. The source graphics can expire after construction.
+    decltype(DefeatGraphics::frames) frames_;
     std::vector<std::uint8_t> animation_;
     void draw(const std::vector<std::uint8_t>&,std::size_t offset,std::size_t end,unsigned x,unsigned y);
 };

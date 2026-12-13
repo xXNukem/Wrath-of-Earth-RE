@@ -5,18 +5,28 @@
 #include "geometry/camera.h"
 #include "world/level.h"
 #include <vortex/core/geometry/box_contact.h>
+
 #include <algorithm>
-#include <cmath>
+#include <cstdint>
+#include <optional>
+#include <vector>
 
 namespace woe {
-void WeaponSight::update(unsigned weapon,unsigned selector,const std::vector<SightCandidate>& candidates,bool step) {
+namespace {
+vortex::effects::LockMode lock_mode(unsigned weapon, unsigned selector) {
     using vortex::effects::LockMode;
+    if (weapon == 6) return LockMode::multiple;
+    if (!selector) return LockMode::fixed;
+    return selector == 2 ? LockMode::snap : LockMode::track;
+}
+}
+
+void WeaponSight::update(unsigned weapon,unsigned selector,const std::vector<SightCandidate>& candidates,bool step) {
     // A41Ah selects acquisition mode. A4C2h retains a prospective target
     // independently of the confirmed lock. F2 excludes allies only in salvos.
-    const auto mode=weapon==6 ? LockMode::multiple : !selector ? LockMode::fixed :
-                    selector==2 ? LockMode::snap : LockMode::track;
+    const auto mode = lock_mode(weapon, selector);
     acquire({256,128,16,8,4},mode,selection==weapon,step,candidates,[](const auto& c) {
-        const bool eligible=c.depth>0x11f9a;
+        const bool eligible = c.depth > SightCandidate::depth_threshold;
         return vortex::effects::TargetColumn{c.column,true,eligible,eligible && !c.friendly};
     });
     selection=weapon;

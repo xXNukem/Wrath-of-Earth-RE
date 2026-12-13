@@ -11,6 +11,8 @@ class Panorama;
 
 vortex::first_person::IndexedGridView grid_view(const GridResources&,const PlaneTables&,const Panorama&,
     CameraPose,Viewport);
+// One hit per physical column and a full viewport of pixels. An empty
+// ceiling_zero disables coverage output. Otherwise supply the upper half.
 void render_horizontal_planes(RscArchive& archive, const Level& level, const NormalPalette& palette,
                               const TextureSlots& textures, const Panorama& sky, CameraPose pose, ColumnRay forward,
                               const VisitedCells& visited, vortex::first_person::RenderWorkers& workers,

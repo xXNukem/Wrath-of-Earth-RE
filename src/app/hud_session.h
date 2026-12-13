@@ -1,13 +1,22 @@
 #pragma once
-#include "render/hud_panel_playback.h"
 #include "app/campaign_presentation.h"
-#include "resources/hud_resources.h"
-#include "resources/game_random.h"
 #include "render/hud_page.h"
+#include "render/hud_panel_playback.h"
 #include "render/hud_portrait.h"
+#include "resources/game_random.h"
+#include "resources/hud_resources.h"
 #include "world/camera_pose.h"
-#include <deque>
+
+#include <vortex/core/rational_time.h>
 #include <vortex/core/timeline.h>
+#include <vortex/input/pointer.h>
+
+#include <array>
+#include <cstdint>
+#include <deque>
+#include <functional>
+#include <optional>
+#include <vector>
 
 namespace woe {
 class HudSession {
@@ -58,12 +67,17 @@ private:
     bool startBlack_{};
     HudFace face_;
     vortex::SampleInterval portraitInterval_;
-    std::array<std::optional<HudCommand>,8> messages_;
+    static constexpr unsigned messageSlots = 8;
+    std::array<std::optional<HudCommand>, messageSlots> messages_;
     unsigned head_{},tail_{};
     enum class Message { noise,display,hold,remove,idle };
     vortex::StageSequence<Message,std::uint64_t> message_{Message::idle};
     std::uint64_t serial_{};
     void execute();
+    void begin_conversation(HudCommand& command);
+    void begin_fade(int screen);
+    bool select_button(HudAction action);
+    void activate_button(HudAction action, unsigned event, CameraPose pose);
     void step_page(bool confirm);
     void begin_message();
     void step_message(unsigned ticks);

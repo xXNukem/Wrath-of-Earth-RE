@@ -1,13 +1,21 @@
 #pragma once
-#include <vortex/core/geometry/grid_contact.h>
-#include <vortex/core/rational_time.h>
-#include <vortex/core/graphics/indexed_light_grid.h>
 #include "resources/level_data.h"
 #include "world/projectiles.h"
 #include "world/doors.h"
 #include "world/level_script.h"
-#include <utility>
+
+#include <vortex/core/geometry/grid_contact.h>
+#include <vortex/core/rational_time.h>
+#include <vortex/core/graphics/indexed_light_grid.h>
+
+#include <array>
+#include <cstdint>
 #include <functional>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
 namespace woe {
 class CombatLighting;
 struct ActorStep;
@@ -47,6 +55,7 @@ public:
         return std::array<unsigned,2>{session_->variables[509],session_->variables[510]};
     }
     void place_actor(unsigned ordinal,std::int32_t x,std::int32_t y);
+    static constexpr unsigned animation_interval = 60; // IRQ ticks per object cycle.
     void accrue_animation_ticks(std::uint16_t);
     bool sample_animations(CameraPose); // True when D8DEh advances the common object descriptors.
     bool device_ready(unsigned id) const;

@@ -3,9 +3,13 @@
 #include "resources/actor_catalog.h"
 #include "resources/game_random.h"
 #include <vortex/core/geometry/grid_contact.h>
+
 #include <algorithm>
+#include <cstdint>
 #include <cstdlib>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace woe {
 namespace {
@@ -34,49 +38,40 @@ Sight sight_line(const Level& level, const EntitySpriteInstance& actor, const Ac
 
 class ActorUpdate {
 public:
-    ActorUpdate(EntitySpriteInstance& actor, Level& level, const ActorStep& step,std::optional<unsigned> ordinal)
-        : a(actor), world(level), s(step), owner(ordinal), profile(s.catalog.profile(level.number(),actor.base())),
-          dx(std::int64_t(actor.x())-step.player.x), dy(std::int64_t(actor.y())-step.player.y) {}
+    ActorUpdate(EntitySpriteInstance& source, Level& level, const ActorStep& input, std::optional<unsigned> ordinal)
+        : actor(source), world(level), step(input), owner(ordinal),
+          profile(input.catalog.profile(level.number(), source.base())),
+          dx(std::int64_t(source.x()) - input.player.x), dy(std::int64_t(source.y()) - input.player.y) {}
 
     ActorDecision run() {
-        if (a.dispatch()&8) {
-            const auto time=a.direction_timer();
-            a.set_direction_timer(time-s.ticks);
-            if (time<s.ticks) {
-                a.raw[15]=a.raw[17]=0;
-                a.set_direction_timer(1);
-                blocked_actor(a,s);
-                return decision;
-            }
-            if (world.doors.state(a.door_link()/9)!=0x20u) return decision;
-            a.raw[15]&=7;
-            a.raw[17]=0;
+        if (actor.dispatch() & 8) {
+            if (!resume_from_door()) return decision;
             // EDD8h resumes inside states 1 and 2, bypassing their entry rolls.
-            if (a.dispatch()==active) { patrol(false); return decision; }
-            if (a.dispatch()==pursuit) { pursue(false); return decision; }
+            if (actor.dispatch()==active) { patrol(false); return decision; }
+            if (actor.dispatch()==pursuit) { pursue(false); return decision; }
         }
-        switch (a.dispatch()) {
+        switch (actor.dispatch()) {
         case idle:
-            if (!a.movement_repeats()) profile_roll();
-            if ((a.flags()&0xc0)==0xc0) break;
-            if (a.attack_selector()<0x80 && !near(0x200000)) break;
-            if (a.flags()&0x40) {
-                if (a.attack_selector()<0x80 && (a.flags()&4) &&
-                    !s.catalog.detects(a.orientation(),sector(true))) break;
+            if (!actor.movement_repeats()) profile_roll();
+            if ((actor.flags()&0xc0)==0xc0) break;
+            if (actor.attack_selector()<0x80 && !near(0x200000)) break;
+            if (actor.flags()&0x40) {
+                if (actor.attack_selector()<0x80 && (actor.flags()&4) &&
+                    !step.catalog.detects(actor.orientation(),sector(true))) break;
                 // E3D3: stationary observers jump directly to the sight test.
-                if (a.movement_repeats()) a.raw[15]=pursuit;
-                pursue(a.movement_repeats()!=0);
+                if (actor.movement_repeats()) actor.raw[15]=pursuit;
+                pursue(actor.movement_repeats()!=0);
                 break;
             }
-            a.raw[15]=active;
+            actor.raw[15]=active;
             [[fallthrough]];
         case active:
             profile_roll();
-            if (a.allied() || !near(0x200000)) {
+            if (actor.allied() || !near(0x200000)) {
                 patrol(true);
                 break;
             }
-            a.raw[15]=pursuit;
+            actor.raw[15]=pursuit;
             [[fallthrough]];
         case pursuit:
             pursue(true);
@@ -89,9 +84,9 @@ public:
     }
 
 private:
-    EntitySpriteInstance& a;
+    EntitySpriteInstance& actor;
     Level& world;
-    const ActorStep& s;
+    const ActorStep& step;
     const std::optional<unsigned> owner;
     const ActorProfile& profile;
     const std::int64_t dx,dy;
@@ -99,19 +94,44 @@ private:
 
     bool near(int distance) const { return std::abs(dx)<=distance && std::abs(dy)<=distance; }
 
+    // SUB on a 16-bit timer wraps before the branch. Equality clears the
+    // timer and only a borrow triggers a new decision.
+    bool direction_expired() {
+        const auto timer = actor.direction_timer();
+        actor.set_direction_timer(static_cast<std::uint16_t>(timer - step.ticks));
+        return timer < step.ticks;
+    }
+
+    bool resume_from_door() {
+        if (direction_expired()) {
+            set_phase_zero(idle);
+            actor.set_direction_timer(1);
+            blocked_actor(actor, step);
+            return false;
+        }
+        const auto panel = actor.door_link() / PanelInstance::stride;
+        if (world.doors.state(panel) != 0x20u) return false;
+        actor.raw[15] &= 7;
+        actor.raw[17] = 0;
+        return true;
+    }
+
     void patrol(bool maintainDoor) {
-        if (maintainDoor) world.doors.maintain_actor_link(a,true,world);
-        const auto centered=[](int coordinate) { return std::uint16_t(coordinate-0x7000)<0x2000; };
-        if (centered(a.x()) && centered(a.y())) {
-            const unsigned signal=world.attribute(a.cell_x(),a.cell_y(),9)&15;
-            if (signal>=1 && signal<=8 && signal-1!=a.orientation()) {
-                a.raw[18]=signal-1;
-                a.set_position((a.cell_x()<<16)+0x8000,(a.cell_y()<<16)+0x8000);
+        if (maintainDoor) world.doors.maintain_actor_link(actor,true,world);
+        const auto centered = [](std::int32_t coordinate) {
+            const auto fraction = static_cast<std::uint16_t>(coordinate);
+            return fraction >= 0x7000 && fraction < 0x9000;
+        };
+        if (centered(actor.x()) && centered(actor.y())) {
+            const unsigned signal=world.attribute(actor.cell_x(),actor.cell_y(),9)&15;
+            if (signal>=1 && signal<=8 && signal-1!=actor.orientation()) {
+                actor.raw[18]=signal-1;
+                actor.set_position((actor.cell_x()<<16)+0x8000,(actor.cell_y()<<16)+0x8000);
             }
         }
         // E574h compares the coordinates sampled before snapping to the cell centre.
         if (near(0x9999)) set_phase_zero(idle);
-        else decision.move=a.movement_repeats()!=0;
+        else decision.move=actor.movement_repeats()!=0;
     }
 
     unsigned sector(bool visualGate=false) const {
@@ -126,110 +146,118 @@ private:
 
     void profile_roll() {
         // F340h consumes the shared cursor even when its presentation is silent.
-        if (!profile.raw[11] && s.gameplay.next()<=10) s.gameplay.next();
+        if (!profile.raw[11] && step.gameplay.next()<=10) step.gameplay.next();
     }
 
     void set_phase_zero(Dispatch state) {
-        a.raw[15]=state;
-        a.raw[17]=0;
+        actor.raw[15]=state;
+        actor.raw[17]=0;
     }
 
-    unsigned retry() {
-        return 1+((512u+s.gameplay.next())>>(s.difficulty&31));
+    std::uint16_t retry_delay() {
+        return static_cast<std::uint16_t>(1 + ((512u + step.gameplay.next()) >> (step.difficulty & 31)));
     }
 
     void start_attack() {
         set_phase_zero(attacking);
-        a.set_action_timer(0);
+        actor.set_action_timer(0);
+    }
+
+    static std::uint8_t orientation(unsigned angle, bool reverse) {
+        const auto direction = ((angle + 0xd0) & 255) >> 5;
+        return static_cast<std::uint8_t>((direction + (reverse ? 4 : 0)) & 7);
     }
 
     void turn(bool contact) {
-        if (s.ecm) a.raw[18]=s.gameplay.next()&7;
+        if (step.ecm) actor.raw[18]=step.gameplay.next()&7;
         else {
-            unsigned angle=s.catalog.bearing(sector());
-            if (!contact) angle+=s.heading.next();
-            a.raw[18]=((((angle+0xd0)&255)>>5) + ((a.flags()&0x10) ? 4 : 0))&7;
+            unsigned angle=step.catalog.bearing(sector());
+            if (!contact) angle+=step.heading.next();
+            actor.raw[18] = orientation(angle, (actor.flags() & 0x10) != 0);
         }
-        a.set_direction_timer(contact ? 1 : 256+2*s.heading.next());
+        actor.set_direction_timer(contact ? 1 : 256+2*step.heading.next());
     }
 
     void pursue(bool pollProfile) {
-        const bool contact=(a.flags()&0x20)!=0;
+        const bool contact = (actor.flags() & 0x20) != 0;
         // EA95h and EC77h can re-enter E630h in the same dispatch.
-        unsigned reentries=0;
+        unsigned reentries = 0;
         for (;;) {
             if (pollProfile) {
                 profile_roll();
-                world.doors.maintain_actor_link(a,true,world);
+                world.doors.maintain_actor_link(actor, true, world);
             }
             if (contact) {
-                if (dx < -0x300000 || dx>=0x300000 || dy < -0x300000 || dy>=0x300000) {
-                    set_phase_zero(idle);
-                    world.doors.maintain_actor_link(a,false,world);
-                    return;
-                }
-            } else if (!s.ecm) {
-                const auto timer=a.action_timer();
-                a.set_action_timer(timer-s.ticks);
-                if (timer<s.ticks) {
-                    switch (sight_line(world,a,s)) {
-                    case Sight::outside:
-                        set_phase_zero(idle);
-                        a.set_action_timer(1);
-                        world.doors.maintain_actor_link(a,false,world);
-                        return;
-                    case Sight::clear:
-                        start_attack();
-                        return;
-                    case Sight::blocked:
-                        a.set_action_timer(retry());
-                        a.raw[15]=a.movement_repeats() ? pursuit : idle;
-                        if (!a.movement_repeats()) return;
-                        // Only the 1024-position gameplay cursor can change before
-                        // re-entry. A full cycle without progress would loop forever.
-                        if (++reentries>1024) throw std::runtime_error("Actor retry cycle cannot expire this PIT step");
-                        pollProfile=true;
-                        continue;
-                    }
-                }
+                // The upper edges of this distance test are exclusive.
+                if (dx >= -0x300000 && dx < 0x300000 && dy >= -0x300000 && dy < 0x300000) break;
+                set_phase_zero(idle);
+                world.doors.maintain_actor_link(actor, false, world);
+                return;
             }
-            break;
+            if (step.ecm) break;
+            const auto timer = actor.action_timer();
+            actor.set_action_timer(static_cast<std::uint16_t>(timer - step.ticks));
+            if (timer >= step.ticks) break;
+
+            switch (sight_line(world, actor, step)) {
+            case Sight::outside:
+                set_phase_zero(idle);
+                actor.set_action_timer(1);
+                world.doors.maintain_actor_link(actor, false, world);
+                return;
+            case Sight::clear:
+                start_attack();
+                return;
+            case Sight::blocked:
+                actor.set_action_timer(retry_delay());
+                actor.raw[15] = actor.movement_repeats() ? pursuit : idle;
+                if (!actor.movement_repeats()) return;
+                // Only the 1024-position gameplay cursor can change before
+                // re-entry. A full cycle without progress would loop forever.
+                if (++reentries > 1024) throw std::runtime_error("Actor retry cycle cannot expire this PIT step");
+                pollProfile = true;
+                break;
+            }
         }
-        if (!a.movement_repeats()) return;
-        const auto timer=a.direction_timer();
-        a.set_direction_timer(timer-s.ticks);
-        if (timer<s.ticks) turn(contact);
+
+        if (!actor.movement_repeats()) return;
+        if (direction_expired()) turn(contact);
         if (near(0x9999)) {
-            if (contact) { start_attack(); return; }
-            a.raw[18]=((((s.catalog.bearing(sector())+0xd0)&255)>>5)+4)&7;
-            a.set_direction_timer(256+2*s.heading.next());
+            if (contact) {
+                start_attack();
+                return;
+            }
+            actor.raw[18] = orientation(step.catalog.bearing(sector()), true);
+            actor.set_direction_timer(256 + 2 * step.heading.next());
         }
-        decision.move=true;
+        decision.move = true;
+    }
+
+    void strike() {
+        if (!(actor.flags() & 0x20)) {
+            decision.attack = ActorAttack::projectileAtPlayer;
+            if (owner) world.projectiles.fire_actor(*owner, actor, step.catalog.projectile(actor.attack_selector()), step.player);
+            return;
+        }
+        if (dx < -0xe665 || dx > 0xe666 || dy < -0xe665 || dy > 0xe666) return;
+        decision.attack = ActorAttack::contactWithPlayer;
+        if (!owner) return;
+        const auto argument = step.catalog.contact_argument(profile.contact_class());
+        world.report_hit({AttackHitKind::contact, owner, {}, argument, step.player.x, step.player.y},
+                         step.catalog.projectile(argument).power, step.hitPlayer);
     }
 
     void attack_phase() {
-        world.doors.maintain_actor_link(a,false,world);
-        unsigned marks=a.action_timer();
-        if (a.group()==profile.raw[3]) marks|=1;
-        const bool strike=a.group()==profile.action_frame() && !(marks&2);
-        if (strike) marks|=2;
-        a.set_action_timer(marks);
-        if (strike) {
-            if (!(a.flags()&0x20)) {
-                decision.attack=ActorAttack::projectileAtPlayer;
-                if (owner) world.projectiles.fire_actor(*owner,a,s.catalog.projectile(a.attack_selector()),s.player);
-            } else if (dx>=-0xe665 && dx<=0xe666 && dy>=-0xe665 && dy<=0xe666) {
-                decision.attack=ActorAttack::contactWithPlayer;
-                if (owner) {
-                    const auto argument=s.catalog.contact_argument(profile.contact_class());
-                    world.report_hit({AttackHitKind::contact,owner,{},argument,s.player.x,s.player.y},
-                                     s.catalog.projectile(argument).power,s.hitPlayer);
-                }
-            }
-        }
-        if (a.group()==a.raw[0x0a]) {
-            set_phase_zero(a.movement_repeats() ? pursuit : idle);
-            a.set_action_timer(retry());
+        world.doors.maintain_actor_link(actor,false,world);
+        std::uint16_t marks = actor.action_timer();
+        if (actor.group()==profile.raw[3]) marks|=1;
+        const bool firstStrike = actor.group() == profile.action_frame() && !(marks & 2);
+        if (firstStrike) marks |= 2;
+        actor.set_action_timer(marks);
+        if (firstStrike) strike();
+        if (actor.group()==actor.raw[0x0a]) {
+            set_phase_zero(actor.movement_repeats() ? pursuit : idle);
+            actor.set_action_timer(retry_delay());
             pursue(true);
         }
     }

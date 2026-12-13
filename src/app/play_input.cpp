@@ -1,10 +1,21 @@
 #include "app/play_input.h"
-#include "world/level.h"
 #include "world/actor_decision.h"
+#include "world/level.h"
+
 #include <SDL3/SDL_timer.h>
+
 #include <algorithm>
+#include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace woe {
+namespace {
+bool same_cell(const GroundObject& object, CameraPose player) {
+    return object.raw[1] == (player.x >> 16) && object.raw[2] == (player.y >> 16);
+}
+}
+
 void PlaySimulation::reset(std::uint64_t now) {
     clock_.reset(now);
     keys_.clear();
@@ -48,7 +59,8 @@ void PlaySimulation::advance(std::uint64_t now) {
     if ((result_ && !modal()) || ready_to_load()) return;
     // One IRQ per paced image or four per game update. Stop before
     // consuming the next tick until the outgoing image has been seen.
-    clock_.run(now,1000000000,[&]() -> std::uint16_t {
+    constexpr std::uint64_t nanosecondsPerSecond = 1000000000;
+    clock_.run(now, nanosecondsPerSecond, [&]() -> std::uint16_t {
         if (!hud_ || !hud_->campaign.display_paced()) return 4u;
         return hud_->campaign.frame_pending() ? 0u : 1u;
     },[&](std::uint16_t ticks){return update(ticks);});
@@ -66,7 +78,7 @@ bool PlaySimulation::update(std::uint16_t ticks) {
         finish(2);
         return false;
     }
-    if (level_.sample_animations(pose())) itemAnimationTicks_+=60;
+    if (level_.sample_animations(pose())) itemAnimationTicks_ += Level::animation_interval;
     level_.accrue_animation_ticks(ticks);
     level_.advance_countdown(ticks);
     session_.weapons.advance(ticks);
@@ -93,6 +105,14 @@ bool PlaySimulation::update(std::uint16_t ticks) {
                    [this](CameraPose p){ return level_.update_cell(p); });
     apply_reposition();
     if (level_.requested_level()) return false;
+
+    update_actors_and_scripts(ticks);
+    if (result_) return false;
+    if (modal()) return true;
+    return update_environment(ticks);
+}
+
+void PlaySimulation::update_actors_and_scripts(std::uint16_t ticks) {
     const auto pose = player_.pose();
     const PlayerHitHandler hitPlayer=[this](std::int8_t power) {
         const auto lost=session_.player.take_hit(power,session_.random,session_.inventory);
@@ -108,10 +128,13 @@ bool PlaySimulation::update(std::uint16_t ticks) {
     apply_reposition();
     auto periodic=level_.take_hud_commands();
     if (!periodic.empty() && !session_.player.dead()) submit(std::move(periodic));
-    if (result_) return false;
-    if (modal()) return true;
-    const unsigned x=player_.pose().x>>16, y=player_.pose().y>>16;
-    if (x<128 && y<128) {
+}
+
+bool PlaySimulation::update_environment(std::uint16_t ticks) {
+    const auto here = pose();
+    const unsigned x = here.x >> 16, y = here.y >> 16;
+    const bool inside = x < 128 && y < 128;
+    if (inside) {
         const auto ecm=session_.player.ecm_intervals();
         if (session_.player.environment_due(ticks)) {
             if (const auto source=level_.sample_launcher())
@@ -122,7 +145,7 @@ bool PlaySimulation::update(std::uint16_t ticks) {
     }
     // 1D2Bh follows the suit update, even on the pass that took the lethal hit.
     if (session_.player.dead()) { finish(2); return false; }
-    if (x<128 && y<128) collect_automatic();
+    if (inside) collect_automatic();
     return true;
 }
 
@@ -153,9 +176,10 @@ void PlaySimulation::pickup() {
     auto& ground=level_.ground_objects();
     if (ground.empty()) return;
     const auto here=pose();
+    // A manual pickup skips automatic items, even if they precede the selected item.
     const auto it=std::find_if(ground.begin(),ground.end(),[&](const GroundObject& object) {
         const auto& item=items_.items.at(object.id());
-        return object.raw[1]==(here.x>>16) && object.raw[2]==(here.y>>16) && item.admitted && !item.automatic;
+        return same_cell(object, here) && item.admitted && !item.automatic;
     });
     unsigned id=0xfa;
     if (it!=ground.end()) {
@@ -221,7 +245,7 @@ void PlaySimulation::collect_automatic() {
     const auto id=it->id();
     const auto& item=items_.items.at(id);
     if (!item.automatic) return;
-    const unsigned gain=unsigned(item.magnitude)<<8;
+    const auto gain = static_cast<std::uint16_t>(item.magnitude << 8);
     bool consumed;
     if (item.effect==2) consumed=session_.player.recharge(gain);
     else if (item.effect>=4 && item.effect<=6) consumed=session_.player.heal(gain);
@@ -341,7 +365,7 @@ void PlaySimulation::fire() {
 
 void PlaySimulation::enable_weapon_replay() {
     weaponReplay_=true;
-    for (unsigned id:{0,2,3})
+    for (unsigned id : {0u, 2u, 3u})
         for (int pickup=0;pickup<4;++pickup) session_.weapons.collect_ammo(items_.items[id]);
     if (hud_) hud_->select(HudMode::attack);
 }
@@ -364,57 +388,99 @@ void PlaySimulation::key(SDL_Scancode code,bool down) {
     }
     if (down && code==SDL_SCANCODE_T) { talk(); return; }
     if (down && code==SDL_SCANCODE_P) { pickup(); return; }
-    // The visor may consume D/S before they can become movement commands.
+    // Update the modifiers first. A panel may consume D or S before movement sees it.
+    const bool modifier = code == SDL_SCANCODE_TAB || code == SDL_SCANCODE_R;
     if (hud_) {
-        if (code==SDL_SCANCODE_TAB || code==SDL_SCANCODE_R) keys_.update(code,down,false);
-        const bool hudControl=keys_[SDL_SCANCODE_TAB];
-        if (down) {
-            if (code>=SDL_SCANCODE_F1 && code<=SDL_SCANCODE_F7)
-                hud_->select(static_cast<HudMode>(code-SDL_SCANCODE_F1));
-            if (code==SDL_SCANCODE_PAGEUP) hud_->contrast(5);
-            if (code==SDL_SCANCODE_PAGEDOWN) hud_->contrast(-5);
-            if (code==SDL_SCANCODE_INSERT) hud_->cycle_mode(1);
-            if (code==SDL_SCANCODE_DELETE) hud_->cycle_mode(-1);
-            if (code==SDL_SCANCODE_F9) hud_->previous_message();
-            if ((hud_->state.mode==HudMode::attack || hud_->state.mode==HudMode::weapons) &&
-                code>=SDL_SCANCODE_1 && code<=SDL_SCANCODE_7)
-                session_.weapons.select(code-SDL_SCANCODE_1);
-            if (hud_->state.mode==HudMode::weapons && hudControl) {
-                if (code==SDL_SCANCODE_UP) session_.weapons.cycle(1);
-                if (code==SDL_SCANCODE_DOWN) session_.weapons.cycle(-1);
-            }
-            if (hud_->state.mode==HudMode::inventory) {
-                if (code==SDL_SCANCODE_D) { drop_selected(); return; }
-                if (code==SDL_SCANCODE_U) { use_selected(); return; }
-                if (code>=SDL_SCANCODE_1 && code<=SDL_SCANCODE_0)
-                    session_.inventory.select(code-SDL_SCANCODE_1);
-                if (hudControl && code==SDL_SCANCODE_UP) session_.inventory.next();
-                if (hudControl && code==SDL_SCANCODE_DOWN) session_.inventory.previous();
-            }
-            if (hud_->state.mode==HudMode::systems) {
-                if (code>=SDL_SCANCODE_1 && code<=SDL_SCANCODE_8)
-                    hud_->state.selectedSystem=code-SDL_SCANCODE_1;
-                if (hudControl && code==SDL_SCANCODE_UP) hud_->state.selectedSystem=(hud_->state.selectedSystem+7)%8;
-                if (hudControl && code==SDL_SCANCODE_DOWN) hud_->state.selectedSystem=(hud_->state.selectedSystem+1)%8;
-            }
-            if (hud_->state.mode==HudMode::automap) {
-                if (code==SDL_SCANCODE_M) hud_->map_action(HudAction::mark,pose());
-                if (code==SDL_SCANCODE_C) hud_->map_action(HudAction::clear,pose());
-                if (code==SDL_SCANCODE_HOME || code==SDL_SCANCODE_KP_7) hud_->map_action(HudAction::centre,pose());
-                if (code==SDL_SCANCODE_S) { hud_->map_action(HudAction::scan,pose()); return; }
-                if (keys_[SDL_SCANCODE_R] && (code==SDL_SCANCODE_UP || (code==SDL_SCANCODE_R && keys_[SDL_SCANCODE_UP]))) hud_->map_action(HudAction::radius,pose());
-                if (keys_[SDL_SCANCODE_R] && (code==SDL_SCANCODE_DOWN || (code==SDL_SCANCODE_R && keys_[SDL_SCANCODE_DOWN])))
-                    sonar.adjust(-1);
-            }
-        }
+        if (modifier) keys_.update(code, down, false);
+        if (down && hud_key(code)) return;
     }
-    if (code!=SDL_SCANCODE_TAB && code!=SDL_SCANCODE_R) keys_.update(code,down,false);
+    if (!modifier) keys_.update(code, down, false);
+}
+
+bool PlaySimulation::hud_key(SDL_Scancode code) {
+    if (code >= SDL_SCANCODE_F1 && code <= SDL_SCANCODE_F7) {
+        hud_->select(static_cast<HudMode>(code - SDL_SCANCODE_F1));
+    }
+    switch (code) {
+    case SDL_SCANCODE_PAGEUP: hud_->contrast(5); break;
+    case SDL_SCANCODE_PAGEDOWN: hud_->contrast(-5); break;
+    case SDL_SCANCODE_INSERT: hud_->cycle_mode(1); break;
+    case SDL_SCANCODE_DELETE: hud_->cycle_mode(-1); break;
+    case SDL_SCANCODE_F9: hud_->previous_message(); break;
+    default: break;
+    }
+
+    const bool control = keys_[SDL_SCANCODE_TAB];
+    switch (hud_->state.mode) {
+    case HudMode::weapons:
+        if (control && code == SDL_SCANCODE_UP) session_.weapons.cycle(1);
+        if (control && code == SDL_SCANCODE_DOWN) session_.weapons.cycle(-1);
+        [[fallthrough]];
+    case HudMode::attack:
+        if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_7) {
+            session_.weapons.select(code - SDL_SCANCODE_1);
+        }
+        break;
+    case HudMode::inventory:
+        if (code == SDL_SCANCODE_D) {
+            drop_selected();
+            return true;
+        }
+        if (code == SDL_SCANCODE_U) {
+            use_selected();
+            return true;
+        }
+        if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_0) {
+            session_.inventory.select(code - SDL_SCANCODE_1);
+        }
+        if (control && code == SDL_SCANCODE_UP) session_.inventory.next();
+        if (control && code == SDL_SCANCODE_DOWN) session_.inventory.previous();
+        break;
+    case HudMode::systems: {
+        auto& selected = hud_->state.selectedSystem;
+        if (code >= SDL_SCANCODE_1 && code <= SDL_SCANCODE_8) selected = code - SDL_SCANCODE_1;
+        if (control && code == SDL_SCANCODE_UP) selected = (selected + 7) % 8;
+        if (control && code == SDL_SCANCODE_DOWN) selected = (selected + 1) % 8;
+        break;
+    }
+    case HudMode::automap: return map_key(code);
+    default: break;
+    }
+    return false;
+}
+
+bool PlaySimulation::map_key(SDL_Scancode code) {
+    switch (code) {
+    case SDL_SCANCODE_M: hud_->map_action(HudAction::mark, pose()); break;
+    case SDL_SCANCODE_C: hud_->map_action(HudAction::clear, pose()); break;
+    case SDL_SCANCODE_HOME:
+    case SDL_SCANCODE_KP_7: hud_->map_action(HudAction::centre, pose()); break;
+    case SDL_SCANCODE_S:
+        hud_->map_action(HudAction::scan, pose());
+        return true;
+    default: break;
+    }
+
+    // R can be pressed either before the direction or while it is held.
+    if (keys_[SDL_SCANCODE_R]) {
+        const auto pressed = [&](SDL_Scancode arrow) {
+            return code == arrow || (code == SDL_SCANCODE_R && keys_[arrow]);
+        };
+        if (pressed(SDL_SCANCODE_UP)) hud_->map_action(HudAction::radius, pose());
+        if (pressed(SDL_SCANCODE_DOWN)) sonar.adjust(-1);
+    }
+    return false;
 }
 
 void PlaySimulation::mouse(float dx) {
     // Relative device units, independent of logical presentation and viewport.
     if (result_) return;
     turn_.add(-dx);
+}
+
+void PlaySimulation::bind_session() {
+    level_.bind_lighting(session_.lighting);
+    level_.bind_inventory(session_.inventory, items_);
 }
 
 void PlaySimulation::enter_level(std::uint64_t now) {
@@ -425,8 +491,7 @@ void PlaySimulation::enter_level(std::uint64_t now) {
     clock_.rebase(now);
     targets_={};
     player_.arrive(level_.start_pose());
-    level_.bind_lighting(session_.lighting);
-    level_.bind_inventory(session_.inventory,items_);
+    bind_session();
     if (hud_) hud_->change_level();
     level_.initialize_script(pose());
     apply_reposition();

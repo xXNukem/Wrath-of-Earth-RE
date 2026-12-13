@@ -11,10 +11,18 @@
 #include "render/sprites/sprite_raster.h"
 
 #include <vortex/render/first_person/render_workers.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace woe {
-using namespace vortex;
+namespace first_person = vortex::first_person;
 struct LevelRenderer::State {
     const LevelAssets& assets;
     LevelSprites level_sprites;
@@ -34,7 +42,7 @@ struct LevelRenderer::State {
 #ifdef WOE_GPU
     std::unique_ptr<vortex::gpu::IndexedGridScene> gpu;
 #endif
-    first_person::GridTrace projection(CameraPose pose,Viewport target,std::vector<WallHit>& hits,IndexedLighting tables={}) {
+    first_person::GridTrace projection(CameraPose pose,Viewport target,std::vector<WallHit>& hits,vortex::IndexedLighting tables={}) {
         assets.camera.rays(pose,target,rays);
         return {wall_profile(target),wall_policy(assets.level,tables),assets.slopes.data(),assets.slopes.size(),
                 rays,visited.data(),visited.size(),hits};
@@ -44,12 +52,13 @@ struct LevelRenderer::State {
         const auto& hit=hits[view.width()/2];
         wallTarget.reset();
         if (hit.kind && static_cast<unsigned>(hit.depth) <= 0x10000) {
+            // Interaction sides and material offsets order the last two faces differently.
             unsigned side;
             switch (hit.face) {
-            case gridMinX: side = 0; break;
-            case gridMaxY: side = 1; break;
-            case gridMinY: side = 2; break;
-            case gridMaxX: side = 3; break;
+            case vortex::gridMinX: side = 0; break;
+            case vortex::gridMaxY: side = 1; break;
+            case vortex::gridMinY: side = 2; break;
+            case vortex::gridMaxX: side = 3; break;
             default: throw std::logic_error("Invalid use face");
             }
             wallTarget = WallTarget{hit.x, hit.y, side};
@@ -104,13 +113,17 @@ const std::vector<SightCandidate>& LevelRenderer::sight_candidates() const { ret
 
 std::optional<HudContact> LevelRenderer::hud_contact() const { return state_->panels.contact; }
 
-UseTargets LevelRenderer::use_targets() const { return {door_target(), state_->wallTarget, state_->panels.centeredPanels,0xff,state_->panels.centeredCells}; }
+UseTargets LevelRenderer::use_targets() const {
+    const auto& panels = state_->panels;
+    return {panels.useTarget, state_->wallTarget, panels.centeredPanels, 0xff, panels.centeredCells, {}};
+}
 
 LevelRenderer::~LevelRenderer() = default;
 
 void LevelRenderer::prepare_level(const LevelContents& next) {
     auto& s=*state_;
-    LevelSprites sprites(next.level,s.assets.commonBank->sprites);
+    const HudBank& bank = *s.assets.commonBank;
+    LevelSprites sprites(next.level, bank.sprites);
     const auto arrival=next.level.start_pose();
 #ifdef WOE_GPU
     if (s.gpu) replace_materials(*s.gpu,next.textures,next.sky,s.assets.shade_tables);

@@ -5,7 +5,7 @@ function(woe_add_vortex)
     set(VORTEX_ENABLE_SDL3 ON)
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG 542d8c7e54e99a8fa9e9ab7b3d2f4207b6fa5f60
+        GIT_TAG 814797fd66406c80bc830dd9a282bb9d29205ba7
     )
     FetchContent_MakeAvailable(vortex)
     foreach(header core/graphics/indexed_lighting.h core/graphics/indexed_runs.h

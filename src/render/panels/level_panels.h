@@ -3,7 +3,12 @@
 #include "render/hud_state.h"
 #include "render/sprites/sprite_raster.h"
 #include "render/visited_cells.h"
+#include "world/projectiles.h"
 #include <vortex/render/first_person/sprites/indexed_panels.h>
+
+#include <cstddef>
+#include <optional>
+#include <vector>
 
 namespace woe {
 class LevelPanels {

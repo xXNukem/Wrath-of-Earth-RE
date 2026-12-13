@@ -6,6 +6,11 @@
 #include <SDL3/SDL_timer.h>
 #include <vortex/core/graphics/overlay_frame.h>
 
+#include <filesystem>
+#include <memory>
+#include <optional>
+#include <utility>
+
 namespace woe {
 struct PlayLevel {
     LevelAssets assets;

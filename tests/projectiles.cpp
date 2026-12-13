@@ -1,15 +1,29 @@
+#include "test_check.h"
 #include "test_video.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
 #include "world/actor_decision.h"
 #include "app/campaign_replay.h"
-#include <iostream>
+#include "player/collision.h"
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
 
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <limits>
+#include <optional>
+#include <string_view>
+#include <utility>
+#include <vector>
+
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+using woe_test::require;
 
 void mentor_death(const std::filesystem::path& dir,bool metal) {
     PlaySession session(dir);
@@ -87,8 +101,7 @@ void mentor_replay(const std::filesystem::path& dir) {
     PlayLevel play(dir,0,{},1,1,session,helmet.shared_bank());
     auto& sim=play.simulation;
     auto& world=play.assets.level;
-    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
+    auto& hud = woe_test::attach_hud(play, session, helmet.resources());
     std::uint64_t now=0;
     prepare_replay(campaign_replay("000-mentor"),session,sim,world,now);
     auto frame=[&] {
@@ -117,30 +130,36 @@ void mentor_replay(const std::filesystem::path& dir) {
     require(world.ground_objects().size()+1==count && session.player.health>health,"Replay W collects Mentor drop");
 }
 
-void verify(const std::filesystem::path& dir,bool metal) {
-    PlaySession session(dir);
-    Helmet helmet(dir,Viewport(1));
-#ifdef WOE_GPU
-    std::optional<MetalFrames> gpu;
-#endif
-    PlayLevel play(dir,5,{},1,1,session,helmet.shared_bank());
-    auto& sim=play.simulation;
-    auto& level=play.assets.level;
-    auto& weapons=session.weapons;
-    auto& shots=level.projectiles;
-    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
+void terrain_limits(Level& level) {
+    const auto query = projectile_terrain(level);
+    const double low = std::numeric_limits<int>::min();
+    const double high = std::numeric_limits<int>::max();
+    for (double x : {high, std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()}) {
+        const auto hit = query.trace(query.context, {low, 0, 0}, {x, 0, 0});
+        require(hit && hit->surface == vortex::effects::Surface::Wall, "Invalid step escaped terrain");
+    }
+}
+
+void select_ready(PlaySimulation& sim, WeaponState& weapons, unsigned id) {
+    weapons.advance(400);
+    woe_test::tap(sim, static_cast<SDL_Scancode>(SDL_SCANCODE_1 + id));
+}
+
+void check_launches(PlayLevel& play, PlaySession& session, HudSession& hud) {
+    auto& sim = play.simulation;
+    auto& level = play.assets.level;
+    auto& shots = level.projectiles;
+    auto& weapons = session.weapons;
     const CameraPose origin{6062080,7503872,0};
     sim.relocate(origin,0);
-    auto tap=[&](SDL_Scancode code){sim.key(code,true);sim.key(code,false);};
-    auto select=[&](unsigned id){weapons.advance(400);tap(SDL_Scancode(SDL_SCANCODE_1+id));};
-    auto trigger=[&](){tap(SDL_SCANCODE_RCTRL);};
+    using woe_test::tap;
+    auto trigger=[&](){tap(sim, SDL_SCANCODE_RCTRL);};
     auto charge=[&](WeaponSupply s){return weapons.charge(s,session.player);};
-    tap(SDL_SCANCODE_LCTRL);
+    tap(sim, SDL_SCANCODE_LCTRL);
     require(shots.records().empty(),"Ctrl outside attack mode");
-    tap(SDL_SCANCODE_F2);
+    tap(sim, SDL_SCANCODE_F2);
     for (unsigned i=0;i<40;++i) hud.advance_instruments(4,level,origin);
-    select(0);
+    select_ready(sim, weapons, 0);
     trigger();
     const auto& records=shots.records();
     require(records.size()==1 && records.back().life==166 && records.back().firstFrame,"005 birth");
@@ -150,14 +169,14 @@ void verify(const std::filesystem::path& dir,bool metal) {
     require(records.size()==1 && weapons.reload_ticks()==120,"Reload blocks repeated Ctrl");
     for (int id:{0,2,3}) weapons.collect_ammo(play.assets.items.items[id]);
     for (int i=0;i<3;++i) weapons.collect_ammo(play.assets.items.items[3]);
-    for (int id=1;id<=4;++id) {
-        select(id);
+    for (unsigned id = 1; id <= 4; ++id) {
+        select_ready(sim, weapons, id);
         trigger();
         require(records.back().type==0x38+id && records.back().life==weapons.catalog[id].lifetime,"Straight launch type/life");
     }
     require(charge(WeaponSupply::battery)==0xf601 && charge(WeaponSupply::plasma)==0x3801 &&
             charge(WeaponSupply::rockets)==0x3001,"005 real launch costs");
-    select(5);
+    select_ready(sim, weapons, 5);
     trigger();
     require(records.size()==5 && !weapons.reload_ticks(),"No lock");
     const std::vector<SightCandidate> four{{0,128,0x50000,false},{1,96,0x40000,false},
@@ -167,14 +186,14 @@ void verify(const std::filesystem::path& dir,bool metal) {
     require(records.size()==6 && records.back().target==0 && charge(WeaponSupply::homing)==0xf000,"005 single lock");
     shots.advance(level,2,sim.pose());
     require(records.back().x==6055936 && records.back().y==7497728 && records.back().life==1665,"005 guided DOS substep");
-    select(6);
+    select_ready(sim, weapons, 6);
     sim.update_sight(four);
     trigger();
     require(records.size()==10 && charge(WeaponSupply::homing)==0xb004,"Four individual DOS debits");
     for (unsigned i=0;i<4;++i) require(records[6+i].target==i,"Four original 005 instances, insertion order");
     WeaponSight plasma;
     plasma.update(3,2,{four[1]},false);
-    require(plasma.column==96 && plasma.locks[0]->entity==1,"Plasma tracks before launch");
+    require(plasma.column==96 && plasma.locks[0] && plasma.locks[0]->entity==1,"Plasma tracks before launch");
     Projectiles plasmaFlight;
     weapons.advance(400);
     weapons.select(3);
@@ -187,81 +206,27 @@ void verify(const std::filesystem::path& dir,bool metal) {
             "Tracking plasma retains its launch direction after the sight moves");
     WeaponSight smart;
     smart.update(6,0,{{0,100,0x28000,true},{1,128,0x11f9a,false},four[3]},true);
-    require(smart.locks[0]->entity==3 && !smart.locks[1],"Smart hostile and depth filters");
+    require(smart.locks[0] && smart.locks[0]->entity==3 && !smart.locks[1],"Smart hostile and depth filters");
 
     prepare_replay(campaign_replay("005-salvo"),session,sim,level,0);
     sim.advance(20000000);
     require(sim.pose().x==0x88000 && sim.pose().y==0x5a8000,"Salvo replay survives entry script");
-    select(6);
+    select_ready(sim, weapons, 6);
     play.scene.render(sim.pose());
     sim.update_sight(play.scene.sight_candidates());
     trigger();
     require(records.size()==14 && charge(WeaponSupply::homing)==0xc003,"005 four locks from actual world projection");
+}
 
-    play.change_level(0,nullptr);
-    require(shots.records().empty() && weapons.reload_ticks()==400,"Transition retires level shots only");
-    auto launch=[&](CameraPose pose) {
-        sim.relocate(pose,0);
-        weapons.advance(400);
-        weapons.select(0);
-        shots.fire(weapons,session.player,session.random,play.assets.camera,pose,{});
-        shots.advance(level,2,sim.pose());
-    };
-    const CameraPose door{0x128000,0x37f800,0x400};
-    launch(door);
-    require(records.back().impact && records.back().y==3667968 && records.back().impact_frame()==97,"000 closed leaf 50");
-    const CameraPose eye{door.x,door.y-0x20000,door.heading};
-    const auto scenePixels=[&] { return play.scene.render(eye).pixels; };
-    const auto initialImpact=scenePixels();
-#ifdef WOE_GPU
-    if (metal) {
-        gpu.emplace(helmet);
-        play.scene.initialize_gpu(gpu->device.get());
-        play.scene.render_gpu(gpu->world.colorTarget(),eye);
-        gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,initialImpact);
-    }
-#endif
-    shots.advance(level,26,sim.pose());
-    require(records.back().impact_frame()==97,"Thirteen impact substeps");
-    shots.advance(level,2,sim.pose());
-    require(records.back().impact_frame()==98,"Fourteenth substep changes frame");
-    require(scenePixels()!=initialImpact,"Impact frames change actual world pixels");
-    shots.advance(level,112,sim.pose());
-    require(records.empty() && scenePixels()!=initialImpact,"Impact expires after five frames");
-    launch({door.x,0x37dd00,384});
-    require(records.back().impact && records.back().x==door.x+0x1800 && records.back().y==0x37dd00,
-            "Closed door stops second axis after accepted first axis");
-    shots.advance(level,128,sim.pose());
-    shots.advance(level,12,sim.pose());
-    require(level.doors.use(50),"000 door activation");
-    for (int i=0;i<7;++i) level.doors.update(30,18,55);
-    launch(door);
-    require(!records.back().impact && records.back().y==3674112,"000 open leaf 50");
-    const auto before=scenePixels();
-    shots.presented();
-    const auto flight=scenePixels();
-    require(before!=flight,"Flight sprite becomes visible on following presentation");
-#ifdef WOE_GPU
-    if (gpu) {
-        play.scene.render_gpu(gpu->world.colorTarget(),eye);
-        gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,flight);
-    }
-#endif
-    launch({0x7f800,0x58000,0});
-    require(records.back().impact && records.back().x==522240 && records.back().y==360448,"000 wall");
-    launch({0xf6800,0x18000,0});
-    require(level.occupied(0xf8000,0x18000) && records.back().impact,"000 occupied entity");
-    Projectiles pool;
-    for (unsigned i=0;i<257;++i) {
-        weapons.advance(400);
-        pool.fire(weapons,session.player,session.random,play.assets.camera,door,{});
-    }
-    require(pool.records().size()==256 && !weapons.reload_ticks(),"Full DOS pool rejects launch without cooldown");
+void check_held_key(PlayLevel& play, PlaySession& session) {
+    auto& sim = play.simulation;
+    auto& level = play.assets.level;
+    auto& weapons = session.weapons;
     play.change_level(5,nullptr);
     prepare_replay(CampaignReplay::salvo,session,sim,level,0);
     sim.advance(20000000);
-    tap(SDL_SCANCODE_F2);
-    select(0);
+    woe_test::tap(sim, SDL_SCANCODE_F2);
+    select_ready(sim, weapons, 0);
     sim.key(SDL_SCANCODE_LCTRL,true);
     require(weapons.reload_ticks()==120,"Held Ctrl launches immediately");
     sim.advance(473000000);
@@ -271,7 +236,16 @@ void verify(const std::filesystem::path& dir,bool metal) {
     sim.key(SDL_SCANCODE_LCTRL,false);
     sim.advance(1000000000);
     require(!weapons.reload_ticks(),"Trigger release stops automatic fire");
+}
 
+constexpr CameraPose door_pose{0x128000, 0x37f800, 0x400};
+
+template<class Draw>
+void check_actor_frames(PlayLevel& play, PlaySession& session, Projectiles& pool, Draw draw) {
+    auto& level = play.assets.level;
+    auto& shots = level.projectiles;
+    const auto& records = shots.records();
+    auto& weapons = session.weapons;
     play.change_level(5,nullptr);
     const CameraPose player{0xe8000,0x5d8000,0x800};
     const auto& shooter=level.actor(54);
@@ -302,17 +276,7 @@ void verify(const std::filesystem::path& dir,bool metal) {
     require(records[0].x==0xbb000 && records[0].y==0x5d8000 && records[0].life==498,"005 second substep");
     const auto hidden=play.scene.render(player).pixels;
     shots.presented();
-    auto compareEnemy=[&](CameraPose eye) {
-        const auto frame=play.scene.render(eye).pixels;
-#ifdef WOE_GPU
-        if (gpu) {
-            play.scene.render_gpu(gpu->world.colorTarget(),eye);
-            gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,frame);
-        }
-#endif
-        return frame;
-    };
-    require(hidden!=compareEnemy(player),"Visible BFh uses the shared level sprite pass");
+    require(hidden!=draw(player),"Visible BFh uses the shared level sprite pass");
     shots.advance(level,50,player);
     require(records.size()==1 && records[0].x==0xe0800 && hits.empty(),"Before player contact");
     shots.advance(level,2,player);
@@ -335,9 +299,9 @@ void verify(const std::filesystem::path& dir,bool metal) {
             "Intervening Subducator survives the enemy shot");
     const CameraPose side{0xb8000,0x5d8000,0};
     require(records[0].impact_frame()==114,"First BFh impact frame");
-    const auto impact=compareEnemy(side);
+    const auto impact=draw(side);
     shots.advance(level,28,player);
-    require(records[0].impact_frame()==115 && compareEnemy(side)!=impact && hits.size()==3,
+    require(records[0].impact_frame()==115 && draw(side)!=impact && hits.size()==3,
             "BFh original impact sequence on an actor");
 
     // Change the target position after launch. Only the original CCh descriptor follows it.
@@ -349,8 +313,8 @@ void verify(const std::filesystem::path& dir,bool metal) {
     straight.fire_actor(54,shooter,bf,player);
     guided.advance(level,2,offset);
     straight.advance(level,2,offset);
-    require(guided.records()[0].x==0xb9800 && guided.records()[0].y==0x5d6800 &&
-            straight.records()[0].y==0x5d8000,"CCh retargets the player before substeps; BFh retains heading");
+    require(guided.records().at(0).x==0xb9800 && guided.records().at(0).y==0x5d6800 &&
+            straight.records().at(0).y==0x5d8000,"CCh retargets the player before substeps; BFh retains heading");
     struct Axial { unsigned x,y,afterX,afterY; };
     for (auto sample:std::array<Axial,3>{{{11,96,0xb9800,0x5d8000},{8,93,0xb8000,0x5d9800},
                                          {11,90,0xb8000,0x5d6800}}}) {
@@ -358,13 +322,13 @@ void verify(const std::filesystem::path& dir,bool metal) {
         const CameraPose destination{(sample.x<<16)+32768,(sample.y<<16)+32768,0};
         axial.fire_actor(54,shooter,bf,destination);
         axial.advance(level,2,destination);
-        require(axial.records()[0].x==sample.afterX && axial.records()[0].y==sample.afterY,
+        require(axial.records().at(0).x==sample.afterX && axial.records().at(0).y==sample.afterY,
                 "EFBAh launch quadrant and cardinal dispatch");
     }
     require(!pool.fire_actor(54,shooter,bf,player) && pool.records().size()==256,"Shared full pool rejects enemy launch");
 
     auto seesSubducator=[&] {
-        compareEnemy(side);
+        draw(side);
         const auto& candidates=play.scene.sight_candidates();
         return std::any_of(candidates.begin(),candidates.end(),[](const auto& c){ return c.entity==55; });
     };
@@ -387,27 +351,117 @@ void verify(const std::filesystem::path& dir,bool metal) {
     hits.clear();
     level.onAttackHit=[&](const AttackHit& hit){ hits.push_back(hit); };
     // Offset the aim by one raw X unit so the vertical path uses the oblique selector.
-    const CameraPose behind{door.x+1,door.y+0x30000,door.heading};
-    level.place_actor(17,door.x,door.y);
+    const CameraPose behind{door_pose.x+1,door_pose.y+0x30000,door_pose.heading};
+    level.place_actor(17,door_pose.x,door_pose.y);
     const auto& atDoor=level.actor(17);
     shots.fire_actor(17,atDoor,bf,behind);
     shots.advance(level,2,behind);
     require(hits.size()==1 && hits[0].kind==AttackHitKind::terrain && hits[0].owner==17 &&
-            records.back().impact && records.back().y==door.y,"Closed leaf stops enemy shot before occupancy");
+            records.back().impact && records.back().y==door_pose.y,"Closed leaf stops enemy shot before occupancy");
     require(level.doors.use(50),"Activate leaf for enemy shot");
     for (unsigned i=0;i<7;++i) level.doors.update(30,18,55);
     shots.fire_actor(17,atDoor,bf,behind);
     shots.advance(level,2,behind);
-    require(hits.size()==1 && !records.back().impact && records.back().y==door.y+0x1800,
+    require(hits.size()==1 && !records.back().impact && records.back().y==door_pose.y+0x1800,
             "Same enemy shot crosses open leaf");
     level.onAttackHit={};
+}
+
+void verify(const std::filesystem::path& dir,bool metal) {
+    PlaySession session(dir);
+    Helmet helmet(dir,Viewport(1));
+#ifdef WOE_GPU
+    std::optional<MetalFrames> gpu;
+#endif
+    PlayLevel play(dir,5,{},1,1,session,helmet.shared_bank());
+    auto& sim=play.simulation;
+    auto& level=play.assets.level;
+    terrain_limits(level);
+    auto& weapons=session.weapons;
+    auto& shots=level.projectiles;
+    auto& hud = woe_test::attach_hud(play, session, helmet.resources());
+    check_launches(play, session, hud);
+    const auto& records = shots.records();
+
+    play.change_level(0,nullptr);
+    require(shots.records().empty() && weapons.reload_ticks()==400,"Transition retires level shots only");
+    auto launch=[&](CameraPose pose) {
+        sim.relocate(pose,0);
+        weapons.advance(400);
+        weapons.select(0);
+        require(shots.fire(weapons, session.player, session.random, play.assets.camera, pose, {}),
+                "Missing shot before terrain check");
+        shots.advance(level,2,sim.pose());
+        require(!records.empty(), "Unexpected retirement during first step");
+    };
+    launch(door_pose);
+    require(records.back().impact && records.back().y==3667968 && records.back().impact_frame()==97,"000 closed leaf 50");
+    const CameraPose eye{door_pose.x,door_pose.y-0x20000,door_pose.heading};
+    const auto scenePixels=[&] { return play.scene.render(eye).pixels; };
+    const auto initialImpact=scenePixels();
+#ifdef WOE_GPU
+    if (metal) {
+        gpu.emplace(helmet);
+        play.scene.initialize_gpu(gpu->device.get());
+        play.scene.render_gpu(gpu->world.colorTarget(),eye);
+        gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,initialImpact);
+    }
+#endif
+    shots.advance(level,26,sim.pose());
+    require(records.back().impact_frame()==97,"Thirteen impact substeps");
+    shots.advance(level,2,sim.pose());
+    require(records.back().impact_frame()==98,"Fourteenth substep changes frame");
+    require(scenePixels()!=initialImpact,"Impact frames change actual world pixels");
+    shots.advance(level,112,sim.pose());
+    require(records.empty() && scenePixels()!=initialImpact,"Impact expires after five frames");
+    launch({door_pose.x,0x37dd00,384});
+    require(records.back().impact && records.back().x==door_pose.x+0x1800 && records.back().y==0x37dd00,
+            "Closed door stops second axis after accepted first axis");
+    shots.advance(level,128,sim.pose());
+    shots.advance(level,12,sim.pose());
+    require(level.doors.use(50),"000 door activation");
+    for (int i=0;i<7;++i) level.doors.update(30,18,55);
+    launch(door_pose);
+    require(!records.back().impact && records.back().y==3674112,"000 open leaf 50");
+    const auto before=scenePixels();
+    shots.presented();
+    const auto flight=scenePixels();
+    require(before!=flight,"Flight sprite becomes visible on following presentation");
+#ifdef WOE_GPU
+    if (gpu) {
+        play.scene.render_gpu(gpu->world.colorTarget(),eye);
+        gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,flight);
+    }
+#endif
+    launch({0x7f800,0x58000,0});
+    require(records.back().impact && records.back().x==522240 && records.back().y==360448,"000 wall");
+    launch({0xf6800,0x18000,0});
+    require(level.occupied(0xf8000,0x18000) && records.back().impact,"000 occupied entity");
+    Projectiles pool;
+    for (unsigned i=0;i<257;++i) {
+        weapons.advance(400);
+        pool.fire(weapons,session.player,session.random,play.assets.camera,door_pose,{});
+    }
+    require(pool.records().size()==256 && !weapons.reload_ticks(),"Full DOS pool rejects launch without cooldown");
+    check_held_key(play, session);
+    const auto compareEnemy = [&](CameraPose pose) {
+        const auto frame = play.scene.render(pose).pixels;
+#ifdef WOE_GPU
+        if (gpu) {
+            play.scene.render_gpu(gpu->world.colorTarget(), pose);
+            gpu->compare(gpu->world.colorTarget(), scene_width, scene_height, frame);
+        }
+#endif
+        return frame;
+    };
+    check_actor_frames(play, session, pool, compareEnemy);
 
 }
 }
 
 int main(int argc,char** argv) try {
     if (argc!=3) return 2;
-    const bool metal=std::string(argv[2])=="metal";
+    const bool metal = std::string_view(argv[2]) == "metal";
     TestVideo video(metal);
     if (!metal) mentor_replay(argv[1]);
     mentor_death(argv[1],metal);

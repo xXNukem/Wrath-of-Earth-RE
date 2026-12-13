@@ -1,14 +1,30 @@
 #pragma once
-#include <vortex/core/timeline.h>
 #include "resources/campaign_strip.h"
 #include "resources/defeat_page.h"
 #include "resources/rsc_archive.h"
+
 #include <vortex/core/graphics/frame_operations.h>
+#include <vortex/core/timeline.h>
+
+#include <array>
+#include <cstdint>
 #include <optional>
+#include <string>
+#include <vector>
 
 namespace woe {
+namespace presentation_detail {
+// The page and campaign fades each keep their own fractional retrace phase.
+inline bool sample_retrace(vortex::FractionalFrames& phase) {
+    constexpr unsigned pitHz = 1193182, irqDivisor = 4659, refreshHz = 60;
+    return phase.sample(refreshHz * irqDivisor, pitHz).has_value();
+}
+}
+
 class CampaignPresentation {
 public:
+    // The HUD session keeps the archive and both immutable resources alive
+    // through playback, including deferred scroll and defeat transitions.
     CampaignPresentation(RscArchive& archive,const std::array<Rgb,256>& palette,const DefeatGraphics& defeat)
         : archive_(archive),scrollPalette_(palette),defeatGraphics_(defeat) {}
     void movie(unsigned name,unsigned ticks);
@@ -44,6 +60,9 @@ private:
     bool scrolling_{},skip_{},dirty_{},black_{},transformed_{},paced_{};
     void start(std::string name,bool scrolling,unsigned interval);
     void begin_content();
+    void begin_movie();
+    void advance_defeat();
+    void finish_fade(Stage stage, std::uint64_t age);
     void advance_strip();
     void fade(Stage);
     void color_step(unsigned step);

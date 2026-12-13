@@ -1,8 +1,14 @@
 #pragma once
 
 #include "render/frame.h"
-#include <vortex/render/first_person/vertical_spans.h>
 #include "render/sprites/sprite_preparation.h"
+#include "resources/shade_tables.h"
+#include <vortex/render/first_person/vertical_spans.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <vector>
 
 namespace vortex::first_person { class RenderWorkers; }
 
@@ -10,7 +16,7 @@ namespace woe {
 struct SpriteBatch {
     const vortex::sprites::Bank& bank;
     const std::vector<WorldSprite>& objects;
-    std::size_t cell_count{}; // Leading type-1 placements in a level batch.
+    std::size_t cell_count{}; // Placements before panels, including floor objects and flights.
 };
 
 using SpriteColumns = vortex::sprites::IndexedSpriteColumns;

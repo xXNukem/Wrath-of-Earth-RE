@@ -4,6 +4,10 @@
 #include <vortex/core/graphics/texture_bank.h>
 #include <vortex/core/graphics/indexed_palette.h>
 
+#include <filesystem>
+#include <memory>
+#include <utility>
+
 namespace woe {
 namespace {
 TextureSlots read_slots(TextureLibrary& library, const Level& next, const LevelAssets* previous = nullptr) {
@@ -54,14 +58,14 @@ bool LevelAssets::apply_palette(const CombatLighting& lighting,const Rgb& flash)
 
 LevelContents LevelAssets::prepare_level(unsigned number) {
     auto next=load_level(number);
-    auto nextSky=sky.with_image(next.panorama_stream());
+    const auto nextSky=sky.with_image(next.panorama_stream());
     auto nextTextures=read_slots(library_,next,this);
-    return {std::move(next),std::move(nextTextures),std::move(nextSky)};
+    return {std::move(next), std::move(nextTextures), nextSky};
 }
 
 void LevelAssets::install(LevelContents&& next) noexcept {
     level=std::move(next.level);
     textures=std::move(next.textures);
-    sky=std::move(next.sky);
+    sky = next.sky;
 }
 }

@@ -1,16 +1,30 @@
+#include "test_check.h"
+#include "reference_digest.h"
 #include "test_video.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
 #include "app/campaign_replay.h"
 #include "level_fixture.h"
 #include "resources/level_stream.h"
-#include <iostream>
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
 
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string_view>
+#include <vector>
+
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+using woe_test::require;
 
 void programs(const std::filesystem::path& dir) {
     CombatLighting light(dir);
@@ -53,11 +67,10 @@ void scanout(const std::filesystem::path& dir) {
         // A parallel sonar query can be the first consumer after projectile admission.
         require(scene.sonar_visibility(eye).any(),"Sonar sees geometry before the first scene draw");
         const auto frame=scene.render(eye);
-        std::uint64_t hash=0xcbf29ce484222325ULL;
-        for (auto pixel:frame.pixels) hash=(hash^(pixel>>24))*1099511628211ULL;
-        require(hash==dos[shot],"Full DOS scanout at 0866:155Ah");
+        require(woe_test::index_digest(frame.pixels) == dos[shot],"Full DOS scanout at 0866:155Ah");
         if (!shot) baseline=frame.pixels;
         else {
+            require(frame.pixels.size() == baseline.size(), "Lighting frame dimensions");
             unsigned changed=0;
             for (std::size_t i=0;i<baseline.size();++i) changed+=baseline[i]!=frame.pixels[i];
             require(changed==6890,"DOS number of relit pixels");
@@ -105,8 +118,7 @@ void devices(const std::filesystem::path& dir) {
     PlayLevel play(dir,2,{},1,1,session,helmet.shared_bank());
     auto& level=play.assets.level;
     auto& sim=play.simulation;
-    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
+    woe_test::attach_hud(play, session, helmet.resources());
     prepare_replay(CampaignReplay::explosives,session,sim,level,0);
     sim.key(SDL_SCANCODE_F4,true);
     auto& ground=level.ground_objects();
@@ -155,7 +167,7 @@ void frames(const std::filesystem::path& dir,bool metal) {
         if (metal) {
             Helmet helmet(dir,view);
             gpu.emplace(helmet);
-            require(gpu->world.resize(view.width(),view.height()),SDL_GetError());
+            woe_test::require_sdl(gpu->world.resize(view.width(), view.height()));
         }
 #endif
         LevelRenderer scene(assets,2,scale);
@@ -187,8 +199,13 @@ void frames(const std::filesystem::path& dir,bool metal) {
 }
 int main(int argc,char** argv) try {
     if (argc!=3) return 2;
-    const bool metal=std::string(argv[2])=="metal";
+    const bool metal = std::string_view(argv[2]) == "metal";
     TestVideo video(metal);
-    if (!metal) { programs(argv[1]); scanout(argv[1]); footprint(argv[1]); devices(argv[1]); }
+    if (!metal) {
+        programs(argv[1]);
+        scanout(argv[1]);
+        footprint(argv[1]);
+        devices(argv[1]);
+    }
     frames(argv[1],metal);
 } catch (const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

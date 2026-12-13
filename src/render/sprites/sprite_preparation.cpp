@@ -1,10 +1,15 @@
 #include "render/sprites/sprite_preparation.h"
 
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <vector>
+
 namespace woe {
 vortex::sprites::IndexedProjection sprite_projection(const CameraPose& pose, const ColumnRay& forward,
                                                      Viewport view) {
     return {pose.x, pose.y, forward.dx, forward.dy, scene_width, scene_height, view.scale,
-            176, 0x5b0000, 0x54b6};
+            scene_focal_pixels, scene_size_numerator, scene_near_depth};
 }
 
 vortex::sprites::IndexedActorBatch actor_batch(const vortex::sprites::Bank& bank,

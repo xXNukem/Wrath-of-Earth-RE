@@ -213,6 +213,7 @@ if(BUILD_TESTING)
         add_test(NAME hud_systems_dos COMMAND hud_instruments_test "${PROJECT_SOURCE_DIR}/original" systems)
         add_test(NAME hud_faults_dos COMMAND hud_instruments_test "${PROJECT_SOURCE_DIR}/original" faults)
         add_test(NAME hud_instrument_updates COMMAND hud_instruments_test "${PROJECT_SOURCE_DIR}/original" transition)
+        add_test(NAME hud_instrument_bounds COMMAND hud_instruments_test "${PROJECT_SOURCE_DIR}/original" bounds)
         add_test(NAME hud_resources COMMAND hud_resources_test "${PROJECT_SOURCE_DIR}/original")
         set(hud_captures "${PROJECT_SOURCE_DIR}/research/validation/im019a/captures")
         if(EXISTS "${hud_captures}/woe_008.raw1.png" AND EXISTS "${hud_captures}/woe_009.raw1.png"
@@ -298,6 +299,10 @@ if(BUILD_TESTING)
         add_test(NAME level_reference COMMAND Python3::Interpreter -B
             "${PROJECT_SOURCE_DIR}/tests/level_reference.py" $<TARGET_FILE:level_probe>
             "${rsc_original}" "${woe_library}")
+        # 2^32 must not silently select level zero on LP64 hosts.
+        file(SIZE "${woe_library}" library_bytes)
+        add_test(NAME level_probe_wide_number COMMAND level_probe "${rsc_original}" 4294967296 "${library_bytes}")
+        set_tests_properties(level_probe_wide_number PROPERTIES WILL_FAIL TRUE)
     endif()
     set(rsc_manifest "${PROJECT_SOURCE_DIR}/research/extracted/rsc_extracted/manifest.json")
     if(EXISTS "${rsc_original}" AND EXISTS "${rsc_manifest}")

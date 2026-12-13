@@ -19,6 +19,7 @@ decisions must be distinguished from original behaviour.
 | Document | Subject |
 |---|---|
 | [Implementation roadmap and build](integration/implementation.md) | Implementation history, ARCH-001–003 module ownership and validation |
+| [Shared C++17 guide](../../VortexEngine/docs/cpp17.md) | Source conventions, diagnostics and review workflow for the sibling checkouts |
 | [Vortex rendering integration](integration/vortex-rendering.md) | RE-009 compatibility and incremental level-000 plan |
 | [Research status](research-status.md) | Current findings, priorities and unresolved questions |
 | [Original files](original/file-inventory.md) | Reference files, sizes and SHA-256 hashes |

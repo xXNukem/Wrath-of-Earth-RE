@@ -1,24 +1,23 @@
+#include "reference_digest.h"
 #include "render/panels/level_panels.h"
-#include <algorithm>
-#include <stdexcept>
 #include "door_render_cycle.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace {
-std::uint64_t hash(const woe::WallFrame &frame, bool indices) {
-    std::uint64_t value = 14695981039346656037ull;
-    for (auto pixel : frame.pixels) {
-        for (int shift = 24; shift >= (indices ? 24 : 8); shift -= 8)
-            value = (value ^ ((pixel >> shift) & 255)) * 1099511628211ull;
-    }
-    return value;
-}
 // FNV-1a of all 256x164 VGA indices, captured at N_NORM:0015h.
 void dos_cycles(woe::LevelAssets& assets, woe::LevelRenderer& scene) {
     auto replay = [&](woe::CameraPose pose, std::size_t leaf,
                       const std::array<std::uint64_t,9>& references) {
         door_test::cycle(assets, scene, pose, leaf, [&](woe::CameraPose camera, int phase) {
-            if (hash(scene.render(camera), true) != references[phase])
+            if (woe_test::index_digest(scene.render(camera).pixels) != references[phase])
                 throw std::runtime_error("DOS frame mismatch at leaf " + std::to_string(leaf) +
                                          ", travel " + std::to_string(4 * phase));
         });
@@ -103,7 +102,7 @@ int main(int argc, char **argv) {
     // IM-016D initial-after, before HUD, with the original DAC and all nodes.
     {
         woe::LevelRenderer scene(assets, 2);
-        if (hash(scene.render(), false) != 0xcc22c48c6eb20dfaull)
+        if (woe_test::rgb_digest(scene.render().pixels) != 0xcc22c48c6eb20dfaull)
             return 1;
     }
     for (unsigned i = 0; i < 256; ++i)
@@ -113,11 +112,14 @@ int main(int argc, char **argv) {
     const auto full = scene.render();
     const auto isolated =
         scene.render({}, woe::Shading::original_static, nullptr, woe::LevelObjects::sprites_only);
+    if (full.pixels.size() != isolated.pixels.size()) return 1;
     unsigned changed = 0;
     for (std::size_t i = 0; i < full.pixels.size(); ++i)
         changed += full.pixels[i] != isolated.pixels[i];
-    std::cout << changed << " changed indices, complete/isolated hashes " << std::hex << hash(full, true)
-              << " / " << hash(isolated, true) << '\n';
-    return !(changed == 206 && hash(full, true) == 0xb564b7318b394c95ull &&
-             hash(isolated, true) == 0xde911448ef0f5d3cull);
+    const auto fullHash = woe_test::index_digest(full.pixels);
+    const auto isolatedHash = woe_test::index_digest(isolated.pixels);
+    std::cout << changed << " changed indices, complete/isolated hashes " << std::hex << fullHash
+              << " / " << isolatedHash << '\n';
+    return !(changed == 206 && fullHash == 0xb564b7318b394c95ull &&
+             isolatedHash == 0xde911448ef0f5d3cull);
 }

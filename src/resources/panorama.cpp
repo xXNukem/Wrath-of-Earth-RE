@@ -1,8 +1,14 @@
-#include <vortex/core/graphics/indexed_blit.h>
 #include "resources/panorama.h"
+
 #include "resources/rsc_archive.h"
+
+#include <vortex/core/graphics/indexed_blit.h>
+
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
+#include <vector>
 
 namespace woe {
 Panorama Panorama::load(const std::vector<std::uint8_t>& pcx, RscArchive& archive) {
@@ -48,6 +54,7 @@ Panorama Panorama::with_image(const std::vector<std::uint8_t>& pcx) const {
 }
 
 std::uint8_t Panorama::sample(unsigned heading, unsigned x, unsigned y) const {
+    if (x >= 256 || y >= 82) throw std::out_of_range("Panorama sample outside the viewport");
     const unsigned origin = (4095 - (heading & 4095)) >> 3;
     return pixels_.at(y * stride + origin + x / 2);
 }

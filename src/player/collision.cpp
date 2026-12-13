@@ -1,6 +1,10 @@
 #include "player/collision.h"
-#include <vortex/world/actor_motion.h>
 #include "world/level.h"
+
+#include <vortex/world/actor_motion.h>
+
+#include <cstdint>
+#include <optional>
 
 namespace woe {
 namespace {
@@ -8,16 +12,16 @@ bool passable(const Level& level, bool alongY, std::int64_t edge,
               std::int64_t side, int span,bool projectile) {
     constexpr int extent = 128 << 16;
     if (edge < 0 || side < 0 || edge >= extent || side >= extent) return false;
-    const auto x = alongY ? side : edge;
-    const auto y = alongY ? edge : side;
+    const auto x = static_cast<unsigned>((alongY ? side : edge) >> 16);
+    const auto y = static_cast<unsigned>((alongY ? edge : side) >> 16);
     const int u = edge & 0xffff;
     const int v = side & 0xffff;
-    const int kind = level.attribute(x >> 16, y >> 16, 9) >> 4;
+    const int kind = level.attribute(x, y, 9) >> 4;
     switch (kind) {
     case 0: case 5: case 6: case 7:
         return true;
     case 1:
-        if (projectile && level.attribute(x>>16,y>>16,4)!=2) return true;
+        if (projectile && level.attribute(x, y, 4) != 2) return true;
         return u < 0x4000 || u >= 0xc000 ||
                (span >= 0 ? v > 0xc000 : v < 0x4000);
     case 3: case 9:
@@ -34,18 +38,28 @@ bool clear_terrain(const Level& level,bool alongY,std::int64_t candidate,std::in
         return passable(level,alongY,edge,side,span,projectile);
     });
 }
+
+bool valid_endpoint(vortex::effects::Vec3 point) {
+    // The host stores a 32-bit 16.16 position. A tentative step may cross zero.
+    constexpr double limit = 0x1p32;
+    return point.x > -limit && point.x < limit && point.y > -limit && point.y < limit;
+}
 }
 
 vortex::effects::CollisionQuery projectile_terrain(Level& level) {
     using namespace vortex::effects;
     return {[](void* context,Vec3 from,Vec3 to)->std::optional<Impact> {
         const auto& world=*static_cast<const Level*>(context);
-        const bool alongY=from.y!=to.y;
-        const auto axis=std::int64_t(alongY ? to.y : to.x);
-        const auto cross=std::int64_t(alongY ? to.x : to.y);
-        const int delta=int(axis)-int(alongY ? from.y : from.x);
-        if (clear_terrain(world,alongY,axis,cross,delta,{0xc00,0x1000,7},true)) return {};
-        return Impact{from,{},0,Surface::Wall};
+        const Impact blocked{from, {}, 0, Surface::Wall};
+        if (!valid_endpoint(from) || !valid_endpoint(to)) return blocked;
+        const bool alongY = from.y != to.y;
+        const auto previous = static_cast<std::int64_t>(alongY ? from.y : from.x);
+        const auto axis = static_cast<std::int64_t>(alongY ? to.y : to.x);
+        const auto cross = static_cast<std::int64_t>(alongY ? to.x : to.y);
+        // GridContact only needs the sign after truncation to native units.
+        const int direction = (axis > previous) - (axis < previous);
+        if (clear_terrain(world, alongY, axis, cross, direction, {0xc00, 0x1000, 7}, true)) return {};
+        return blocked;
     },&level};
 }
 

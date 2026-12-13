@@ -1,10 +1,14 @@
 #pragma once
 
 #include "geometry/camera.h"
-#include <vortex/world/player_motion.h>
-#include <array>
+
 #include <vortex/core/rational_time.h>
+#include <vortex/world/player_motion.h>
+
+#include <array>
+#include <cstdint>
 #include <functional>
+#include <optional>
 
 namespace woe {
 // Hardware divider and wrapping width of the IRQ count consumed by DOS.

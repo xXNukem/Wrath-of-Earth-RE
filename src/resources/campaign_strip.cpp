@@ -1,7 +1,12 @@
 #include "resources/campaign_strip.h"
 #include <vortex/core/graphics/indexed_palette.h>
+
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace woe {
 CampaignStrip::CampaignStrip(std::vector<std::uint8_t> bytes,bool scroll,const std::array<Rgb,256>& palette)
@@ -13,53 +18,66 @@ CampaignStrip::CampaignStrip(std::vector<std::uint8_t> bytes,bool scroll,const s
     try { colors_=vortex::palette::pack(palette,vortex::ChannelEncoding::upperSixBits); }
     catch (const std::invalid_argument&) {throw std::runtime_error("Invalid campaign VGA palette");}
 }
-unsigned CampaignStrip::byte() {
+std::uint8_t CampaignStrip::byte() {
     if (cursor_>=end_) throw std::runtime_error("Truncated campaign record");
     return bytes_[cursor_++];
 }
 unsigned CampaignStrip::word() {
-    const auto low=byte();
-    return low|(byte()<<8);
+    const unsigned low = byte();
+    return low | (unsigned{byte()} << 8);
 }
 bool CampaignStrip::next() {
     paletteChanged_=false;
     if (finished_) return false;
-    if (scroll_) {
-        const auto x=word();
-        if (x==0xfefe) {
-            finished_=true;
-            return false;
-        }
-        auto out=indices_.begin()+row_*width;
-        std::fill_n(out,width,0);
-        if (x!=0xffff) {
-            const auto count=word();
-            if (!count || x+count>width) throw std::runtime_error("Invalid campaign scroll row");
-            for (unsigned i=0;i<count;++i) out[x+i]=byte();
-        }
-        row_=(row_+1)%height;
-        return true;
+    if (scroll_) return next_row();
+    if (cursor_ == end_) return false;
+    read_movie_frame();
+    return true;
+}
+
+bool CampaignStrip::next_row() {
+    const auto x = word();
+    if (x == 0xfefe) {
+        finished_ = true;
+        return false;
     }
-    if (cursor_==end_) return false;
+
+    auto out = indices_.begin() + row_ * width;
+    std::fill_n(out, width, 0);
+    if (x != 0xffff) {
+        const auto count = word();
+        if (!count || x + count > width) throw std::runtime_error("Invalid campaign scroll row");
+        for (unsigned i = 0; i < count; ++i) out[x + i] = byte();
+    }
+    row_ = (row_ + 1) % height;
+    return true;
+}
+
+void CampaignStrip::read_movie_frame() {
     for (unsigned plane=0;plane<4;++plane) {
         unsigned dest=0;
         for (auto skip=word();skip!=0xffff;skip=word()) {
             dest+=skip;
             const auto length=byte();
-            const auto count=length ? length : 256;
+            const unsigned count = length ? length : 256u;
             if (dest+count>width*height/4) throw std::runtime_error("Invalid campaign plane span");
             for (unsigned i=0;i<count;++i) indices_[4*(dest+i)+plane]=byte();
             dest+=count;
         }
     }
-    if (bytes_.at(cursor_)==0xff) byte();
-    else {
-        try {
-            colors_=vortex::palette::generate(vortex::ChannelEncoding::upperSixBits,
-                                              [&](unsigned,unsigned){return byte();});
-        } catch (const std::invalid_argument&) {throw std::runtime_error("Invalid campaign VGA palette");}
-        paletteChanged_=true;
+    // The marker is either FFh or the first component of a new palette.
+    // The trailing repeat offset never supplies a component.
+    if (cursor_ == end_) throw std::runtime_error("Truncated campaign record");
+    if (bytes_[cursor_] == 0xff) {
+        ++cursor_;
+        return;
     }
-    return true;
+    try {
+        colors_ = vortex::palette::generate(vortex::ChannelEncoding::upperSixBits,
+                                             [&](unsigned, unsigned) { return byte(); });
+    } catch (const std::invalid_argument&) {
+        throw std::runtime_error("Invalid campaign VGA palette");
+    }
+    paletteChanged_ = true;
 }
 }

@@ -3,6 +3,8 @@
 #include "geometry/viewport.h"
 #include <vortex/render/first_person/walls/tabulated_walls.h>
 
+#include <optional>
+
 namespace woe {
 class Level;
 

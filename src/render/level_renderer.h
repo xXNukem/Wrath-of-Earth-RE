@@ -1,13 +1,17 @@
 #pragma once
 
-#include "geometry/camera.h"
+#include "world/camera_pose.h"
 #include "render/frame.h"
 #include "player/sonar.h"
 #include "render/hud_state.h"
 #include "world/level_script.h"
+
+#include <cstddef>
+#include <cstdint>
 #include <filesystem>
-#include <optional>
 #include <memory>
+#include <optional>
+#include <vector>
 
 struct SDL_GPUDevice;
 struct SDL_GPUTexture;

@@ -1,8 +1,9 @@
 #pragma once
 #include "render/hud_state.h"
 #include "resources/hud_resources.h"
-#include "resources/shade_tables.h"
 #include <vortex/core/graphics/indexed_runs.h>
+
+#include <array>
 
 namespace woe {
 // BA58h anchors a masked piece at its first VGA plane, including for the mirrored hand.

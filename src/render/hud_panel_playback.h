@@ -3,10 +3,15 @@
 #include "player/weapon_state.h"
 #include "resources/hud_resources.h"
 #include "world/level.h"
-#include <algorithm>
-#include <bitset>
-#include <stdexcept>
+
 #include <vortex/core/frame_sequence.h>
+
+#include <array>
+#include <bitset>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
 
 namespace woe {
 // 8360h selects the transition for each panel. 90D8h dispatches the open
@@ -15,24 +20,7 @@ class HudPanelPlayback {
 public:
     void advance(const HudResources& h,const HudReadouts& state,std::uint64_t elapsed,
                  const Level& level,CameraPose pose,unsigned steps) {
-        std::array<std::optional<std::uint16_t>,6> values{};
-        if (state.player) {
-            if (state.weapons)
-                values[0]=state.weapons->charge(state.weapons->catalog[state.weapons->selected()].supply,*state.player);
-            values[3]=state.player->condition(SuitSystem::battery);
-            values[4]=state.player->condition(SuitSystem::shield);
-            values[5]=state.player->health;
-        }
-        if ((pose.x>>16)<128 && (pose.y>>16)<128) {
-            const auto cell=level.attribute(pose.x>>16,pose.y>>16,5);
-            values[1]=(cell&0xf0)<<8;
-            values[2]=(cell&15)<<12;
-        }
-        for (unsigned i=0;i<values.size();++i) {
-            if (state.controller()==InstrumentStatus::offline) values[i]=0;
-            gauges_.set(i,values[i].has_value());
-            if (values[i] && steps) vortex::advanceToFrame(heights_[i],1+(*values[i]>>11),steps);
-        }
+        advance_gauges(state, level, pose, steps);
         if (!elapsed && mode_==state.mode) return;
         phases_.advance(mode_!=state.mode,[&](std::size_t i)->const auto& {
             return h.panels[i].mode==unsigned(state.mode) ? h.panelOpen : h.panelClose;
@@ -54,12 +42,33 @@ public:
             }
         }
     }
-    int height(unsigned i) const { return gauges_[i] ? heights_[i] : 0; }
-    bool shown(unsigned id) const { return visible_[id]; }
+    int height(unsigned i) const { return gauges_.test(i) ? static_cast<int>(heights_[i]) : 0; }
+    bool shown(unsigned id) const { return visible_.test(id); }
     bool open(unsigned id) const { return shown(id) && !phases_[id]; }
     unsigned phase(unsigned id) const { return phases_[id]; }
     unsigned drift() const { return drift_; }
 private:
+    void advance_gauges(const HudReadouts& state, const Level& level, CameraPose pose, unsigned steps) {
+        std::array<std::optional<std::uint16_t>,6> values{};
+        if (state.player) {
+            if (state.weapons)
+                values[0]=state.weapons->charge(state.weapons->catalog[state.weapons->selected()].supply,*state.player);
+            values[3]=state.player->condition(SuitSystem::battery);
+            values[4]=state.player->condition(SuitSystem::shield);
+            values[5]=state.player->health;
+        }
+        if ((pose.x>>16)<128 && (pose.y>>16)<128) {
+            const auto cell=level.attribute(pose.x>>16,pose.y>>16,5);
+            values[1]=(cell&0xf0)<<8;
+            values[2]=(cell&15)<<12;
+        }
+        for (unsigned i=0;i<values.size();++i) {
+            if (state.controller()==InstrumentStatus::offline) values[i]=0;
+            gauges_.set(i,values[i].has_value());
+            if (values[i] && steps) vortex::advanceToFrame(heights_[i],1+(*values[i]>>11),steps);
+        }
+    }
+
     std::array<unsigned,6> heights_{1,1,2,1,1,1};
     std::bitset<6> gauges_;
     vortex::SampledPhaseBank<65> phases_{7};

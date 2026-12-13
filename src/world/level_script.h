@@ -2,10 +2,13 @@
 
 #include "resources/level_data.h"
 #include "player/inventory.h"
+
 #include <array>
+#include <cstddef>
+#include <cstdint>
 #include <functional>
 #include <optional>
-#include <memory>
+#include <vector>
 
 namespace woe {
 class Level;
@@ -18,10 +21,10 @@ struct WallTarget {
 struct UseTargets {
     std::optional<std::size_t> door;
     std::optional<WallTarget> wall;
-    std::vector<std::size_t> centeredPanels;
+    std::vector<std::size_t> centeredPanels{};
     unsigned eventId = 0xff;
-    std::vector<std::size_t> centeredCells;
-    std::optional<std::array<unsigned,2>> projectileCell;
+    std::vector<std::size_t> centeredCells{};
+    std::optional<std::array<unsigned,2>> projectileCell{};
 };
 
 // The host indexes the sixth stream's LE16 event directory by byte offset.
@@ -32,7 +35,7 @@ struct HudCommand {
     HudOpcode op;
     std::array<unsigned,5> args{};
     unsigned duration{};
-    std::vector<std::uint8_t> glyphs;
+    std::vector<std::uint8_t> glyphs{};
 };
 
 struct ScriptItems {

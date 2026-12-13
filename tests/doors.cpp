@@ -1,16 +1,17 @@
+#include "test_check.h"
 #include "app/play_input.h"
 #include "render/level_assets.h"
 #include "render/level_renderer.h"
 #include "player/collision.h"
+
+#include <exception>
 #include <iostream>
 #include <stdexcept>
 #include <string>
 
 namespace {
 using namespace woe;
-void require(bool ok, const char* message) {
-    if (!ok) throw std::runtime_error(message);
-}
+using woe_test::require;
 
 void synthetic() {
     // The head is after its child in storage. The low nibble selects the mode.

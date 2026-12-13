@@ -2,6 +2,8 @@
 #include "resources/rsc_archive.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <optional>
 #include <stdexcept>
 
 namespace woe {

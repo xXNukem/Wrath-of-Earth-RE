@@ -1,3 +1,4 @@
+#include "reference_digest.h"
 #include "render/level_renderer.h"
 #include "render/level_assets.h"
 #include "render/walls/primary_walls.h"
@@ -7,8 +8,13 @@
 #include "resources/normal_palette.h"
 #include "resources/texture_library.h"
 #include <vortex/core/graphics/color.h>
+
+#include <cstdint>
+#include <filesystem>
 #include <iostream>
+#include <optional>
 #include <tuple>
+#include <vector>
 
 namespace {
 auto fields(const woe::WallHit& h) {
@@ -35,8 +41,8 @@ int main(int argc, char** argv) {
     const auto edge = primary_contact(2,{{0,.25},{1,0}},cell);
     if (!edge || edge->u != 0) return 5;
     // Enter at X, miss the near X face, then reach the inset's near Y face.
-    const auto side = primary_contact(2,{{0,-.5},{1,.5}},cell);
-    if (!side || side->face != gridMinY || side->distance != 1.5 || side->u != .5) return 6;
+    const auto insetSide = primary_contact(2,{{0,-.5},{1,.5}},cell);
+    if (!insetSide || insetSide->face != gridMinY || insetSide->distance != 1.5 || insetSide->u != .5) return 6;
     const auto corner = primary_contact(2,{{0,0},{1,1}},{1,1,1,2,gridMinX|gridMinY,0});
     if (!corner || corner->face != gridMinY || corner->distance != 1.25 || corner->u != 0) return 14;
     // Check the 6501h accumulator across the 32-row transition and viewport clipping.
@@ -88,24 +94,18 @@ int main(int argc, char** argv) {
         const auto frame = serial_scene.render(reference.pose,woe::Shading::unshaded,&pre_sprite);
         const auto pooled = pooled_scene.render(reference.pose,woe::Shading::unshaded,&pre_sprite);
         if (frame.pixels != pooled.pixels || frame.ceiling_zero != pooled.ceiling_zero) return 17;
-        std::uint64_t records = 14695981039346656037ULL, rgb = records;
-        auto feed = [](std::uint64_t& hash, unsigned byte) {
-            hash = (hash ^ (byte & 255)) * 1099511628211ULL;
-        };
+        woe_test::Digest records;
         if (reference.shaded_rgb) {
             const auto shaded = pooled_scene.render(reference.pose,woe::Shading::original_static,&pre_sprite);
-            std::uint64_t shaded_hash = 14695981039346656037ULL;
-            for (auto pixel : shaded.pixels)
-                for (int shift : {24,16,8}) feed(shaded_hash, pixel >> shift);
-            if (shaded_hash != reference.shaded_rgb) return 21;
+            if (woe_test::rgb_digest(shaded.pixels) != reference.shaded_rgb) return 21;
         }
         for (const auto& hit : frame.hits)
             for (int field : {hit.x + 256*hit.y,hit.depth,hit.scale,hit.slot,hit.column})
-                for (int shift : {0,8,16,24}) feed(records,unsigned(field) >> shift);
-        for (auto pixel : frame.pixels)
-            for (int shift : {24,16,8}) feed(rgb,pixel >> shift);
-        if (records != reference.records || (reference.rgb && rgb != reference.rgb)) {
-            std::cerr << "DOS record/RGB fingerprints " << std::hex << records << ' ' << rgb << '\n';
+                for (int shift : {0,8,16,24})
+                    records.byte(static_cast<unsigned>(field) >> shift);
+        const auto rgb = woe_test::rgb_digest(frame.pixels);
+        if (records.value != reference.records || (reference.rgb && rgb != reference.rgb)) {
+            std::cerr << "DOS record/RGB fingerprints " << std::hex << records.value << ' ' << rgb << '\n';
             return 18;
         }
     }

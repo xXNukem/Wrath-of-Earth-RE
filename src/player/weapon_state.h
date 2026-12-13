@@ -2,6 +2,10 @@
 #include "resources/weapon_catalog.h"
 #include <vortex/core/rational_time.h>
 
+#include <array>
+#include <cstdint>
+#include <filesystem>
+
 namespace woe {
 class GameRandom;
 class PlayerState;

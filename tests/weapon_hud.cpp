@@ -1,13 +1,23 @@
+#include "test_check.h"
+#include "reference_digest.h"
 #include "test_video.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
-#include <iostream>
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
 
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+using woe_test::require;
 
 void verify(const std::filesystem::path& dir,bool metal,int scale) {
     PlaySession session(dir);
@@ -21,8 +31,7 @@ void verify(const std::filesystem::path& dir,bool metal,int scale) {
     auto& sim=play.simulation;
     auto& level=play.assets.level;
     auto& w=session.weapons;
-    auto& hud=play.hud.emplace(h,session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
+    auto& hud = woe_test::attach_hud(play, session, h);
     CameraPose eye{0x5c8000,0x728000,0};
     sim.relocate(eye,0);
     hud.state.sceneRowOffset=0; // DOS panel probe uses equal VGA page segments.
@@ -32,24 +41,22 @@ void verify(const std::filesystem::path& dir,bool metal,int scale) {
 #ifdef WOE_GPU
     if (metal) {
         gpu.emplace(helmet);
-        require(gpu->world.resize(view.width(),view.height()),SDL_GetError());
-        play.scene.initialize_gpu(gpu->device.get());
-        play.scene.render_gpu(gpu->world.colorTarget(),eye);
+        gpu->render_backdrop(play.scene, view, eye);
     }
 #endif
-    auto tap=[&](SDL_Scancode key){sim.key(key,true);sim.key(key,false);};
+    using woe_test::tap;
     auto settle=[&](){for (int i=0;i<40;++i) hud.advance_instruments(4,level,eye);};
-    auto select=[&](unsigned id){tap(SDL_Scancode(SDL_SCANCODE_1+id));};
+    auto select=[&](unsigned id){tap(sim, SDL_Scancode(SDL_SCANCODE_1+id));};
     const std::vector<SightCandidate> candidates{{0,20,2<<16,false},{1,76,3<<16,false},
                                                 {2,151,4<<16,false},{3,213,5<<16,false}};
-    tap(SDL_SCANCODE_F2);
+    tap(sim, SDL_SCANCODE_F2);
     settle();
     for (unsigned id:{0,2,3,3,3,3}) w.collect_ammo(play.assets.items.items[id]);
     for (unsigned id:{3,4,5,6}) {
         select(id);
         sim.update_sight(candidates);
         if (id==5) sim.update_sight({{0,128,2<<16,false}});
-        tap(SDL_SCANCODE_LCTRL);
+        tap(sim, SDL_SCANCODE_LCTRL);
         require(w.reload_ticks()!=0,"Test launch did not arm reload");
         w.advance(400);
     }
@@ -61,11 +68,7 @@ void verify(const std::filesystem::path& dir,bool metal,int scale) {
     auto sample=[&](const char* name,vortex::IndexedRect r,std::uint64_t reference){
         hud.state.cursor.reset();
         instruments.update(h,level,eye,forward,0,ticks,hud.state,indices,background,layer);
-        std::uint64_t hash=0xcbf29ce484222325ULL;
-        for (int y=r.y;y<r.y+r.height;++y) for (int x=r.x;x<r.x+r.width;++x) {
-            hash^=layer[y*320+x];
-            hash*=0x100000001b3ULL;
-        }
+        const auto hash = woe_test::hud_digest(layer, r.x, r.y, r.x + r.width, r.y + r.height);
         if (hash!=reference) throw std::runtime_error(std::string("DOS instrument pixels: ")+name);
 #ifdef WOE_GPU
         if (gpu) {
@@ -73,12 +76,11 @@ void verify(const std::filesystem::path& dir,bool metal,int scale) {
             fullHud.shades=&play.assets.shade_tables;
             helmet.update(level,eye,forward,0,ticks,fullHud);
             const auto& pixels=helmet.compose(world);
-            require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
-            gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),pixels);
+            gpu->compare_overlay(helmet, pixels);
         }
 #endif
     };
-    tap(SDL_SCANCODE_F3);
+    tap(sim, SDL_SCANCODE_F3);
     settle();
     constexpr std::uint64_t pages[]={0x8d7b2b6580551ddc,0x8c427fa6ec724668,0x24b4c592a4478693,
         0x372e97920bd281ae,0x94efd244329b9562,0xafb1a5127fbe3fa4,0x46590d92f9397a18};
@@ -93,19 +95,19 @@ void verify(const std::filesystem::path& dir,bool metal,int scale) {
         sample("F3",{24,22,276,150},pages[i]);
     }
     sim.key(SDL_SCANCODE_TAB,true);
-    tap(SDL_SCANCODE_UP);
+    tap(sim, SDL_SCANCODE_UP);
     require(w.selected()==0,"Tab+Up wraps");
-    tap(SDL_SCANCODE_DOWN);
+    tap(sim, SDL_SCANCODE_DOWN);
     require(w.selected()==6,"Tab+Down wraps");
     sim.key(SDL_SCANCODE_TAB,false);
-    tap(SDL_SCANCODE_F2);
+    tap(sim, SDL_SCANCODE_F2);
     settle();
     sim.update_sight({});
     sample("NO-LOCK",{110,8,97,102},0xf4a9bdc230f49e5c);
-    tap(SDL_SCANCODE_RCTRL);
+    tap(sim, SDL_SCANCODE_RCTRL);
     require(!w.reload_ticks() && !w.flash_ticks(),"Missing target suppresses reload and flash");
     sim.update_sight(candidates);
-    tap(SDL_SCANCODE_RCTRL);
+    tap(sim, SDL_SCANCODE_RCTRL);
     require(w.reload_ticks()==400 && w.flash_ticks()==20 && level.projectiles.records().size()==11,"Salvo synchronization");
     const vortex::IndexedRect sight{16,60,288,77};
     sample("four locks",sight,0xc5ee417e9d796a01);
@@ -135,7 +137,7 @@ void verify(const std::filesystem::path& dir,bool metal,int scale) {
     select(1);
     auto& battery=session.player.condition(SuitSystem::battery);
     battery=0x4000;
-    tap(SDL_SCANCODE_LCTRL);
+    tap(sim, SDL_SCANCODE_LCTRL);
     settle();
     require(battery==0x3c01 && hud.state.playback->height(0)==8 && hud.state.playback->height(3)==8 &&
             w.flash_ticks()==20 && w.reload_ticks()==200,"Ionic launch updates both gauges and starts recoil");
@@ -144,7 +146,7 @@ void verify(const std::filesystem::path& dir,bool metal,int scale) {
     w.advance(180);
     battery=0x03ff;
     const auto count=level.projectiles.records().size();
-    tap(SDL_SCANCODE_LCTRL);
+    tap(sim, SDL_SCANCODE_LCTRL);
     settle();
     require(w.selected()==0 && battery==0x03ff && !w.flash_ticks() && !w.reload_ticks() &&
             level.projectiles.records().size()==count && hud.state.playback->height(0)==32,
@@ -167,9 +169,9 @@ void verify(const std::filesystem::path& dir,bool metal,int scale) {
 }
 }
 
-int main(int argc,char** argv) try {
-    if (argc!=3) return 2;
-    const bool metal=std::string(argv[2])=="metal";
-    TestVideo video(metal);
-    for (int scale=1;scale<=5;++scale) verify(argv[1],metal,scale);
-} catch (const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+int main(int argc, char** argv) {
+    if (argc != 3) return 2;
+    return woe_test::verify_hud_scales(argv[2], [argv](int scale, bool metal) {
+        verify(argv[1], metal, scale);
+    });
+}

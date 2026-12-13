@@ -1,7 +1,10 @@
 #pragma once
 #include "resources/normal_palette.h"
 #include <vortex/core/frame_sequence.h>
-#include <vector>
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
 
 namespace woe {
 class GameRandom;

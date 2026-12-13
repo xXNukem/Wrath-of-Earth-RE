@@ -1,7 +1,7 @@
 #pragma once
 #include "world/camera_pose.h"
 #include <vortex/effects/directed_projectiles.h>
-#include <array>
+#include <cstdint>
 #include <optional>
 #include <functional>
 #include <vector>
@@ -16,6 +16,9 @@ class PlayerState;
 class GameRandom;
 
 struct SightCandidate {
+    // Both the HUD contact and target acquisition require a strictly greater depth.
+    static constexpr std::int64_t depth_threshold = 0x11f9a;
+
     unsigned entity;
     int column;
     std::int64_t depth;

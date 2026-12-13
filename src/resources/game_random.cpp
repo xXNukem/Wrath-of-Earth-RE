@@ -1,6 +1,11 @@
 #include "resources/game_random.h"
+#include "resources/dos_data.h"
 #include "resources/rsc_archive.h"
+
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <filesystem>
 #include <stdexcept>
 
 namespace woe {
@@ -14,7 +19,7 @@ vortex::math::ByteCycle<1024> readStream(const std::filesystem::path& path,Rando
     if (table.size()!=bytes.size() || seed.size()!=2)
         throw std::runtime_error("Incomplete original random table or seed");
     std::copy(table.begin(),table.end(),bytes.begin());
-    return {bytes,seed[0] | (unsigned(seed[1])<<8)};
+    return {bytes,dos_data::word(seed, 0)};
 }
 }
 GameRandom::GameRandom(const std::filesystem::path& path,RandomTable source)

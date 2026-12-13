@@ -1,7 +1,10 @@
 #pragma once
 
+#include "resources/dos_data.h"
 #include <vortex/core/frame_sequence.h>
+
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <vector>
@@ -12,7 +15,7 @@ struct CellSpriteInstance {
     std::array<std::uint8_t, 7> raw;
     std::int32_t x() const { return raw[0] * 65536 + 32768; }
     std::int32_t y() const { return raw[1] * 65536 + 32768; }
-    std::uint16_t base() const { return raw[4] | (raw[5] << 8); }
+    std::uint16_t base() const { return dos_data::word(raw, 4); }
     std::uint8_t group() const { return raw[6]; }
     unsigned image() const { return base() + group(); }
 };
@@ -30,7 +33,7 @@ struct EntitySpriteInstance {
     std::array<std::uint8_t, 34> raw;
     std::int32_t x() const;
     std::int32_t y() const;
-    std::uint16_t base() const { return raw[13] | (raw[14] << 8); }
+    std::uint16_t base() const { return dos_data::word(raw, 13); }
     std::uint8_t cell_x() const { return raw[2]; }
     std::uint8_t cell_y() const { return raw[6]; }
     std::uint8_t direction_selector() const { return raw[8]; }
@@ -44,34 +47,40 @@ struct EntitySpriteInstance {
     std::uint8_t carried_item() const { return raw[0x13]; }
     std::uint8_t vitality() const { return raw[0x14]; }
     std::uint8_t movement_repeats() const { return raw[0x15]; }
-    std::uint16_t action_timer() const { return word(0x16); }
-    std::uint16_t direction_timer() const { return word(0x18); }
+    std::uint16_t action_timer() const { return dos_data::word(raw, 0x16); }
+    std::uint16_t direction_timer() const { return dos_data::word(raw, 0x18); }
     void set_action_timer(std::uint16_t value) { set_word(0x16,value); }
     void set_direction_timer(std::uint16_t value) { set_word(0x18,value); }
     std::uint8_t attack_selector() const { return raw[0x1a]; }
     std::uint8_t state4_limit() const { return raw[0x1b]; }
-    void set_position(std::int32_t x,std::int32_t y) { set_dword(0,x); set_dword(4,y); }
+    void set_position(std::int32_t x, std::int32_t y) {
+        set_dword(0, static_cast<std::uint32_t>(x));
+        set_dword(4, static_cast<std::uint32_t>(y));
+    }
     void set_door_link(std::uint32_t offset) { set_dword(0x1c,offset); }
     void set_contact_cell(std::uint16_t cell) { set_word(0x20,cell); }
     std::uint32_t door_link() const;
-    std::uint16_t contact_cell() const { return word(0x20); }
+    std::uint16_t contact_cell() const { return dos_data::word(raw, 0x20); }
     // +0Ch remains opaque. Preserve it in raw with the rest of the DOS record.
     ActorFrames frames(ActorSequence sequence) const;
     ActorFrames current_frames() const;
     vortex::SampledFrame<std::uint8_t> animation_step(bool cycle,bool action);
     void advance_animation(bool cycle,bool action) { animation_step(cycle,action).advance(); }
 private:
-    void set_dword(unsigned offset,std::uint32_t value) { set_word(offset,value); set_word(offset+2,value>>16); }
+    void set_dword(unsigned offset, std::uint32_t value) {
+        set_word(offset, static_cast<std::uint16_t>(value));
+        set_word(offset + 2, static_cast<std::uint16_t>(value >> 16));
+    }
     void set_word(unsigned offset,std::uint16_t value) {
         raw[offset]=static_cast<std::uint8_t>(value);
         raw[offset+1]=static_cast<std::uint8_t>(value>>8);
     }
-    std::uint16_t word(unsigned offset) const { return raw[offset] | (unsigned(raw[offset+1]) << 8); }
 };
 
 struct PanelInstance {
-    std::array<std::uint8_t,9> raw;
-    unsigned slot() const { return raw[4] | (unsigned(raw[5]) << 8); }
+    static constexpr unsigned stride = 9;
+    std::array<std::uint8_t, stride> raw;
+    unsigned slot() const { return dos_data::word(raw, 4); }
     std::optional<std::size_t> next() const {
         return raw[6]==0xff ? std::nullopt : std::optional<std::size_t>{raw[6]};
     }

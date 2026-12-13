@@ -1,5 +1,9 @@
 #pragma once
 #include "resources/normal_palette.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace woe {
@@ -20,7 +24,9 @@ private:
     std::size_t cursor_{},end_{};
     bool scroll_,paletteChanged_{},finished_{};
     unsigned row_{};
-    unsigned byte();
+    bool next_row();
+    void read_movie_frame();
+    std::uint8_t byte();
     unsigned word();
 };
 }

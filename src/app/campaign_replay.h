@@ -1,39 +1,57 @@
 #pragma once
 #include "app/play_input.h"
 #include "app/test_poses.h"
+
+#include <cstdint>
+#include <stdexcept>
 #include <string_view>
 
 namespace woe {
 // Isolated DOS probe inputs for manual checks through the normal play loop.
-enum class CampaignReplay { none, exit003, alternate003, finale00b, liftModule, mediPack, artifact, cards, weapons, salvo, actorDoor, mentor, suitHit, suitDefeat, explosives };
+enum class CampaignReplay {
+    none, exit003, alternate003, finale00b, liftModule, mediPack, artifact, cards,
+    weapons, salvo, actorDoor, mentor, suitHit, suitDefeat, explosives
+};
+
+namespace replay_detail {
+struct Replay {
+    std::string_view name;
+    CampaignReplay id;
+    unsigned level;
+};
+
+inline constexpr Replay replays[] = {
+    {"000-mentor", CampaignReplay::mentor, 0},
+    {"000-actor-door", CampaignReplay::actorDoor, 0},
+    {"000-cards", CampaignReplay::cards, 0},
+    {"002-explosions", CampaignReplay::explosives, 2},
+    {"003-exit", CampaignReplay::exit003, 3},
+    {"003-alt", CampaignReplay::alternate003, 3},
+    {"00B-final", CampaignReplay::finale00b, 11},
+    {"005-impact", CampaignReplay::suitHit, 5},
+    {"005-defeat", CampaignReplay::suitDefeat, 5},
+    {"005-module", CampaignReplay::liftModule, 5},
+    {"005-weapons", CampaignReplay::weapons, 5},
+    {"005-salvo", CampaignReplay::salvo, 5},
+    {"009-medipack", CampaignReplay::mediPack, 9},
+    {"009-artifact", CampaignReplay::artifact, 9},
+};
+}
+
 inline CampaignReplay campaign_replay(std::string_view name) {
-    if (name=="003-exit") return CampaignReplay::exit003;
-    if (name=="003-alt") return CampaignReplay::alternate003;
-    if (name=="00B-final") return CampaignReplay::finale00b;
-    if (name=="000-mentor") return CampaignReplay::mentor;
-    if (name=="000-actor-door") return CampaignReplay::actorDoor;
-    if (name=="000-cards") return CampaignReplay::cards;
-    if (name=="002-explosions") return CampaignReplay::explosives;
-    if (name=="005-impact") return CampaignReplay::suitHit;
-    if (name=="005-defeat") return CampaignReplay::suitDefeat;
-    if (name=="005-salvo") return CampaignReplay::salvo;
-    if (name=="005-weapons") return CampaignReplay::weapons;
-    if (name=="005-module") return CampaignReplay::liftModule;
-    if (name=="009-medipack") return CampaignReplay::mediPack;
-    if (name=="009-artifact") return CampaignReplay::artifact;
+    for (const auto& entry : replay_detail::replays) {
+        if (entry.name == name) return entry.id;
+    }
     throw std::invalid_argument("Unknown replay name");
 }
+
 inline unsigned replay_level(CampaignReplay replay) {
-    switch (replay) {
-    case CampaignReplay::mentor: case CampaignReplay::actorDoor: case CampaignReplay::cards: return 0;
-    case CampaignReplay::finale00b: return 11;
-    case CampaignReplay::explosives: return 2;
-    case CampaignReplay::suitHit: case CampaignReplay::suitDefeat:
-    case CampaignReplay::salvo: case CampaignReplay::weapons: case CampaignReplay::liftModule: return 5;
-    case CampaignReplay::mediPack: case CampaignReplay::artifact: return 9;
-    default: return 3;
+    for (const auto& entry : replay_detail::replays) {
+        if (entry.id == replay) return entry.level;
     }
+    return 3;
 }
+
 inline void prepare_replay(CampaignReplay replay,PlaySession& session,PlaySimulation& sim,
                            Level& level,std::uint64_t now) {
     if (replay==CampaignReplay::none) return;

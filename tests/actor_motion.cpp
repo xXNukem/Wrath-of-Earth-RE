@@ -1,36 +1,30 @@
+#include "test_check.h"
 #include "level_fixture.h"
 #include "world/actor_decision.h"
 #include "resources/actor_catalog.h"
 #include "resources/game_random.h"
-#include <stdexcept>
+
+#include <filesystem>
+#include <vector>
 
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
-CameraPose at(unsigned x,unsigned y) { return {(x<<16)+32768,(y<<16)+32768,0}; }
+using woe_test::require;
+using level_fixture::center;
 Level fixture(const Level& world,const std::vector<EntitySpriteInstance>& actors,
               unsigned a9=0,int wallX=60,int wallY=60) {
-    auto bytes=world.decoded();
-    constexpr unsigned dir=0x29c00, records=dir+24;
-    std::fill_n(bytes.begin()+dir,24,0);
-    bytes[dir+10]=actors.size();
-    bytes[dir+12]=bytes[dir+18]=actors.size()*34;
-    unsigned offset=records;
-    for (const auto& actor:actors) {
-        std::copy(actor.raw.begin(),actor.raw.end(),bytes.begin()+offset);
-        offset+=34;
-    }
+    auto bytes = level_fixture::with_actors(world, actors);
     for (int y=55;y<=65;++y) for (int x=55;x<=65;++x)
         bytes[0x20080+256*y+x]=(x==wallX && y==wallY)?a9:0;
     return level_fixture::load_fixture(bytes,0x1000000,{},"im024d-motion.rsc");
 }
 
-void directions(Level& original,ActorStep& step) {
+void directions(const Level& original,ActorStep& step) {
     auto patroller=original.actor(17);
     patroller.raw[15]=1; patroller.raw[16]=0x80;
-    const auto mid=at(60,60);
+    const auto mid=center(60,60);
     patroller.set_position(mid.x,mid.y);
-    step.player=at(72,73); step.ticks=192; // Original step clamps at 128 PIT.
+    step.player=center(72,73); step.ticks=192; // Original step clamps at 128 PIT.
     constexpr int dx[]={0,-1,-1,-1,0,1,1,1}, dy[]={1,1,0,-1,-1,-1,0,1};
     for (unsigned h=0;h<8;++h) {
         patroller.raw[18]=(h+1)&7;
@@ -90,7 +84,7 @@ void directions(Level& original,ActorStep& step) {
 }
 
 void pursuit(Level& world,ActorStep& step) {
-    step.player=at(100,11); step.ticks=4;
+    step.player=center(100,11); step.ticks=4;
     for (unsigned i=1;i<=3;++i) {
         world.update_actor(17,step);
         const auto& a=world.actor(17);
@@ -98,7 +92,7 @@ void pursuit(Level& world,ActorStep& step) {
                 a.orientation()==6 && a.contact_cell()==0x0b5f && a.direction_timer()==1 &&
                 step.gameplay.position()==i && !step.heading.position(),"DOS Rad-out east");
     }
-    step.player=at(95,11);
+    step.player=center(95,11);
     world.update_actor(17,step);
     require(world.actor(17).state()==3 && world.actor(17).orientation()==3 &&
             world.actor(17).x()==0x5f8900 && step.gameplay.position()==4,"DOS contact after pursuit");
@@ -106,7 +100,7 @@ void pursuit(Level& world,ActorStep& step) {
 
 void double_door(Level& world,ActorStep& step) {
     world.place_actor(17,0x128000,0x378000);
-    step.player=at(18,58); step.ticks=32;
+    step.player=center(18,58); step.ticks=32;
     const auto& a=world.actor(17);
     for (int n=1;n<=14;++n) {
         world.update_actor(17,step);
@@ -129,7 +123,7 @@ void door_limits(Level& original,ActorStep& step) {
     auto patroller=original.actor(17);
     patroller.raw[15]=1; patroller.raw[16]=0x80; patroller.raw[18]=6;
     patroller.set_position((60<<16)+0x9800,(60<<16)+0x8000);
-    step.player=at(72,73); step.ticks=4;
+    step.player=center(72,73); step.ticks=4;
     auto diagonal=fixture(original,{patroller},0x90,61,60);
     diagonal.update_actor(0,step);
     require(diagonal.actor(0).x()==patroller.x()+3*256 && diagonal.actor(0).dispatch()==1,
@@ -159,7 +153,7 @@ void door_limits(Level& original,ActorStep& step) {
 
 void measured_crossing(Level& world,ActorStep& step) {
     world.place_actor(17,0x128000,0x378000);
-    step.player=at(19,58); step.ticks=32;
+    step.player=center(19,58); step.ticks=32;
     const auto& a=world.actor(17);
     for (unsigned n=1;n<=26;++n) {
         world.sample_animations(step.player);

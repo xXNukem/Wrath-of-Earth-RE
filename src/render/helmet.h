@@ -1,16 +1,22 @@
 #pragma once
 
-#include <filesystem>
-#include <memory>
+#include "geometry/viewport.h"
 #include "render/hud_instruments.h"
 #include "render/hud_page.h"
-#include <map>
-#include <vortex/core/graphics/overlay_frame.h>
+
 #include <vortex/core/graphics/indexed_page.h>
-#include "geometry/viewport.h"
+#include <vortex/core/graphics/overlay_frame.h>
 #ifdef WOE_GPU
 #include <vortex/gpu/overlay_pass.h>
 #endif
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <utility>
+#include <vector>
 
 namespace woe {
 // Resident DOS resources and shared presentation cache across level loads.
@@ -21,7 +27,8 @@ public:
     void reset() { instruments_.reset(); page_.reset(); showingPage_=false; campaignPixels_=nullptr; channels_=nullptr; }
     const HudResources& resources() const { return *resources_; }
     std::shared_ptr<const HudBank> shared_bank() const { return {resources_, &resources_->bank}; }
-    void present(const HudPage& page,CampaignPresentation* campaign=nullptr);
+    // When present, the campaign owns the pixels and channels until composition.
+    void present(const HudPage& page, CampaignPresentation* campaign = nullptr);
     bool set_contrast(const HudReadouts&,NormalPalette& worldPalette,std::array<std::uint32_t,256>& worldColors);
     bool update(const Level& level,CameraPose pose,ColumnRay direction,unsigned stride,
                 std::uint64_t ticks,const HudReadouts& inputs);
@@ -40,7 +47,10 @@ private:
     bool showingPage_{};
     const std::vector<std::uint32_t>* campaignPixels_{};
     const vortex::ChannelTables* channels_{};
-    const auto& overlay() const { return campaignPixels_ ? *campaignPixels_ : showingPage_ ? page_.pixels() : layer_; }
+    const auto& overlay() const {
+        if (campaignPixels_) return *campaignPixels_;
+        return showingPage_ ? page_.pixels() : layer_;
+    }
     vortex::OverlayLayout layout_;
     vortex::OverlayComposer compositor_;
     std::shared_ptr<const HudResources> resources_;

@@ -1,22 +1,19 @@
 #include "world/level.h"
 #include "resources/rsc_archive.h"
+#include "probe_io.h"
 
+#include <exception>
 #include <iostream>
-#ifdef _WIN32
-#include <fcntl.h>
-#include <io.h>
-#endif
+#include <string>
 
 int main(int argc, char** argv) try {
     if (argc != 4) return 2;
-#ifdef _WIN32
-    _setmode(_fileno(stdout), _O_BINARY);
-#endif
+    probe::binary_stdout();
     woe::RscArchive archive(argv[1]);
-    const auto level = woe::Level::load(archive, std::stoul(argv[2]), std::stoull(argv[3]));
+    const auto level = woe::Level::load(archive, probe::level_number(argv[2]), std::stoull(argv[3]));
     std::cout << level.decoded().size() << '\n';
     const auto& decoded = level.decoded();
-    std::cout.write(reinterpret_cast<const char*>(decoded.data()), decoded.size());
+    probe::write_bytes(decoded);
     for (unsigned plane = 0; plane < 10; ++plane)
         for (unsigned y = 0; y < 128; ++y)
             for (unsigned x = 0; x < 128; ++x)
@@ -25,8 +22,8 @@ int main(int argc, char** argv) try {
         const auto ref = level.library_offset(slot);
         std::cout << (ref ? std::to_string(*ref) : "-") << '\n';
     }
-    std::cout.write(reinterpret_cast<const char*>(level.resource().data()), level.resource().size());
-    return std::cout ? 0 : 1;
+    probe::write_bytes(level.resource());
+    return std::cout.flush() ? 0 : 1;
 } catch (const std::exception& e) {
     std::cerr << e.what() << '\n';
     return 1;
