@@ -12,10 +12,7 @@ class LevelPanels {
     std::vector<std::size_t> centeredPanels, centeredCells;
     std::optional<HudContact> contact;
     std::vector<SightCandidate> candidates;
-    const SpriteColumns &prepare(const LevelAssets &, const VisitedCells &, const SpriteBatch &, CameraPose,
-                                 ColumnRay, Viewport, Shading, const std::vector<WallHit> &, SpriteScratch &);
-
-  private:
-    vortex::sprites::IndexedPanels composition_;
+    const SpriteColumns &prepare(const LevelAssets &,const VisitedCells &,const SpriteBatch &,CameraPose,
+                                 const vortex::sprites::GridObjectView &,SpriteScratch &);
 };
 } // namespace woe

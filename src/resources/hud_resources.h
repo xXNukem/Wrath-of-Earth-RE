@@ -3,6 +3,7 @@
 #include "resources/hud_bank.h"
 #include "resources/defeat_page.h"
 #include "resources/hud_screen.h"
+#include <vortex/input/pointer.h>
 
 namespace woe {
 // Coordinates are logical DOS pixels. Cursor rectangles include both endpoints.
@@ -48,7 +49,11 @@ struct HudResources {
     std::array<std::uint8_t,4> blinkFrames;
     std::array<std::uint8_t,11> panelOpen, panelClose, panelNext;
     std::array<std::uint8_t,7> panelShift;
-    struct ActiveArea { unsigned left,top,right,bottom; HudAction handler; unsigned releaseOnly,event; };
+    struct ActiveArea {
+        unsigned left,top,right,bottom;
+        HudAction handler;
+        vortex::input::PointerTrigger trigger;
+    };
     std::vector<ActiveArea> sharedAreas, mapAreas, systemAreas, inventoryAreas, weaponAreas;
     std::array<std::array<std::uint8_t,45>,4> contrastRamps;
     HudScreen helmet;

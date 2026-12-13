@@ -1,29 +1,15 @@
 #include "render/level_assets.h"
 #include "resources/hud_bank.h"
 #include "resources/combat_lighting.h"
-#include <map>
+#include <vortex/core/graphics/texture_bank.h>
+#include <vortex/core/graphics/indexed_palette.h>
 
 namespace woe {
 namespace {
 TextureSlots read_slots(TextureLibrary& library, const Level& next, const LevelAssets* previous = nullptr) {
-    TextureSlots slots(256);
-    std::map<std::uint32_t, const IndexedTexture*> blocks;
-    if (previous) {
-        for (unsigned i=0;i<previous->textures.size();++i)
-            if (const auto offset=previous->level.library_offset(i); offset && previous->textures[i])
-                blocks.emplace(*offset,&*previous->textures[i]);
-    }
-    for (unsigned i=0;i<slots.size();++i) {
-        const auto offset=next.library_offset(i);
-        if (!offset) continue;
-        const auto existing=blocks.find(*offset);
-        if (existing!=blocks.end()) slots[i]=*existing->second;
-        else {
-            slots[i]=library.read(offset);
-            blocks.emplace(*offset,&*slots[i]);
-        }
-    }
-    return slots;
+    return vortex::prepareTextureSlots<IndexedTexture>(256,
+        [&](unsigned i,bool old){return (old ? previous->level : next).library_offset(i);},
+        [&](auto offset){return library.read(offset);},previous ? &previous->textures : nullptr);
 }
 }
 
@@ -61,14 +47,9 @@ bool LevelAssets::set_flash(const Rgb& dac) {
 bool LevelAssets::apply_palette(const CombatLighting& lighting,const Rgb& flash) {
     bool changed=set_flash(flash);
     if (!lighting.has_colors()) return changed;
-    for (unsigned i=0;i<lighting.colors().size();++i) {
-        const auto& dac=lighting.colors()[i];
-        const auto color=dac_pixel(dac);
-        changed|=planes.colors[16+i]!=color;
-        palette.dac[16+i]=dac;
-        planes.colors[16+i]=color;
-    }
-    return changed;
+    return vortex::palette::update(planes.colors,16,lighting.colors().size(),
+        vortex::ChannelEncoding::upperSixBits,[&](auto index){return lighting.colors()[index-16];},
+        &palette.dac) || changed;
 }
 
 LevelContents LevelAssets::prepare_level(unsigned number) {

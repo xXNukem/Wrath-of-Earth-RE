@@ -87,7 +87,10 @@ void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources&
             std::array<std::uint8_t,12> record;
             read(record);
             const auto word=[&](int n){return unsigned(record[n]) | unsigned(record[n+1])<<8;};
-            output.push_back({word(0),word(2),word(4),word(6),static_cast<HudAction>(word(8)),record[10],record[11]});
+            vortex::input::PointerTrigger trigger;
+            trigger.releaseOnly=record[10]!=0;
+            if (record[11]!=255) trigger.event=record[11];
+            output.push_back({word(0),word(2),word(4),word(6),static_cast<HudAction>(word(8)),trigger});
         }
     };
     areas(0x1d2b,hud.sharedAreas,12);

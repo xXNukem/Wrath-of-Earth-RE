@@ -60,7 +60,7 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
     }
     const std::vector<std::uint32_t> empty(320*240,256);
     auto frame=empty;
-    VisorPiece{&h.bank.pieces[h.frame_piece],h.frame_x,h.frame_y}.compose({0,0,320,240},indices,frame);
+    VisorPiece{&h.bank.pieces[h.frame_piece],h.frame_x,h.frame_y}.compose({0,0,320,240},indices,frame,320);
     HudInstruments instruments;
     auto annotation=empty;
     auto& s=hud.state;
@@ -72,7 +72,7 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
         auto raw=empty;
         const auto light=play.assets.level.attribute(pose.x>>16,pose.y>>16,0);
         const auto pieces=first_person_weapon(h,s,light);
-        for (const auto& p:pieces) if (p.piece) p.compose({0,0,320,240},indices,raw);
+        for (const auto& p:pieces) if (p.piece) p.compose({0,0,320,240},indices,raw,320);
         compare_dos(raw,digest,name);
         if (name=="fire 6") {
             std::vector<std::uint8_t> post(320*240,254);

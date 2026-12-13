@@ -14,11 +14,6 @@ struct SpriteBatch {
 };
 
 using SpriteColumns = vortex::sprites::IndexedSpriteColumns;
-const std::vector<std::uint32_t>& primary_depths(const std::vector<WallHit>& hits,SpriteScratch& scratch);
-const SpriteColumns& sprite_spans(const SpriteBatch& batch, const CameraPose& pose, const ColumnRay& forward,
-                           const ShadeTables& shades, Viewport view, Shading shading,
-                           const std::vector<WallHit>& hits, SpriteScratch& scratch);
-
 void draw_sprites(const SpriteBatch& batch, const CameraPose& pose, const ColumnRay& forward,
                   const ShadeTables& shades, const std::array<std::uint32_t, 256>& colors,
                   vortex::first_person::RenderWorkers& workers, Viewport view,

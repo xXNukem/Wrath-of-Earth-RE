@@ -6,14 +6,11 @@
 
 namespace woe {
 LevelSprites::LevelSprites(const Level& level, const std::vector<Sprite>& common) {
-    const auto append=[&](const Sprite& pixels) {
-        auto& image = bank_.images.emplace_back();
-        image.texture.width = image.texture.height = 64;
-        image.indices.assign(pixels.begin(), pixels.end());
+    const auto decode=[](const Sprite& pixels,auto) {
+        return vortex::sprites::IndexedImageSource{{pixels.data(),pixels.size(),64,64}};
     };
-    for (const auto& pixels : level.sprites()) append(pixels);
-    commonBase_=bank_.images.size();
-    for (const auto& pixels : common) append(pixels);
+    bank_.appendIndexed(level.sprites(),decode);
+    commonBase_=static_cast<unsigned>(bank_.appendIndexed(common,decode));
     const auto& instances = level.instances();
     visible_.reserve(instances.cells.size()+instances.entities.size());
 }
@@ -29,7 +26,7 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
     for (unsigned i=0;i<cells.size();++i) {
         const auto& cell=cells[i];
         if (!seen(cell.raw[0],cell.raw[1])) continue;
-        visible_.push_back({cell.x(),cell.y(),cell.base(),cell.group(),level.scene_light(cell.raw[0],cell.raw[1]),
+        visible_.push_back({cell.x(),cell.y(),cell.base(),cell.group(),{},
                             {},false,{},{},i});
     }
     const auto steps=ticks/60;
@@ -41,20 +38,17 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         const vortex::FrameSequence cycle{item.frameCount,vortex::Playback::loop};
         const auto phase=std::uint8_t(cycle.sample(steps+item.initialPhase).frame);
         visible_.push_back({object.x(),object.y(),std::uint16_t(commonBase_+item.spriteBase),
-                            phase,level.scene_light(x,y),{},false,{}});
+                            phase,{},{},false,{}});
     }
     // Type 3 follows floor objects and precedes panels. N_NORM walks newest first.
-    const auto& shots=level.projectiles.records();
-    for (auto it=shots.rbegin();it!=shots.rend();++it) {
-        const auto& p=*it;
-        if (p.firstFrame) continue;
-        const int x=p.x>>16,y=p.y>>16;
-        if (!vortex::anyNeighbor(128,128,x,y,1,true,seen)) continue;
-        const auto& flight=items.items.at(p.type);
-        const vortex::FrameSequence cycle{flight.frameCount,vortex::Playback::loop};
-        const unsigned image=p.impact ? p.impact_frame() : flight.spriteBase+cycle.sample(steps+flight.initialPhase).frame;
-        visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,0});
-    }
+    level.projectiles.publish(steps,
+        [&](const auto& p){return vortex::anyNeighbor(128,128,p.x>>16,p.y>>16,1,true,seen);},
+        [&](const auto& p) {
+            const auto& flight=items.items.at(p.type);
+            return vortex::effects::FlightImages{flight.spriteBase,flight.frameCount,flight.initialPhase};
+        },[&](const auto& p,unsigned image) {
+            visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,0});
+        });
     const auto cell_count=visible_.size();
     for (unsigned index=0;index<level.instances().entities.size();++index) {
         const auto& entity=level.instances().entities[index];
@@ -70,7 +64,7 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
             phase=static_cast<std::uint8_t>(base-entity.base()+phase);
             base=entity.base();
         }
-        visible_.push_back({entity.x(),entity.y(),base,phase,level.scene_light(x,y),facing,
+        visible_.push_back({entity.x(),entity.y(),base,phase,{},facing,
                             entity.effect()>=0x80 && entity.effect()!=0xff,{},
                             (entity.state()>=4 || (entity.flags()&1))?std::nullopt:std::optional<bool>(entity.allied()),{},index});
     }

@@ -1,25 +1,20 @@
 #include "resources/defeat_page.h"
 #include "resources/rsc_archive.h"
-#include <vortex/core/graphics/color.h>
+#include <vortex/core/graphics/indexed_palette.h>
 #include <stdexcept>
 
 namespace woe {
 DefeatPage::DefeatPage(RscArchive& archive,const DefeatGraphics& graphics)
     : indices(320*240),graphics_(graphics),animation_(archive.read("DE")) {
-    for (unsigned i=0;i<colors.size();++i) {
-        const auto expand=[](unsigned c){return (c<<2)|(c>>4);};
-        const auto& c=graphics.palette[i];
-        colors[i]=vortex::packOpaqueRgb(expand(c[0]),expand(c[1]),expand(c[2]));
-    }
+    colors=vortex::palette::pack(graphics.palette,vortex::ChannelEncoding::upperSixBits);
     const auto logo=archive.read("WO");
     draw(logo,0,logo.size(),14,149);
     draw(animation_,0,graphics_.frames.front(),36,80);
 }
-void DefeatPage::advance() {
-    const auto start=graphics_.frames.at(frame_);
-    const auto end=frame_+1<graphics_.frames.size() ? graphics_.frames[frame_+1] : animation_.size();
+void DefeatPage::draw_frame(unsigned frame) {
+    const auto start=graphics_.frames.at(frame);
+    const auto end=frame+1<graphics_.frames.size() ? graphics_.frames[frame+1] : animation_.size();
     draw(animation_,start,end,108,80);
-    ++frame_;
 }
 void DefeatPage::draw(const std::vector<std::uint8_t>& data,std::size_t offset,std::size_t end,unsigned x,unsigned y) {
     if (end>data.size()) throw std::runtime_error("Invalid defeat frame directory");

@@ -51,8 +51,8 @@ void depth_and_order(const woe::LevelAssets &assets) {
     std::vector<woe::WorldSprite> sprites;
     std::vector<woe::WallHit> hits(256);
     auto draw = [&](std::size_t cellCount) {
-        const auto &cols = panels.prepare(assets, visible, {bank, sprites, cellCount}, pose, forward,
-                                          woe::Viewport{}, woe::Shading::unshaded, hits, scratch);
+        const auto &cols = panels.prepare(assets, visible, {bank, sprites, cellCount}, pose,
+            {woe::sprite_projection(pose,forward,woe::Viewport{}),hits,{}},scratch);
         std::vector<int> frame(256 * 164, -1);
         for (unsigned x = 0; x < cols.size(); ++x)
             for (const auto &span : cols[x])

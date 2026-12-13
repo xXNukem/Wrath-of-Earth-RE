@@ -30,8 +30,6 @@ private:
                 armingStatus=sightMark+4, lockStatus, targetInfo, weaponRow=targetInfo+4, weaponAmmo=weaponRow+7,
                 weaponIcon=weaponAmmo+3, weaponStats, systemLabel, systemDiagram=systemLabel+8, systemGauge, inventoryRow, inventoryIcon=inventoryRow+10, inventoryDrop, inventoryUse, compactIcon, timerTitle, timerValue, portrait, cursor, count };
     vortex::IndexedLayers layers_{count};
-    WeaponPieces weapons_{};
-    VisorPiece frame_{};
     std::vector<int> radarPoints_;
     template<class Draw,class Signature=std::initializer_list<int>> void set(Slot,vortex::IndexedRect,int,const Signature&,Draw);
     void drawWeapons(const HudResources&,const HudReadouts&);
@@ -39,18 +37,15 @@ private:
     void drawContact(Slot,const HudResources&,HudContact,int offset,bool identify);
     void drawSight(const HudResources&,const HudReadouts&);
     void hide(Slot);
-    std::uint64_t lastTicks_{};
-    bool firstUpdate_=true;
+    vortex::ActiveClock clock_{true,0};
     HudPanelPlayback standalone_;
     const HudPanelPlayback& panels(const HudReadouts& s) const { return s.playback ? *s.playback : standalone_; }
     vortex::SampleInterval portraitInterval_;
     std::optional<HudReadouts::Speaker> speaker_;
     HudFace face_;
-    std::uint64_t mapRevision_{};
     std::optional<MapLegend> legend_;
     HudResources::Text lastMessage_;
     HudTextInk lastInk_=HudTextInk::normal;
-    std::array<std::optional<HudPoint>,26> lastMarks_{};
     void drawTransitions(const HudResources&,const HudPanelPlayback&);
     void drawInventory(const HudResources&,const HudReadouts&);
     void drawSystems(const HudResources&,const HudReadouts&);

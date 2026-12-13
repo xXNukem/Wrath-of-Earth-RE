@@ -1,4 +1,5 @@
 #include "player/player_state.h"
+#include <vortex/core/rational_time.h>
 #include "resources/game_random.h"
 #include "player/inventory.h"
 #include <algorithm>
@@ -136,10 +137,8 @@ bool PlayerState::recharge(std::uint16_t gain) {
 
 void PlayerState::update(std::uint16_t ticks,std::uint8_t light,std::uint8_t terrain,GameRandom& random) {
     displayFlash_={combatFlash_,radiationFlash_,temperatureFlash_};
-    const bool sample=environment_due(ticks);
     exposureTicks_+=ticks;
-    if (sample) {
-        exposureTicks_=0;
+    if (vortex::consumeSampleInterval(exposureTicks_,environmentInterval)) {
         if (ecmIntervals_) --ecmIntervals_;
         expose(radiation_,terrain&15,radiationFlash_,random);
         expose(temperature_,terrain>>4,temperatureFlash_,random);

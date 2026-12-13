@@ -1,11 +1,10 @@
 #pragma once
-#include <vortex/core/frame_sequence.h>
+#include <vortex/core/timeline.h>
 #include "resources/campaign_strip.h"
 #include "resources/defeat_page.h"
 #include "resources/rsc_archive.h"
 #include <vortex/core/graphics/frame_operations.h>
 #include <optional>
-#include <vortex/core/rational_time.h>
 
 namespace woe {
 class CampaignPresentation {
@@ -16,14 +15,14 @@ public:
     void scroll(bool credits);
     void flash();
     void start_defeat();
-    bool frame_pending() const { return pending_; }
+    bool frame_pending() const { return playback_.pending(); }
     bool display_paced() const { return paced_; }
-    void presented() { pending_=false; }
+    void presented() { playback_.presented(); }
     void fade_out() { fade(Stage::tail); }
     void tick();
     void skip();
     void reset();
-    bool active() const { return stage_!=Stage::idle; }
+    bool active() const { return playback_.playing(); }
     const std::string& resource_name() const { return name_; }
     bool has_image() const { return black_ || strip_.has_value() || defeat_.has_value(); }
     const std::vector<std::uint32_t>& image();
@@ -31,7 +30,7 @@ public:
 private:
     enum class Stage { idle, lead, brighten, movie, scroll, tail, white, black, blackEndpoint,
                        exitBlack, defeatIn, defeatFrames, defeatWait, defeatOut };
-    Stage stage_=Stage::idle;
+    vortex::StageSequence<Stage,std::uint64_t> playback_{Stage::idle};
     RscArchive& archive_;
     const std::array<Rgb,256>& scrollPalette_;
     const DefeatGraphics& defeatGraphics_;
@@ -40,13 +39,12 @@ private:
     std::optional<CampaignStrip> strip_;
     std::vector<std::uint32_t> rgba_;
     vortex::ChannelTables channels_{};
-    vortex::SampleInterval frameInterval_;
-    unsigned frameTicks_{},age_{};
+    unsigned frameTicks_{};
     vortex::FractionalFrames retraces_;
-    bool scrolling_{},skip_{},dirty_{},black_{},transformed_{},paced_{},pending_{};
+    bool scrolling_{},skip_{},dirty_{},black_{},transformed_{},paced_{};
     void start(std::string name,bool scrolling,unsigned interval);
     void begin_content();
-    void next_movie();
+    void advance_strip();
     void fade(Stage);
     void color_step(unsigned step);
 };

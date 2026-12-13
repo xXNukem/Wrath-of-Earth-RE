@@ -3,7 +3,9 @@
 #include "world/level.h"
 #include "resources/rsc_archive.h"
 #include "resources/texture_library.h"
+#include <SDL3/SDL.h>
 #include <filesystem>
+#include <memory>
 #include <stdexcept>
 #include <iostream>
 
@@ -13,6 +15,46 @@ constexpr std::uint64_t ms=1000000;
 void check(bool valid,const char* why) { if (!valid) throw std::runtime_error(why); }
 bool same(CameraPose a,CameraPose b) {
     return a.heading==b.heading && a.x==b.x && a.y==b.y;
+}
+void queued_input(PlaySimulation& simulation) {
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_DRIVER,"dummy",SDL_HINT_OVERRIDE);
+    check(SDL_Init(SDL_INIT_VIDEO),"Dummy SDL initialization");
+    struct Video { ~Video() { SDL_Quit(); } } video;
+    std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
+        SDL_CreateWindow("Play input",48,48,0),SDL_DestroyWindow);
+    check(bool(window),"Dummy play window");
+    vortex::input::SDLInput input(window.get(),{},0);
+    check(update_play_input(input,simulation)==InputResult::ready && !input.ready(),"Capture guard");
+    check(update_play_input(input,simulation)==InputResult::ready && input.ready(),"Capture startup");
+    // Keep the entire batch beyond wall time. The key must start at its
+    // timestamp, then move exactly one update before the queued release.
+    const auto now=SDL_GetTicksNS()+1000*ms;
+    simulation.reset(now);
+    const auto start=simulation.pose();
+    const auto push=[&](SDL_Scancode code,bool down,unsigned time,bool repeat=false) {
+        SDL_Event event{};
+        event.type=down ? SDL_EVENT_KEY_DOWN : SDL_EVENT_KEY_UP;
+        event.key.windowID=input.windowId();
+        event.key.scancode=code;
+        event.key.repeat=repeat;
+        event.key.timestamp=now+time*ms;
+        check(SDL_PushEvent(&event),"Play key enqueue");
+    };
+    push(SDL_SCANCODE_W,true,1);
+    push(SDL_SCANCODE_LEFT,true,3,true);
+    SDL_Event motion{};
+    motion.type=SDL_EVENT_MOUSE_MOTION;
+    motion.motion.windowID=input.windowId();
+    motion.motion.timestamp=now+8*ms;
+    motion.motion.xrel=2;
+    check(SDL_PushEvent(&motion),"Play pointer enqueue");
+    push(SDL_SCANCODE_W,false,16);
+    push(SDL_SCANCODE_F12,true,17);
+    push(SDL_SCANCODE_ESCAPE,true,18);
+    check(update_play_input(input,simulation,true,2,1)==InputResult::next_pose,"Pose tour did not stop dispatch");
+    check(simulation.pose().x>start.x && simulation.pose().heading==4092 && simulation.elapsed_ticks()==4,
+          "Queued player motion, repeat policy or pointer scale");
+    check(update_play_input(input,simulation)==InputResult::quit,"Escape after tour was consumed");
 }
 CameraPose replay(Level& level,const CameraProjection& projection,unsigned frameMS,PlaySession& session,const ItemCatalog& items,const ActorCatalog& actors) {
     PlaySimulation sim({64u<<16,64u<<16,0},level,projection,session,items,actors);
@@ -147,5 +189,7 @@ int main(int argc,char** argv) try {
     sim.reset(5000*ms);
     sim.advance(5100*ms);
     check(same(paused,sim.pose()),"focus recovery retained input, speed or time debt");
+    PlaySimulation queued(start,level,camera,session,items,actors);
+    queued_input(queued);
     return 0;
 } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

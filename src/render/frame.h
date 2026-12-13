@@ -1,16 +1,13 @@
 #pragma once
 
+#include <vortex/render/first_person/walls/tabulated_walls.h>
 #include <cstdint>
 #include <vector>
 
 namespace woe {
 enum class Shading { original_static, unshaded };
 
-struct WallHit {
-    int x, y, kind, slot, column, depth, scale;
-    unsigned face;
-    std::uint8_t shade_attribute;
-};
+using WallHit = vortex::first_person::GridWallHit;
 
 struct WallFrame {
     std::vector<std::uint32_t> pixels;

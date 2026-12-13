@@ -1,6 +1,5 @@
 #include "world/actor_decision.h"
 #include "world/level.h"
-#include <vortex/core/geometry/grid_contact.h>
 #include <stdexcept>
 #include <vortex/world/actor_motion.h>
 
@@ -22,7 +21,7 @@ bool actor_passage(const Level& level,EntitySpriteInstance& actor,bool vertical,
     switch (kind) {
     case 0: case 5: case 6: case 7: break;
     case 3: case 4: case 9: case 10:
-        if (!vortex::GridContact<64,1024>::intersectsDiagonal(kind==4 || kind==10,edge,side,span)) break;
+        if (!Level::TerrainContact::intersectsDiagonal(kind==4 || kind==10,edge,side,span)) break;
         if (kind<8) return false;
         [[fallthrough]];
     case 8:
@@ -47,19 +46,17 @@ bool Level::step_actor(unsigned ordinal,const ActorStep& step) {
     const int distance=64*std::min<unsigned>(step.ticks,128);
     vortex::ActorGrid grid{128,128,1<<16,occupants_};
     vortex::GridActorPose pose{{actor.x(),actor.y()},actor.orientation(),actor.group()};
-    const auto overlapsPlayer=[](int axis,std::uint32_t player) {
-        const auto delta=std::int64_t(axis)-player;
-        return delta>=-0x8000 && delta<0x8000;
-    };
+    const vortex::BoxBounds player{{double(step.player.x)-0x8000,double(step.player.y)-0x8000},
+                                   {double(step.player.x)+0x8000,double(step.player.y)+0x8000}};
     const auto result=grid.move(ordinal,pose,{h.dx,h.dy,distance,actor.movement_repeats(),h.yFirst},
         [&](auto p,bool vertical,int sign) {
-            return vortex::GridContact<64,1024>::leadingEdge((vertical?p.y:p.x)+sign*0x6800,
-                vertical?p.x:p.y,0x6400,51,[&](int edge,int side,int span) {
+            return TerrainContact::passage(vertical?p.y:p.x,vertical?p.x:p.y,sign,body_footprint,
+                [&](int edge,int side,int span) {
                     return actor_passage(*this,actor,vertical,edge,side,span);
                 });
         },[&](auto p,int oldCell) {
             return occupied(p.x,p.y,0xd000,oldCell) ||
-                   (overlapsPlayer(p.x,step.player.x) && overlapsPlayer(p.y,step.player.y));
+                   player.contains({double(p.x),double(p.y)},vortex::BoxBoundary::halfOpen);
         },vortex::PhaseTrigger::sampled,0,[&](const auto& current) {
             actor.set_position(current.position.x,current.position.y);
         });
@@ -72,7 +69,7 @@ ActorDecision Level::update_actor(unsigned ordinal,const ActorStep& step) {
         // ECB8h runs in actor order after the shared animation clock. A zero-length
         // sequence releases its cell on this dispatch even without a clock advance.
         if (actor.dispatch()==4 && static_cast<std::int8_t>(actor.group())>=static_cast<std::int8_t>(actor.state4_limit())) {
-            occupants_.at(128*actor.cell_y()+actor.cell_x())=-1;
+            vortex::ActorGrid{128,128,1<<16,occupants_}.release({actor.cell_x()<<16,actor.cell_y()<<16});
             actor.raw[15]=5;
             actor.raw[17]=0;
         }

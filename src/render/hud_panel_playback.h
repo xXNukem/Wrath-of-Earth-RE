@@ -14,7 +14,7 @@ namespace woe {
 class HudPanelPlayback {
 public:
     void advance(const HudResources& h,const HudReadouts& state,std::uint64_t elapsed,
-                 const Level& level,CameraPose pose,int steps) {
+                 const Level& level,CameraPose pose,unsigned steps) {
         std::array<std::optional<std::uint16_t>,6> values{};
         if (state.player) {
             if (state.weapons)
@@ -31,10 +31,7 @@ public:
         for (unsigned i=0;i<values.size();++i) {
             if (state.controller()==InstrumentStatus::offline) values[i]=0;
             gauges_.set(i,values[i].has_value());
-            if (values[i]) {
-                const int target=1+(*values[i]>>11);
-                heights_[i]+=std::clamp(target-heights_[i],-steps,steps);
-            }
+            if (values[i] && steps) vortex::advanceToFrame(heights_[i],1+(*values[i]>>11),steps);
         }
         if (!elapsed && mode_==state.mode) return;
         phases_.advance(mode_!=state.mode,[&](std::size_t i)->const auto& {
@@ -63,7 +60,7 @@ public:
     unsigned phase(unsigned id) const { return phases_[id]; }
     unsigned drift() const { return drift_; }
 private:
-    std::array<int,6> heights_{1,1,2,1,1,1};
+    std::array<unsigned,6> heights_{1,1,2,1,1,1};
     std::bitset<6> gauges_;
     vortex::SampledPhaseBank<65> phases_{7};
     std::bitset<65> visible_;

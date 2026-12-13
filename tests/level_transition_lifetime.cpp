@@ -111,14 +111,22 @@ void test(const std::filesystem::path& directory,bool metal) {
         const auto oldPose=simulation.pose();
         hud.map_action(HudAction::mark,oldPose);
         level.reveal(7,7);
-        play.frame=play.scene.render();
-        play.worldPrepared=true;
+        const auto request=vortex::OverlayRequest::worldOnly(scene_width,scene_height);
+        const auto render=[&](auto& pixels) {
+            play.scene.render_into(pixels,oldPose,Shading::original_static,0);
+            return true;
+        };
+        require(play.frame.draw(request,render) && play.frame.ready() &&
+                play.frame.world()==play.scene.render(oldPose).pixels,"Retained CPU view");
+        const auto freeze=vortex::OverlayRequest::worldOnly(scene_width,scene_height,true);
+        require(play.frame.draw(freeze,[](auto&){return false;}) && play.frame.retainedBase(),
+                "Modal view rerendered the level");
         const auto before=variables;
         play.change_level(i,&helmet);
         require(session.inventory.selected() == 1 && session.inventory.slots()[0] == 13 &&
                 session.inventory.slots()[1] == 13, "Campaign inventory persistence");
         const auto targets=play.scene.use_targets();
-        require(!play.worldPrepared && play.frame.pixels.empty() && !targets.door && !targets.wall &&
+        require(!play.frame.ready() && play.frame.world().empty() && !targets.door && !targets.wall &&
                 targets.centeredPanels.empty() && !play.scene.hud_contact(),"Stale frame or target");
         require(&helmet.resources()==hudResources && hud.state.sonar==&simulation.sonar &&
                 !hud.state.mapMarks[0] && !hud.state.mapOrigin && play.assets.planes.colors==colors,"HUD continuity");

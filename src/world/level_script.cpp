@@ -1,4 +1,5 @@
 #include "world/level.h"
+#include <vortex/core/geometry/opening_groups.h>
 #include <stdexcept>
 #include <algorithm>
 #include <string>
@@ -189,8 +190,8 @@ private:
     }
 
     void chain(unsigned index, bool enabled, bool setPhase) {
-        for (std::size_t n = 0; n < panels_.size(); ++n) {
-            auto& r = panels_.at(index).raw;
+        const auto status=vortex::visitOpeningChain(panels_.size(),index,[&](auto id,auto) {
+            auto& r = panels_[id].raw;
             auto& a9 = script_.passage_[cell(r[0],r[1])];
             if (setPhase) { // 6C30h, the level 000 use entry targets a stippled panel.
                 if ((r[3] & 15) != 6) throw std::runtime_error("Unsupported scripted phase for panel kind");
@@ -205,10 +206,12 @@ private:
                     write(a9, enabled ? a9 | mask : a9 & (diagonal ? 0x0f : 0xdf));
                 }
             }
-            index = r[6];
-            if (index == 0xff) return;
-        }
-        throw std::runtime_error("Cyclic script panel chain");
+            return panels_[id].next();
+        });
+        if (status==vortex::OpeningChainStatus::outOfBounds)
+            throw std::out_of_range("Script panel outside level");
+        if (status==vortex::OpeningChainStatus::cycle)
+            throw std::runtime_error("Cyclic script panel chain");
     }
 
     void rectangle(unsigned op) {

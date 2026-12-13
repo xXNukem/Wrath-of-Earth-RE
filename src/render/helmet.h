@@ -5,7 +5,8 @@
 #include "render/hud_instruments.h"
 #include "render/hud_page.h"
 #include <map>
-#include <vortex/core/graphics/overlay_layout.h>
+#include <vortex/core/graphics/overlay_frame.h>
+#include <vortex/core/graphics/indexed_page.h>
 #include "geometry/viewport.h"
 #ifdef WOE_GPU
 #include <vortex/gpu/overlay_pass.h>
@@ -17,7 +18,7 @@ class CampaignPresentation;
 class Helmet {
 public:
     Helmet(const std::filesystem::path& directory, Viewport world);
-    void reset() { instruments_.reset(); pageGeneration_.reset(); showingPage_=false; campaignPixels_=nullptr; channels_=nullptr; }
+    void reset() { instruments_.reset(); page_.reset(); showingPage_=false; campaignPixels_=nullptr; channels_=nullptr; }
     const HudResources& resources() const { return *resources_; }
     std::shared_ptr<const HudBank> shared_bank() const { return {resources_, &resources_->bank}; }
     void present(const HudPage& page,CampaignPresentation* campaign=nullptr);
@@ -35,23 +36,16 @@ private:
     void prepare_background();
     unsigned contrastRamp_=1, brightness_=100;
     std::map<int,HudScreen> screens_;
-    std::vector<std::uint8_t> pageIndices_;
-    std::vector<std::uint32_t> pagePixels_;
-    std::array<std::uint32_t,256> pagePalette_{};
-    std::optional<std::uint64_t> pageGeneration_;
-    std::size_t drawingCount_{};
-    std::array<int,3> face_{-1,0,0};
-    unsigned light_{};
-    bool showingPage_{}, fadingOut_{};
+    vortex::IndexedPage<std::pair<unsigned,bool>,std::array<int,3>> page_;
+    bool showingPage_{};
     const std::vector<std::uint32_t>* campaignPixels_{};
     const vortex::ChannelTables* channels_{};
-    const auto& overlay() const { return campaignPixels_ ? *campaignPixels_ : showingPage_ ? pagePixels_ : layer_; }
+    const auto& overlay() const { return campaignPixels_ ? *campaignPixels_ : showingPage_ ? page_.pixels() : layer_; }
     vortex::OverlayLayout layout_;
-    vortex::OverlayCoordinates coordinates_;
+    vortex::OverlayComposer compositor_;
     std::shared_ptr<const HudResources> resources_;
     std::array<std::uint32_t,256> palette_{};
     HudInstruments instruments_;
-    std::vector<std::uint32_t> layer_, background_, output_;
-    std::vector<int> margins_;
+    std::vector<std::uint32_t> layer_, background_;
 };
 }

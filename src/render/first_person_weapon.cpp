@@ -1,34 +1,13 @@
 #include "render/first_person_weapon.h"
 #include "player/weapon_state.h"
-#include <stdexcept>
 #include <vortex/core/math/fixed_point.h>
 
 namespace woe {
-vortex::IndexedRect VisorPiece::bounds() const {
-    if (!piece) return {};
-    return {mirrored ? x+1-int(piece->width) : x,y,int(piece->width),int(piece->height)};
-}
-
-void VisorPiece::compose(vortex::IndexedRect clip,const std::array<std::uint32_t,256>& palette,
-                         std::vector<std::uint32_t>& screen) const {
-    for (const auto& run:piece->runs) {
-        const int col=x+(mirrored ? -int(run.x) : int(run.x));
-        if (col<clip.x || col>=clip.x+clip.width) continue;
-        const int top=y+int(run.y),begin=std::max(top,clip.y),end=std::min(top+int(run.length),clip.y+clip.height);
-        if (end<=begin) continue;
-        const auto* indices=piece->indices.data()+run.first_index+(begin-top);
-        if (!vortex::composeIndexed({indices,1,end-begin,palette.data(),translation,-1},1,{0,0,1,end-begin},
-                                    screen.data(),320,screen.size()/320,320,{col,begin,1,end-begin}))
-            throw std::logic_error("Invalid masked visor piece");
-    }
-}
-
 WeaponPieces first_person_weapon(const HudResources& hud,const HudReadouts& state,unsigned light) {
     WeaponPieces pieces{};
     if (!state.weapons || !state.shades) return pieces;
     const auto id=state.weapons->selected(), flash=state.weapons->flash_ticks();
-    const auto table=state.shades->wall_table(light,127);
-    const auto normal=table ? state.shades->translation(*table) : nullptr;
+    const auto normal=state.shades->lighting().resolve(light,127).translation;
     const auto& bank=hud.bank.pieces;
     const bool attack=state.mode==HudMode::attack;
     const bool condenser=attack && !id && flash;

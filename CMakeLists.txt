@@ -56,7 +56,7 @@ add_library(woe_scene STATIC
     src/render/level_renderer.cpp
     src/render/walls/primary_walls.cpp
     src/render/planes/horizontal_planes.cpp
-    src/render/walls/secondary_faces.cpp)
+    src/render/grid_resources.cpp)
 target_include_directories(woe_scene PUBLIC src)
 target_link_libraries(woe_scene PUBLIC Vortex::CPU woe_player)
 

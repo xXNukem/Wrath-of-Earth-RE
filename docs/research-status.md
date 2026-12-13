@@ -140,7 +140,7 @@ IM-014B.2 identified the [primary and secondary wall shade lookup](systems/norma
 | Game scripting | Level 000 use entry, wall predicates and panel actions confirmed | [DOS evidence](systems/scenario-interaction.md) and [IM-018D closure](integration/implementation.md#im-018d--level-000-closure) |
 | Helmet and HUD | Level 000 presentation and interaction validated | [DOS references](systems/hud.md) and [IM-019F closure](integration/implementation.md#im-019f--hud-closure) |
 | Other gameplay systems | Open | [HUD dependencies by milestone](integration/implementation.md#im-019f--hud-closure) |
-| Vortex integration | Design assessed | [RE-009](integration/vortex-rendering.md) |
+| Vortex integration | ARCH-021 CPU and SDL regressions passed. The final Metal run is pending. WoE audio remains pending for IM-028. | [Production paths and checks](integration/implementation.md#current-ownership) · [CPU and GPU rendering](integration/vortex-rendering.md#production-paths-in-arch-021) · [RE-009 design](integration/vortex-rendering.md#re-009-design-record) |
 
 ## Completed work
 

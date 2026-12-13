@@ -31,14 +31,12 @@ ShadeTables::ShadeTables(RscArchive& archive) {
 }
 
 std::optional<unsigned> ShadeTables::wall_table(unsigned a0, unsigned projected_scale) const {
-    if (a0 >= selectors_.size()) return std::nullopt;
-    return selectors_[a0][std::min(projected_scale, 127u)];
+    return lighting().resolve(a0,projected_scale).table;
 }
 
 std::optional<unsigned> ShadeTables::plane_table(unsigned a0, unsigned row) const {
     if (row >= 82) throw std::out_of_range("Plane shade row");
-    if (a0 >= selectors_.size()) return std::nullopt;
-    return selectors_[a0][row];
+    return lighting().resolve(a0,row).table;
 }
 
 std::uint8_t ShadeTables::translate(unsigned table, std::uint8_t texel) const {

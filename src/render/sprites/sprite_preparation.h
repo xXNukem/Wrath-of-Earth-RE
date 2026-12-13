@@ -2,7 +2,7 @@
 
 #include "geometry/camera.h"
 #include "resources/shade_tables.h"
-#include <vortex/render/first_person/sprites/indexed_billboards.h>
+#include <vortex/render/first_person/sprites/indexed_actors.h>
 
 namespace woe {
 // Input coordinates are raw 16.16. For a directional selector, group includes
@@ -10,7 +10,8 @@ namespace woe {
 struct WorldSprite {
     std::int32_t x, y;
     std::uint16_t base;
-    std::uint8_t group, light;
+    std::uint8_t group;
+    std::optional<std::uint8_t> light; // Empty samples the current world cell.
     std::optional<std::uint8_t> orientation;
     bool alternate = false;
     std::optional<unsigned> live_table; // Resolved runtime selector for nonstatic light.
@@ -19,18 +20,10 @@ struct WorldSprite {
     std::optional<unsigned> entityIndex{};
 };
 
-using PreparedSprite = vortex::sprites::IndexedBillboard;
-
-struct SpriteScratch {
-    std::vector<std::uint32_t> wall_depth;
-    std::vector<vortex::sprites::IndexedPlacement> placements;
-    std::vector<PreparedSprite> sprites;
-    vortex::sprites::IndexedSpriteSpans spans;
-};
+using SpriteScratch = vortex::sprites::IndexedActorLayer;
 
 vortex::sprites::IndexedProjection sprite_projection(const CameraPose&, const ColumnRay&, Viewport);
-void prepare_sprites(const vortex::sprites::Bank& bank,
-    const std::vector<WorldSprite>& sprites, const CameraPose& pose, const ColumnRay& forward,
-    const std::vector<std::uint32_t>& primary_depth, const ShadeTables& shades, Viewport view,
-    bool unshaded, SpriteScratch& scratch,bool retainEmpty=false);
+// The actor reader borrows the level's visible records and bank for one call.
+vortex::sprites::IndexedActorBatch actor_batch(const vortex::sprites::Bank&,
+    const std::vector<WorldSprite>&,const CameraPose&);
 }

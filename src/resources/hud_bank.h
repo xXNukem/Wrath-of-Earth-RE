@@ -1,23 +1,14 @@
 #pragma once
 
 #include "resources/sprites.h"
-#include <cstddef>
+#include <vortex/core/graphics/indexed_runs.h>
 
 namespace woe {
 class RscArchive;
 
-// Each run covers every pixel from (x,y) downwards for length rows.
-// Uncovered locations are transparent. Covered index zero is opaque.
-struct HudRun {
-    unsigned x, y, length;
-    std::size_t first_index;
-};
-
-struct HudPiece {
-    unsigned width{}, height{}; // Includes leading space and all encoded VGA columns.
+// The decoder owns the unpacked image, including the leading VGA columns.
+struct HudPiece : vortex::IndexedRunImage {
     unsigned bits_per_index{};
-    std::vector<HudRun> runs;
-    std::vector<std::uint8_t> indices; // In DOS run order, unpacked.
 };
 
 struct HudBank {

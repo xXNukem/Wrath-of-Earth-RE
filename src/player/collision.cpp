@@ -1,12 +1,9 @@
 #include "player/collision.h"
 #include <vortex/world/actor_motion.h>
 #include "world/level.h"
-#include <vortex/core/geometry/grid_contact.h>
 
 namespace woe {
 namespace {
-struct Footprint { int transverse,leading,width; bool projectile; };
-
 bool passable(const Level& level, bool alongY, std::int64_t edge,
               std::int64_t side, int span,bool projectile) {
     constexpr int extent = 128 << 16;
@@ -25,16 +22,16 @@ bool passable(const Level& level, bool alongY, std::int64_t edge,
                (span >= 0 ? v > 0xc000 : v < 0x4000);
     case 3: case 9:
     case 4: case 10:
-        return !vortex::GridContact<64,1024>::intersectsDiagonal(kind==4 || kind==10,u,v,span);
+        return !Level::TerrainContact::intersectsDiagonal(kind==4 || kind==10,u,v,span);
     default:
         return false;
     }
 }
 
-bool clear_terrain(const Level& level,bool alongY,std::int64_t candidate,std::int64_t cross,int delta,Footprint foot) {
-    const auto edge=candidate+(delta>0?foot.leading:-foot.leading);
-    return vortex::GridContact<64,1024>::leadingEdge(edge,cross,foot.transverse,foot.width,[&](auto e,auto side,int span) {
-        return passable(level,alongY,e,side,span,foot.projectile);
+bool clear_terrain(const Level& level,bool alongY,std::int64_t candidate,std::int64_t cross,int delta,
+                   vortex::GridFootprint foot,bool projectile) {
+    return Level::TerrainContact::passage(candidate,cross,delta,foot,[&](auto edge,auto side,int span) {
+        return passable(level,alongY,edge,side,span,projectile);
     });
 }
 }
@@ -47,13 +44,13 @@ vortex::effects::CollisionQuery projectile_terrain(Level& level) {
         const auto axis=std::int64_t(alongY ? to.y : to.x);
         const auto cross=std::int64_t(alongY ? to.x : to.y);
         const int delta=int(axis)-int(alongY ? from.y : from.x);
-        if (clear_terrain(world,alongY,axis,cross,delta,{0xc00,0x1000,7,true})) return {};
+        if (clear_terrain(world,alongY,axis,cross,delta,{0xc00,0x1000,7},true)) return {};
         return Impact{from,{},0,Surface::Wall};
     },&level};
 }
 
 bool player_passage(const Level& level,bool alongY,std::int64_t candidate,std::int64_t cross,int delta) {
-    return clear_terrain(level,alongY,candidate,cross,delta,{0x6400,0x6800,51,false}) &&
+    return clear_terrain(level,alongY,candidate,cross,delta,Level::body_footprint,false) &&
            !level.occupied(alongY ? cross : candidate,alongY ? candidate : cross);
 }
 

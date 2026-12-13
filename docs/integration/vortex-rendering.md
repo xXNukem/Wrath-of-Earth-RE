@@ -1,42 +1,40 @@
 # RE-009 — Level 000 normal-view integration
 
-The production resource readers for level descriptors and driver tables are in
-`src/resources/level_data.cpp`, `plane_tables.cpp` and `projection_tables.cpp`.
-`src/world/level.cpp` builds the spatial index and `src/player` applies movement rules.
-The camera supplies original tables to Vortex tabulated projection. LevelRenderer
-retains projection scratch across frames. Planes, primary and secondary walls
-select indexed materials in `src/render`. Both backends use resolve_primary
-and resolve_secondary. Sprite preparation selects image, placement and lighting
-before Vortex projects, clips and prepares the indexed spans. GpuScene orders
-the resulting spans for PreparedSpanScene, which owns atlas residency and submission.
-
+For the current VORTEX-ARCH-021 build use the [local VortexEngine checkout](implementation.md#building-the-reconstruction). The [RE-009 design record](#re-009-design-record) and milestone comparisons below describe their original revisions.
 
 ## Prepared world rendering (ARCH-017)
 
-`LevelRenderer` borrows immutable `LevelAssets`. Each renderer owns the worker pool, frame visibility, plane scratch, sprite preparation and optional GPU scene. Trace the primary and secondary walls first. Resolve cell materials for the planes, compose secondary faces, then primary walls, then the mixed panel and sprite list. Secondary faces do not contribute to sprite depth. Equal primary depth hides a sprite. At equal sprite depth a later submitted opaque sample wins.
+### Production paths in ARCH-021
 
-| Responsibility | Production entry points |
-|---|---|
-| Decode the level stream, instances, LIB and driver tables | `resources/level_stream.cpp`, `resources/instances.{h,cpp}`, `resources/texture_library.cpp`, `resources/plane_tables.cpp`, `resources/projection_tables.cpp` and `resources/level_data.cpp` |
-| Interpret the world and move the player | `world/level.cpp` resolves cell attributes, material words, initial pose and occupancy. `player/player_motion.cpp` and `player/collision.cpp` apply the movement and contact rules. |
-| Select sprite appearances | `render/sprites/level_sprites.cpp` filters placements in original tie order. `sprite_preparation.cpp` resolves directional groups and shade/effect policy. Each image supplies a 64 × 64 row-major index plane. |
-| Project and trace walls | Vortex `tableColumns`, `projectGridColumns` and `visitProjectedCells` execute the fixed arithmetic and grid traversal. WoE's wall visitor interprets the cell shape and records hits and visibility. Wall span descriptors retain the original scale, side, clipping threshold and material phase. |
-| Prepare and draw planes | `render/planes/horizontal_planes.cpp` supplies the per-cell material, source-zero ceiling key, panorama, distances and primary visibility to `renderGridPlanes`. The engine computes physical rows and coverage, preserves native pairs and adjusts UV for clipping. |
-| Prepare and draw sprites | Vortex `prepareIndexedBillboards` and `prepareIndexedSpriteSpans` produce the same ordered palette-index spans for CPU and GPU. `composeIndexedSpriteColumns` writes CPU pixels. The palette and translations remain owned by WoE. |
-| Execute the GPU scene | `integration/gpu_scene.cpp` selects semantic handles and layers. `Vortex::GPU` packs and uploads the catalog in `PreparedSpanScene::replaceMaterials` and prepares, records and submits through `submit`. The application supplies the target. |
+[`PlayLevel`](../../src/app/play_level.h) owns the active `LevelAssets`. [`LevelRenderer`](../../src/render/level_renderer.cpp) borrows them and retains its workers, [visibility buffers](../../src/render/visited_cells.h), sprite scratch, `IndexedGridFrame` and optional GPU scene. Both `render` and `render_gpu` reach `State::prepare_scene`. WoE supplies camera tables, cell policies and object selection. Vortex prepares the columns through `IndexedGridFrame::prepare` for either backend.
 
-`render/visited_cells.h` describes per-frame ray visibility. `resources/texture_library.h` describes the sparse material slots. Both renderers call `require_texture` for selected LIB slots. An unvisited cell has an explicit fill material. Palette, image or shade-table edits require replacing the GPU catalog before drawing.
+The [resource readers](../../src/resources) decode level descriptors and streams (`level_data.cpp`, `level_stream.cpp`), placements (`instances.cpp`), LIB slots (`texture_library.cpp`) and driver tables (`plane_tables.cpp`, `projection_tables.cpp`). [`CameraProjection::rays`](../../src/geometry/camera.cpp) supplies the original directions to Vortex.
 
-WoE pins Vortex revision `da31a9459618b1aa13149102e6edba7ba417cd04` through the `GIT_TAG` in `cmake/Vortex.cmake`. IM-017 requires the local extension on this base. Configure WoE with
-`-DFETCHCONTENT_SOURCE_DIR_VORTEX=../VortexEngine` (or its absolute path).
-`src/render/panels/level_panels.cpp` selects fixed segment endpoints and
-orders level objects. Vortex projects both segment faces, prepares indexed
-columns and appends billboards into the same ordered palette spans. Metal
-submits these spans using the resident palette in PreparedSpanScene.
+| Stage | Production calls and ownership | Focused WoE CTest cases |
+|---|---|---|
+| Walls and visibility | [`wall_profile` and `wall_policy`](../../src/render/walls/primary_walls.cpp) interpret shape, face and transition attributes. [`GridResources`](../../src/render/grid_resources.cpp) maps LIB slots and secondary materials. `TabulatedWalls::trace` publishes visibility, primary hits and secondary bands. `projectGridBand` clips the bands. The local `wall_pass.h` and `secondary_faces.*` were removed. | `primary_contacts`, `primary_reference`, `secondary_faces` |
+| Sonar | `LevelRenderer::sonar_visibility` traces the native 256 columns regardless of display scale. `GridTrace::publish` includes the traversed cells and direct wall hits. WoE owns the explored map. | `sonar_dos` |
+| Lighting | [`Level::prepare_lighting`](../../src/world/level.cpp) calls `IndexedLightField::refresh` with A0 and the projectile revision. WoE supplies the emitter rules. [`ShadeTables::lighting`](../../src/resources/shade_tables.h) exposes the driver selectors and translations through `IndexedLighting` for walls, planes, panels and sprites. | `combat_lighting_cpu_dos`, `combat_lighting_metal` |
+| Planes and panorama | [`grid_view`](../../src/render/planes/horizontal_planes.cpp) binds A1/A2, the palette, panorama and distances. `IndexedGridFrame::planes` calls `renderGridPlanes` for CPU pixels or GPU intervals. A zero ceiling texel reveals the sky before translation. Unvisited cells use fill index 255. Both backends clear to index 0, including masked holes outside the drawn surfaces. | `panorama_reference`, `gpu_level_reference` |
+| Panels and sprites | [`LevelSprites::visible`](../../src/render/sprites/level_sprites.cpp) supplies the original tie order. [`actor_batch`](../../src/render/sprites/sprite_preparation.cpp) exposes visible records. [`LevelPanels::prepare`](../../src/render/panels/level_panels.cpp) selects `openingPanel` or `panelFrame`, materials and priorities. `IndexedActorLayer::prepare` uses the common camera, depths and lighting to prepare actors with or without a panel batch. [Isolated sprites](../../src/render/sprites/sprite_raster.cpp) use `prepareIndexedSprites`. | `panels_reference`, `sprite_raster`, `sprite_raster_metal` |
+
+After the plane pass, Vortex composes secondary bands, primary walls, then the mixed object list. The sprite depth test uses primary hits only. Equal primary depth hides a sprite. At equal sprite depth a later opaque sample wins. `IndexedGridFrame::render` writes CPU pixels. `gpu::IndexedGridScene::render` takes the borrowed color target and calls `PreparedSpanScene::submitIndexed` through `submit`. A DAC change updates the palette used for resolution without replacing resident images.
+
+**Level changes.** `PlayLevel::change_level` calls [`LevelAssets::prepare_level`](../../src/render/level_assets.cpp), which uses `prepareTextureSlots` to reuse textures by LIB offset. `LevelRenderer::prepare_level` builds the new sprite bank and, when GPU rendering is active, calls [`replace_materials`](../../src/integration/gpu_scene.cpp) before `LevelAssets::install`. `IndexedGridScene::replace` accepts sparse slots and prepares the translations, panorama and fill. Selected LIB slots must resolve through `require_texture`. Exercise both paths with `level_transition_lifetime` and `level_transition_lifetime_metal`.
+
+**HUD and campaign.** [`HudInstruments`](../../src/render/hud_instruments.cpp) uses `IndexedLayers::setPieces` and `repaint`, wrapped compass blits and fixed-point radar projection. [`HudCanvas`](../../src/render/hud_canvas.h) supplies the WoE glyph mapping to `GlyphRun` and `TextCanvas`. [Campaign sequences](../../src/app/campaign_presentation.cpp) and [`Helmet`](../../src/render/helmet.cpp) use the engine's channel transforms. [`PlayLevel`](../../src/app/play_level.h) retains an `OverlayFrame` between presentations. `Helmet::compose` calls `OverlayComposer::compose` on CPU or `OverlayPass::drawLayers` on GPU. See `hud_instrument_updates`, `helmet_cpu_reference`, `helmet_gpu_reference`, `campaign_endings` and `campaign_endings_metal`.
+
+**Presentation.** [`run`](../../src/app/main.cpp) owns the window and selects logical size and sync policy with `logicalCanvas` and `changeSync`. PresentationSDL's `FrameTarget::beginGpu` synchronizes GPU rendering. `FrameTarget::present` accepts CPU pixels or the completed GPU target and handles optional BMP capture and display. The scene and frame textures are released before the SDL renderer. [`gpu_level_reference`](../../tests/gpu_level_reference.py) compares the captured RGBA bytes at three poses, scales 1–5 and both shading settings.
+
+### ARCH-017 and IM-017 evidence (historical)
+
+At ARCH-017, WoE's `resolve_primary` and `resolve_secondary` supplied both backends. `GpuScene` ordered spans for `PreparedSpanScene`. IM-017 used a local extension over Vortex `da31a9459618b1aa13149102e6edba7ba417cd04`. At that milestone `src/render/panels/level_panels.cpp` selected fixed endpoints and ordered level objects. Vortex projected both segment faces and appended billboards to the ordered palette spans.
 
 **Verification.** `primary_reference` checks original per-column records and shaded and unshaded pre-sprite fingerprints. `sprite_raster` checks the family-isolated DOS sprite frames. `gpu_level_reference` compares the four RGBA channels for the three poses at 1× through 5× in both shading modes. The 30 CPU captures also matched the pre-migration BMPs by SHA-256. In pose order initial, (79.5, 3.5), (25.5, 19.5), the shaded 1× file hashes are `ff34f6ccb9eb9565df673210fcd881f91c61033d00f7760d5d23e315810be124`, `0b6d54da026bdc9ec3cbd8e506d219cd750873ceb2932d069cef60729500ee02` and `66364e1ac28b610c6c3bc2e49a9ec6b567990f314ad7610705e4ecf2542e38fb`. The complete initial frame check in `panels_reference` includes the 204 RGB pixels contributed by panels.
 
 ## IM-023A — Armas y proyectiles
+
+Esta sección conserva las observaciones de IM-023A y D. La [integración actual](implementation.md#current-ownership) documenta la ruta de ARCH-021.
 
 VORTEX-ARCH-001. WoE selecciona el checkout de Vortex `f3c3431`, limpio y coincidente con la revisión fijada. En Extremis RE (`f1dd755`), `world/door_clock.cpp` convierte tiempo con `elapsedTicks`. El HUD usa `composeIndexed` y la presentación usa `composeOverlay` y `OverlayPass`. WoE puede reutilizar esos mecanismos, los sprites indexados con profundidad y el trazado entero de la mira para ambas rutas gráficas. [Contrato de integración](implementation.md) · [Reglas originales y mediciones](../systems/weapons.md)
 

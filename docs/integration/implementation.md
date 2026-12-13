@@ -4,7 +4,7 @@ The historical RE-001 through RE-009 investigations remain indexed in the [resea
 
 ## Architecture review
 
-Apply [ARCH-013 third-game acceptance](../../../VortexEngine/docs/architecture-contract.md#third-game-acceptance-arch-020) in the selected sibling checkout, or the same section of the installed contract. The [ARCH-020 implementation record](../../../VortexEngine/docs/arch-020.md) lists the migrated paths and their tests.
+Apply [ARCH-013 third-game acceptance](../../../VortexEngine/docs/architecture-contract.md#third-game-acceptance-arch-020) in the selected sibling checkout, or the same section of the installed contract. The [ARCH-020 implementation record](../../../VortexEngine/docs/arch-020.md) describes the previous integration. For VORTEX-ARCH-021 see [current WoE ownership](#current-ownership) and the [cross-project verification matrix](../../../VortexEngine/docs/arch-021.md).
 
 Resolve the checkout selected by [the dependency declaration](../../cmake/Vortex.cmake) and the configured FetchContent override. Open its `docs/architecture-contract.md`. Read the selected VORTEX-ARCH-001 in full, through its final section. At entry, record its revision or fingerprint, local changes, the production caller and the owner of the whole mechanism and its coordination. At closure, trace each equivalent route to its executor and resource release. Cite the real calls, replaced or remaining code, focused tests and any scoped ARCH-014 exception. Report COMPLIANT, REQUIRES CORRECTION, INSUFFICIENT EVIDENCE, or REQUIRES STRUCTURAL DECISION. Report missing local instructions or broken references. This versioned entry also applies when private agent files are unavailable.
 
@@ -32,7 +32,7 @@ Self-review of working trees based on WoE `280629a`, Extremis `f1dd755` and Vort
 
 `vortex_simulation_mechanisms` exercises the portable public API independently of both games. `vortex_scene_residency` reads back the entire indexed resolve after palette changes, rejected input and resizing. Debug and Release CTest each passed 77 WoE, 77 Extremis (original assets and both arrival frame references), and 28 Vortex with Metal. Release Vortex with SDL and GPU disabled passed 21 tests. All six standalone Metal verifiers passed their thresholds. An external CMake client built and ran against installed Core on macOS arm64 and x86_64 (Rosetta). The independent mechanism cases also passed AddressSanitizer and UndefinedBehaviorSanitizer. An initial Extremis audio volume test failed once, then passed in isolation and in the final suites. WoE's 30 world captures match the pre-extraction executable byte for byte and the CPU/Metal suite compares their RGBA pixels at scales 1–5. All 93 files in the IM-021E checksum list passed.
 
-Select the working Vortex source with `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine` for WoE and `-DEXTREMIS_VORTEX_SOURCE_DIR=/path/to/VortexEngine` for Extremis. Both source pins predate these APIs. No structural decision or temporary ARCH-014 exception was needed.
+ARCH-019B selected the working Vortex source with `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine` for WoE and `-DEXTREMIS_VORTEX_SOURCE_DIR=/path/to/VortexEngine` for Extremis. Both source pins at that milestone predated those APIs. No structural decision or temporary ARCH-014 exception was needed.
 
 ## Milestones
 
@@ -54,29 +54,44 @@ Select the working Vortex source with `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to
 
 ## Building the reconstruction
 
-Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 historically used Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. IM-019C requires a local Vortex checkout with integer-line traversal and inset overlay support on top of the published pin.
+Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set `CMAKE_PREFIX_PATH` to the SDL3 installation prefix if needed.
 
-From the repository root on macOS or Linux with a single-configuration generator:
+**ARCH-021 requires the local VortexEngine checkout with the migration changes.** The [FetchContent declaration](../../cmake/Vortex.cmake) retains `da6111eff23d25dbdcee99cff19a3596b2c25988`. That revision alone lacks the new APIs. Set `FETCHCONTENT_SOURCE_DIR_VORTEX` to the checkout root and check the resolved path in the build's `CMakeCache.txt`. Configuration stops if required headers are missing.
+
+Run these commands from the WoE root with a single-configuration generator on macOS or Linux.
 
 ```sh
-cmake -S . -B build/Debug -DCMAKE_BUILD_TYPE=Debug -DFETCHCONTENT_SOURCE_DIR_VORTEX=../VortexEngine
+cmake -S . -B build/Debug -DCMAKE_BUILD_TYPE=Debug -DFETCHCONTENT_SOURCE_DIR_VORTEX:PATH="$PWD/../VortexEngine"
 cmake --build build/Debug --parallel
 ctest --test-dir build/Debug --output-on-failure
 ./build/Debug/WrathOfEarthRE
 ```
 
-Replace Debug with Release throughout for the optimized build. With Visual Studio on Windows:
+Replace Debug with Release throughout for the optimized build. Add `-DVORTEX_ENABLE_GPU=ON` at configuration for the GPU path. Original-data tests require the local game files and some comparisons require private captures. Check the registered cases with `ctest --test-dir build/Debug -N`.
+
+For Visual Studio on Windows use PowerShell from the WoE root.
 
 ```powershell
-cmake -S . -B build/vs -DFETCHCONTENT_SOURCE_DIR_VORTEX=../VortexEngine
+cmake -S . -B build/vs "-DFETCHCONTENT_SOURCE_DIR_VORTEX:PATH=$(Resolve-Path ../VortexEngine)"
 cmake --build build/vs --config Debug
 ctest --test-dir build/vs -C Debug --output-on-failure
 .\build\vs\Debug\WrathOfEarthRE.exe
 ```
 
+Earlier builds used different revisions. IM-011 used Vortex `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. IM-019C required local integer-line and inset-overlay extensions over its published pin.
+
 ## Current ownership
 
-See [current module ownership](#arch-001-to-arch-003--current-module-ownership). WoE supplies original tables, materials and fidelity settings. Vortex executes projection, traversal, sampling and composition. PresentationSDL draws CPU frames and the application owns the window and presents.
+In VORTEX-ARCH-021, [`run`](../../src/app/main.cpp) constructs [`PlayLevel`](../../src/app/play_level.h) and drives simulation and presentation. WoE selects the order of game events, reads native records and applies their rules. See the [module map](#arch-001-to-arch-003--current-module-ownership) and [renderer trace](vortex-rendering.md#prepared-world-rendering-arch-017).
+
+| WoE entry | Vortex mechanism and game policy | Focused WoE CTest cases |
+|---|---|---|
+| [`update_play_input`](../../src/app/play_input.cpp) and [`HudSession`](../../src/app/hud_session.cpp) | `SDLInput::pumpTimed` dispatches timed controls and focus resets. `ModalKeyboard`, `RelativeAxis` and `Pointer` retain state. WoE maps events to actions and chooses the active visor regions. | `play_input`, `hud_script_session` |
+| [`PlayerMotion::update`](../../src/player/player_motion.cpp) and [`Level::step_actor`](../../src/world/actor_motion.cpp) | `ChannelMotion::advance` interleaves player steps and drift. `ActorGrid::move` updates the level's occupancy grid. `GridContact` and `GridOccupancy::firstWithin` evaluate [terrain](../../src/player/collision.cpp) and [occupants](../../src/world/level.cpp) with WoE's A9 rules and footprints. | `player_motion_collision`, `player_special_motion`, `actor_motion_dos` |
+| [`LevelDoors`](../../src/world/doors.cpp) and [panel scripts](../../src/world/level_script.cpp) | `OpeningGroups::addChain`, `request`, `accrue` and `sample` coordinate linked leaves. Scripts use `visitOpeningChain`. WoE decodes the links, enforces locks and applies passage changes to A9. Rendering reads the same group poses. | `doors_dos_50_51`, `doors_dos_collision`, `wall_interaction_dos` |
+| [`WeaponSight::update` and `Projectiles::advance`](../../src/player/projectiles.cpp) | `TargetLocks::acquire` tracks eligible candidates. One [level-local pool](../../src/world/projectiles.h) uses `DirectedProjectiles::launch` for actors and `launchBatch` for player and floor launches. Vortex advances contacts and impact frames. WoE supplies guidance, eligibility and damage. [Sprite selection](../../src/render/sprites/level_sprites.cpp) calls `publish`. Only a successful presentation of a redrawn world calls `presented`. | `projectiles_cpu_dos`, `projectiles_metal`, `combat_damage_dos` |
+
+The test column identifies coverage. The final local build passed the 63 CPU and SDL cases in Release, Debug and Debug with ASan and UBSan. Both GPU builds compiled. The 14 device cases still need a Metal display for a fresh run. WoE audio remains pending under IM-028. The game has no production audio path.
 
 ## IM-001 source ownership and validation (historical snapshot)
 
@@ -646,26 +661,26 @@ IM-034 also owns the Metal memory measurement from IM-021C. Across five consecut
 
 ## ARCH-001 to ARCH-003 — Current module ownership
 
-The application owns the loaded level assets and supplies them to simulation and rendering. LevelRenderer borrows these assets and owns its workers, visibility buffers and optional GPU scene. Its constructor rejects temporary assets. Previously, primary_walls.cpp also owned level loading, frame orchestration and GPU initialization, and input obtained world data from the renderer.
+The map includes the [ARCH-021 production paths](#current-ownership). The application owns the loaded level assets and supplies them to simulation and rendering. LevelRenderer borrows these assets and owns its workers, visibility buffers and optional GPU scene. Its constructor rejects temporary assets. Previously, primary_walls.cpp also owned level loading, frame orchestration and GPU initialization, and input obtained world data from the renderer.
 
 | Source | Responsibility |
 |---|---|
-| `src/app/` | SDL startup, presentation and frame capture in main.cpp. play_input.cpp handles events, capture transitions and timestamped movement updates. |
+| `src/app/` | Window, frame timing, game events and capture requests. main.cpp uses PresentationSDL for both outputs. play_input.cpp binds input policies to InputSDL. |
 | `src/resources/` | RSC and LIB access, level stream and instance decoding, palette and DOS shade tables, textures, sprites and panorama decoding. TextureLibrary reads a resolved offset. Panorama decodes the caller's PCX bytes. |
-| `src/world/level.*` | Assemble the decoded level, validate library references, build the occupancy index and expose read-only cell and instance data. |
+| `src/world/` | Assemble the level, validate library references and own native records, occupancy, script state, door groups and projectiles. |
 | `src/geometry/` | Read the driver direction, angular offset and slope tables and configure tabulated projection. The initial pose belongs to the world. |
-| `src/player/` | Movement timing, rotation and step budgets in player_motion.cpp. collision.cpp checks terrain, footprint and entity occupancy before committing one axis. |
-| `src/render/` | level_assets.cpp loads shared immutable inputs. level_renderer.cpp coordinates the passes. frame.h holds hit and output buffers. |
-| `src/render/walls/`, `planes/`, `sprites/` | Select wall shapes and construct material-specific descriptors, resolve plane materials and panorama, filter visible instances and select sprite appearances. Both backends consume Vortex grid projection, plane intervals and sprite spans. |
-| `src/integration/` | GpuScene translates WoE data into Vortex materials and draw calls. scene_frame.cpp retains the original CPU framebuffer smoke fixture. |
+| `src/player/` | Movement timing, rotation, step budgets, contact rules and game responses to impacts. |
+| `src/render/` | level_assets.cpp loads shared resources. level_renderer.cpp binds the active scene to Vortex `IndexedGridFrame`. frame.h holds hit and output buffers. |
+| `src/render/walls/`, `planes/`, `panels/`, `sprites/` | Interpret cell and object records, select materials and supply the original draw priorities. grid_resources.cpp maps LIB slots and secondary face selectors. |
+| `src/integration/` | gpu_scene.cpp supplies the sparse catalog to `IndexedGridScene::replace`. scene_frame.cpp retains the original CPU framebuffer smoke fixture. |
 
-CMake dependencies run from the application to woe_scene and woe_player, from both to woe_camera, then to woe_world and woe_resources. Geometry and scene preparation link Vortex::CPU. The scene optionally links Vortex::GPU. SDL input and presentation enter at the application. Resource decoding, world state and player code build independently of SDL. A local include scan found no file-level cycles in either WoE or Vortex. The Vortex package keeps GPU dependent on CPU and SDL, AudioSDL dependent on Audio and SDL, and InputSDL dependent on SDL.
+[CMake dependencies](../../CMakeLists.txt) run from the application through woe_scene, woe_player, woe_camera and woe_world to woe_resources. Geometry and scene preparation link Vortex::CPU. The scene optionally links Vortex::GPU. SDL input and presentation enter at the application. Resource decoding, world state and player code build independently of SDL. A local include scan during the original review found no file-level cycles in either WoE or Vortex. The Vortex package keeps GPU dependent on CPU and SDL, AudioSDL dependent on Audio and SDL, and InputSDL dependent on SDL.
 
 Add future simulation state at its owning game domain when a verified feature first needs it. Pass renderable state to preparation and resolved draw inputs to Vortex. Keep original selection, precedence and shading policy in WoE. Configure fixed arithmetic and coverage through the public Vortex projection APIs. GPU upload buffers and the reusable worker pool retain their existing lifetimes.
 
 ### Files changed by the review
 
-Paired names below cover both the header and implementation unless an extension is shown.
+The following inventory and measurements record the original ARCH-001 to ARCH-003 review. Paired names cover both the header and implementation unless an extension is shown.
 
 | Repository | Paths |
 |---|---|

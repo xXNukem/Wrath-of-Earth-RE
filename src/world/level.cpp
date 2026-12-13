@@ -1,4 +1,4 @@
-#include <vortex/core/geometry/neighborhood.h>
+#include <vortex/world/actor_motion.h>
 #include "world/level.h"
 #include "resources/combat_lighting.h"
 #include <algorithm>
@@ -13,11 +13,12 @@ Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize,
     for (unsigned y=0;y<128;++y) for (unsigned x=0;x<128;++x)
         level.exploration_[128*y+x]=level.LevelData::attribute(x,y,6);
     level.occupants_.assign(128 * 128, -1);
+    vortex::ActorGrid grid{128,128,1<<16,level.occupants_};
     for (std::size_t i = 0; i < level.instances().entities.size(); ++i) {
         const auto& record = level.instances().entities[i];
         const unsigned x = record.cell_x(), y = record.cell_y();
         if (record.state() < 4 && x < 128 && y < 128)
-            level.occupants_[y * 128 + x] = static_cast<int>(i);
+            grid.place(static_cast<int>(i),{},{int(x<<16),int(y<<16)});
     }
     return level;
 }
@@ -26,7 +27,7 @@ Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize,
 // beginning of the next simulation pass, before the next player/actor decisions.
 void Level::accrue_animation_ticks(std::uint16_t elapsed) {
     actorCycleTicks_+=static_cast<std::uint8_t>(elapsed);
-    doors.ticks_+=static_cast<std::uint8_t>(elapsed);
+    doors.groups_.accrue(elapsed);
 }
 
 bool Level::sample_animations(CameraPose player) {
@@ -90,21 +91,15 @@ std::uint8_t Level::attribute(unsigned x, unsigned y, unsigned plane) const {
 
 // N_NORM:04C9h prepares a working A0 plane before any ray or sprite is sampled.
 void Level::prepare_lighting() const {
-    if (lightRevision_==projectiles.revision()) return;
-    if (!lighting_) {
-        lightRevision_=projectiles.revision();
-        projectileLight_.clear();
-        return;
-    }
+    if (!lighting_) return;
     const auto& shots=projectiles.records();
-    projectileLight_.publish(decoded().data(),128,128,256,1,
+    projectileLight_.refresh(projectiles.revision(),decoded().data(),128,128,256,1,
         shots.rbegin(),shots.rend(),[](const auto& shot){ return std::pair{int(shot.x>>16),int(shot.y>>16)}; },
         [&](auto& center) {
             if (!lighting_->illuminates(center)) return false;
             center=0;
             return true;
         },[&](auto cell){ return lighting_->neighbour(cell); });
-    lightRevision_=projectiles.revision();
 }
 
 std::uint8_t Level::ambient_light(unsigned x,unsigned y) const {
@@ -114,7 +109,7 @@ std::uint8_t Level::ambient_light(unsigned x,unsigned y) const {
 
 std::uint8_t Level::scene_light(unsigned x,unsigned y) const {
     if (!lighting_) return ambient_light(x,y);
-    if (lightRevision_!=projectiles.revision()) prepare_lighting();
+    if (!projectileLight_.current(projectiles.revision())) prepare_lighting();
     return lighting_->selector(projectileLight_.sample(x,y,[&]{return attribute(x,y,0);}));
 }
 
@@ -223,32 +218,21 @@ bool Level::update_interaction(unsigned ticks, bool use, const UseTargets& targe
 void Level::advance_countdown(unsigned ticks) {
     // 1704h: minute, second and fractional PIT bytes at V[509..511].
     auto& v=session_->variables;
-    while (ticks && (v[509] || v[510] || v[511])) {
-        const auto step=std::min(ticks,255u);
-        if (v[511]<step) {
-            if (v[510]) --v[510];
-            else if (v[509]) { --v[509]; v[510]=59; }
-            else { v[511]=0; return; }
-        }
-        v[511]=std::uint8_t(v[511]-step);
-        ticks-=step;
-    }
+    vortex::countdownDigits(v,509,{60,256},ticks);
 }
 
 void Level::update_periodic(unsigned ticks, CameraPose pose) {
     if (requestedLevel_) return;
     initialize_script(pose);
     scriptTicks_ += ticks;
-    if (!requestedLevel_ && scriptTicks_ >= 0x40) {
+    if (!requestedLevel_ && vortex::consumeSampleInterval(scriptTicks_,0x40))
         publish(execute(ScriptEvent::periodic,pose));
-        scriptTicks_ = 0;
-    }
 }
 
 bool Level::update_use(unsigned ticks, bool use, const UseTargets& targets, CameraPose pose) {
     if (requestedLevel_) return false;
     initialize_script(pose);
-    useWait_ -= std::min(ticks,useWait_);
+    useWait_.advance(ticks);
     return use && !requestedLevel_ && interact(targets,true,pose);
 }
 bool Level::use_from_pointer(const UseTargets& targets, CameraPose pose) {
@@ -261,9 +245,9 @@ bool Level::interact(const UseTargets& targets,bool keyboard, CameraPose pose) {
         if (doors.use(*targets.door)) hudCommands_.push_back({HudOpcode::useHand});
         return true;
     }
-    if (keyboard && useWait_) return false;
+    if (keyboard && !useWait_.expired()) return false;
     auto effects = execute(ScriptEvent::use, pose, targets);
-    if (keyboard) useWait_ = 0x100;
+    if (keyboard) useWait_.restart(0x100);
     return publish(std::move(effects));
 }
 
@@ -294,22 +278,14 @@ std::optional<unsigned> Level::projectile_occupant(std::int64_t x,std::int64_t y
 
 std::optional<unsigned> Level::find_occupant(std::int64_t x,std::int64_t y,int radius,int vacatedCell,
                                               bool projectile,std::optional<unsigned> owner) const {
-    constexpr int extent = 128 << 16;
-    if (x < 0 || y < 0 || x >= extent || y >= extent) return {};
-    const int cx = static_cast<int>(x >> 16), cy = static_cast<int>(y >> 16);
-    if (vacatedCell>=0 && cy*128+cx!=vacatedCell && occupants_[cy*128+cx]>=0) return occupants_[cy*128+cx];
-    std::optional<unsigned> found;
-    vortex::anyNeighbor(128,128,cx,cy,1,true,[&](int col,int row) {
-        const int cell=row*128+col;
-        const int index=occupants_[cell];
-        if (cell==vacatedCell || index<0) return false;
+    // ActorGrid::move already vetoes a foreign destination cell before
+    // querying this second, radius-based contact.
+    const vortex::GridOccupancy grid{128,128,1<<16,occupants_};
+    return grid.firstWithin(x,y,radius,[&](int index)->std::optional<vortex::GridPosition> {
         const auto& entity=instances().entities[index];
-        if (projectile && (owner==unsigned(index) || entity.dispatch()==4)) return false;
-        if (std::abs(x-entity.x())>radius || std::abs(y-entity.y())>radius) return false;
-        found=index;
-        return true;
-    });
-    return found;
+        if (projectile && (owner==unsigned(index) || entity.dispatch()==4)) return {};
+        return vortex::GridPosition{entity.x(),entity.y()};
+    },vacatedCell);
 }
 
 }

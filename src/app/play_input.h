@@ -62,11 +62,10 @@ private:
     std::optional<unsigned> result_;
     void submit(std::vector<HudCommand>);
     void finish(unsigned result);
-    bool hudControl_{}, radiusControl_{};
-    std::array<bool,4> arrows_{};
+    vortex::input::ModalKeyboard keys_{true};
     void map_keys();
     bool apply_reposition();
-    MotionInput motion() const;
+    MotionInput motion(int mouseTurn) const;
     void pickup();
     void talk();
     void drop_selected(unsigned deviceCounter=0);
@@ -82,20 +81,16 @@ private:
     PlaySession& session_;
     UseTargets targets_;
     void fire();
-    bool useHeld_{}, leftCtrl_{},rightCtrl_{};
     WeaponSight sight_;
     vortex::SampleInterval sightInterval_;
     std::uint64_t lastSightTick_{};
     MotionClock clock_;
-    std::uint64_t last_{};
+    bool update(std::uint16_t ticks);
     std::uint64_t elapsedTicks_{},itemAnimationTicks_{};
-    unsigned pendingTicks_{};
-    MotionInput actions_{};
-    bool shiftLeft_{},shiftRight_{},altLeft_{},altRight_{};
-    double mouseRemainder_{};
+    vortex::input::RelativeAxis turn_{4096};
 };
 
 enum class InputResult { ready, quit, capture_failed, next_pose };
-InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation, bool& active,
+InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation,
                               bool poseTour = false, float scaleX = 1, float scaleY = 1);
 }

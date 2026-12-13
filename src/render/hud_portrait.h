@@ -1,6 +1,7 @@
 #pragma once
 #include "resources/hud_resources.h"
 #include <stdexcept>
+#include <vortex/core/frame_sequence.h>
 
 namespace woe {
 struct HudFace {
@@ -13,7 +14,7 @@ struct HudFace {
             mouth=randomByte()&7;
             if (mouth!=7) break;
         }
-        if (blink || randomByte()<32) blink=(blink+1)%4;
+        if (blink || randomByte()<32) blink=vortex::stepLoop(blink,4);
         eyes=blink?resources.blinkFrames[blink]:0;
     }
 };

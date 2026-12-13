@@ -1,7 +1,6 @@
 #include "render/level_renderer.h"
 #include "render/level_assets.h"
 #include "render/walls/primary_walls.h"
-#include "render/walls/wall_pass.h"
 #include "render/sprites/sprite_raster.h"
 #include "world/level.h"
 #include "resources/rsc_archive.h"
@@ -44,7 +43,7 @@ int main(int argc, char** argv) {
     for (int height = 32; height < 280; ++height) {
         woe::WallHit hit{};
         hit.scale = height - 1;
-        const auto spans=woe::primary_spans(hit,woe::Viewport{});
+        const auto spans=woe::wall_profile(woe::Viewport{}).primary(hit.scale);
         const auto& lower = spans.at(1);
         int accumulator = 0;
         int source = 0;

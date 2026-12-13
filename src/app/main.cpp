@@ -28,53 +28,36 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
     if (!world_only) helmet.emplace("original",view);
     const int width=helmet ? helmet->width() : view.width();
     const int height=helmet ? helmet->height() : view.height();
-    std::unique_ptr<SDL_Window, decltype(&SDL_DestroyWindow)> window(
-        SDL_CreateWindow("Wrath of Earth RE", helmet ? 640 : scene_width * 3, helmet ? 480 : scene_height * 3,
-                         SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY), SDL_DestroyWindow);
-    if (!window) return fail("SDL_CreateWindow");
-    SDL_Renderer* presentation=nullptr;
+    vortex::presentation::Display display;
+    const vortex::presentation::WindowOptions options{"Wrath of Earth RE",helmet ? 640 : scene_width*3,
+        helmet ? 480 : scene_height*3,SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY};
+    if (!display.open(options,[&](SDL_Window* window) {
 #ifdef WOE_GPU
-    if (gpu)
-        presentation=vortex::gpu::createPresenter(window.get(),SDL_GPU_SHADERFORMAT_MSL |
+        if (gpu) return vortex::gpu::createPresenter(window,SDL_GPU_SHADERFORMAT_MSL |
                     SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL);
-    else
 #endif
-        presentation=SDL_CreateRenderer(window.get(),nullptr);
-    std::unique_ptr<SDL_Renderer, decltype(&SDL_DestroyRenderer)> renderer(
-        presentation, SDL_DestroyRenderer);
-    if (!renderer) return fail("SDL_CreateRenderer");
-    if (!SDL_SetRenderLogicalPresentation(renderer.get(), width, height,
-                                          SDL_LOGICAL_PRESENTATION_LETTERBOX))
+        return SDL_CreateRenderer(window,nullptr);
+    })) return fail("Display");
+    auto* renderer=display.renderer();
+    if (!vortex::presentation::logicalCanvas(renderer,width,height))
         return fail("SDL_SetRenderLogicalPresentation");
 
-    auto texture=vortex::presentation::createFrameTexture(renderer.get(),width,height,
-        gpu ? SDL_PIXELFORMAT_RGBA32 : SDL_PIXELFORMAT_RGBA8888,
-        gpu ? SDL_TEXTUREACCESS_TARGET : SDL_TEXTUREACCESS_STATIC, SDL_SCALEMODE_NEAREST,std::nullopt);
-    if (!texture) return fail("SDL_CreateTexture");
+    using vortex::presentation::FrameSource;
+    vortex::presentation::FrameTarget output;
+    if (!output.prepare(renderer,width,height,gpu ? FrameSource::Gpu : FrameSource::Static,std::nullopt))
+        return fail("Frame texture");
 
 #ifdef WOE_GPU
-    vortex::presentation::FrameTexture worldTexture;
+    vortex::presentation::FrameTarget world;
     std::unique_ptr<vortex::gpu::OverlayPass> overlay;
-    SDL_GPUTexture* target=nullptr;
-    SDL_GPUTexture* worldTarget=nullptr;
-    if (gpu) {
-        target=static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(texture.get()),
-                                            SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
-        if (!target) return fail("GPU color target");
-        worldTarget=target;
-        if (helmet) {
-            worldTexture=vortex::presentation::createFrameTexture(renderer.get(),view.width(),view.height(),
-                SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_TARGET,SDL_SCALEMODE_NEAREST,SDL_BLENDMODE_NONE);
-            if (!worldTexture) return fail("GPU world texture");
-            worldTarget=static_cast<SDL_GPUTexture*>(SDL_GetPointerProperty(SDL_GetTextureProperties(worldTexture.get()),
-                                                     SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
-            if (!worldTarget) return fail("GPU world target");
-            overlay=std::make_unique<vortex::gpu::OverlayPass>(vortex::gpu::presenterDevice(renderer.get()));
-        }
+    if (gpu && helmet) {
+        if (!world.prepare(renderer,view.width(),view.height(),FrameSource::Gpu))
+            return fail("GPU world texture");
+        overlay=std::make_unique<vortex::gpu::OverlayPass>(vortex::gpu::presenterDevice(renderer));
     }
 #endif
     using vortex::input::SDLInput;
-    SDLInput input(window.get(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
+    SDLInput input(display.window(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
                    SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_LALT,SDL_SCANCODE_RALT,
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
                    SDL_SCANCODE_ESCAPE,SDL_SCANCODE_SPACE},0);
@@ -82,7 +65,7 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
     PlayLevel level("original",startLevel,poses.empty() ? std::optional<CameraPose>{} : poses.front(),threads,scale,session,
                     helmet ? helmet->shared_bank() : nullptr);
 #ifdef WOE_GPU
-    if (gpu) level.scene.initialize_gpu(vortex::gpu::presenterDevice(renderer.get()));
+    if (gpu) level.scene.initialize_gpu(vortex::gpu::presenterDevice(renderer));
 #endif
     if (helmet && (!single_frame || briefingPage)) {
         level.hud.emplace(helmet->resources(),session.random,session.player,level.simulation.sonar,level.assets.archive());
@@ -132,19 +115,13 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
         drewUseHand=helmet->update(level.assets.level,pose,level.assets.camera.direction(pose.heading),
                        level.simulation.stride_phase(),single_frame?128:level.simulation.elapsed_ticks(),hud);
     };
-    bool active=false;
-    if (!single_frame) SDL_SetRenderVSync(renderer.get(),1);
+    if (!single_frame) vortex::presentation::changeSync(renderer,1);
     while (true) {
         if (!single_frame) {
             auto& simulation = level.simulation;
             simulation.set_use_targets(level.scene.use_targets());
-            float scaleX=1,scaleY=1,left,top,right,bottom;
-            if (helmet && SDL_RenderCoordinatesFromWindow(renderer.get(),0,0,&left,&top) &&
-                SDL_RenderCoordinatesFromWindow(renderer.get(),1,1,&right,&bottom)) {
-                scaleX=(right-left)*320/width;
-                scaleY=(bottom-top)*240/height;
-            }
-            const auto result = update_play_input(input,simulation,active,poses.size()>1,scaleX,scaleY);
+            const auto scale=vortex::input::relativeMotionScale(helmet ? renderer : nullptr,width,height,320,240);
+            const auto result = update_play_input(input,simulation,poses.size()>1,scale.x,scale.y);
             if (result == InputResult::quit) return 0;
             if (result == InputResult::capture_failed) return fail("Mouse capture");
             if (simulation.ready_to_load()) {
@@ -159,47 +136,34 @@ int run(int scale,bool gpu,bool world_only, woe::HudMode mode, woe::Shading shad
         if (level.hud && helmet->set_contrast(level.hud->state,level.assets.palette,level.assets.planes.colors))
             paletteChanged=true;
         const auto pose = level.simulation.pose();
-        const bool redrawWorld=!level.worldPrepared || paletteChanged || (!level.simulation.modal() && !level.simulation.game_result());
+        const bool freeze=!paletteChanged && (level.simulation.modal() || level.simulation.game_result());
+        const auto request=vortex::OverlayRequest::worldOnly(view.width(),view.height(),freeze);
+#ifdef WOE_GPU
+        auto* target=gpu ? output.beginGpu() : nullptr;
+        if (gpu && !target) return fail("GPU synchronization");
+        auto* worldTarget=helmet ? world.gpuTexture() : target;
+#endif
+        if (!level.frame.draw(request,[&](auto& pixels) {
+            const auto ticks=level.simulation.item_animation_ticks();
+#ifdef WOE_GPU
+            if (gpu) level.scene.render_gpu(worldTarget,pose,shading,nullptr,ticks);
+            else
+#endif
+                level.scene.render_into(pixels,pose,shading,ticks);
+            return true;
+        })) return fail("World view");
+        if (helmet) prepareHud(pose);
+        const auto* upload=&level.frame.world();
 #ifdef WOE_GPU
         if (gpu) {
-            if (!SDL_FlushRenderer(renderer.get())) return fail("GPU synchronization");
-            if (redrawWorld) level.scene.render_gpu(worldTarget,pose,shading,nullptr,level.simulation.item_animation_ticks());
-            if (helmet) prepareHud(pose);
             if (helmet && !helmet->compose(*overlay,worldTarget,target)) return fail("GPU helmet");
-            if (capture) {
-                if (!SDL_SetRenderTarget(renderer.get(),texture.get())) return fail("GPU capture target");
-                std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> raw(
-                    SDL_RenderReadPixels(renderer.get(),nullptr),SDL_DestroySurface);
-                if (!SDL_SetRenderTarget(renderer.get(),nullptr) || !raw) return fail("GPU readback");
-                std::unique_ptr<SDL_Surface,decltype(&SDL_DestroySurface)> rgba(
-                    SDL_ConvertSurface(raw.get(),SDL_PIXELFORMAT_RGBA8888),SDL_DestroySurface);
-                if (!rgba || !SDL_SaveBMP(rgba.get(),capture)) return fail("GPU capture");
-                capture=nullptr;
-            }
+            upload=nullptr;
         } else
 #endif
-        {
-            if (redrawWorld) level.frame=level.scene.render(pose,shading,nullptr,LevelObjects::all,level.simulation.item_animation_ticks());
-            const auto& frame=level.frame;
-            if (helmet) prepareHud(pose);
-            const auto& pixels = helmet ? helmet->compose(frame.pixels) : frame.pixels;
-            if (capture) {
-                std::unique_ptr<SDL_Surface, decltype(&SDL_DestroySurface)> surface(
-                    SDL_CreateSurfaceFrom(width, height, SDL_PIXELFORMAT_RGBA8888,
-                                          const_cast<std::uint32_t*>(pixels.data()), width * 4),
-                    SDL_DestroySurface);
-                if (!surface || !SDL_SaveBMP(surface.get(), capture)) return fail("Frame capture");
-                capture = nullptr;
-            }
-            if (!SDL_RenderClear(renderer.get()) || !vortex::presentation::drawFrame(renderer.get(),texture.get(),pixels.data(),width*sizeof(pixels[0])))
-                return fail("Scene texture update");
-        }
-        level.worldPrepared=true;
-        if ((gpu && (!SDL_RenderClear(renderer.get()) ||
-            !SDL_RenderTexture(renderer.get(), texture.get(), nullptr, nullptr))) ||
-            !SDL_RenderPresent(renderer.get()))
-            return fail("Frame presentation");
-        if (redrawWorld) level.assets.level.projectiles.presented();
+        if (helmet) upload=&helmet->compose(*upload);
+        if (!output.present(upload,capture,std::nullopt)) return fail("Frame presentation");
+        capture=nullptr;
+        if (!level.frame.retainedBase()) level.assets.level.projectiles.presented();
         if (drewUseHand && level.hud) level.hud->presented_use_hand();
         if (level.hud) level.hud->campaign.presented();
         const auto result=level.simulation.game_result();

@@ -1,12 +1,11 @@
 #include "app/campaign_presentation.h"
-#include "render/dac_fade.h"
-#include <vortex/core/graphics/indexed_blit.h>
-#include <stdexcept>
+#include <vortex/core/graphics/channel_fade.h>
+#include <vortex/core/graphics/indexed_material.h>
 
 namespace woe {
 void CampaignPresentation::reset() {
-    stage_=Stage::idle;
-    black_=transformed_=paced_=pending_=false;
+    playback_.reset();
+    black_=transformed_=paced_=false;
     strip_.reset();
     defeat_.reset();
 }
@@ -27,32 +26,35 @@ void CampaignPresentation::flash() { name_.clear(); paced_=true; fade(Stage::whi
 
 void CampaignPresentation::start_defeat() {
     // 20BDh fades the current DAC. Following 2Ah the source is already black.
-    dirty_=paced_=pending_=true;
+    dirty_=paced_=true;
     transformed_=false;
-    stage_=Stage::exitBlack;
+    playback_.start({{Stage::exitBlack,48}},Stage::idle);
+    playback_.awaitPresentation();
     retraces_={};
     if (!black_) color_step(0);
 }
 
 void CampaignPresentation::fade(Stage stage) {
-    stage_=stage;
+    if (stage==Stage::black)
+        playback_.start({{stage,25},{Stage::blackEndpoint,1,vortex::StageGate::interval,1}},Stage::idle);
+    else playback_.start({{stage,paced_?25u:stage==Stage::brighten?32u:24u}},Stage::idle);
     retraces_={};
     color_step(0);
 }
 void CampaignPresentation::color_step(unsigned step) {
     transformed_=true;
-    pending_=paced_;
+    if (paced_) playback_.awaitPresentation();
     channels_=vortex::makeChannelTables([&](unsigned,unsigned i) {
-        const unsigned dac=i>>2;
+        const auto dac=vortex::channelLevel(std::uint8_t(i),vortex::ChannelEncoding::upperSixBits);
         unsigned value;
-        switch (stage_) {
-        case Stage::white: value=dac+dac_step<25>(63-dac,step); break;
-        case Stage::black: value=63-dac_step<25>(63,step); break;
-        case Stage::defeatIn: value=dac_step<25>(dac,step); break;
-        case Stage::brighten: value=dac_step<33>(dac,step); break;
-        default: value=dac-dac_step<25>(dac,step); break;
+        switch (playback_.stage()) {
+        case Stage::white: value=vortex::channelFade<25,63>(dac,63,step); break;
+        case Stage::black: value=vortex::channelFade<25,63>(63,0,step); break;
+        case Stage::defeatIn: value=vortex::channelFade<25,63>(0,dac,step); break;
+        case Stage::brighten: value=vortex::channelFade<33,63>(0,dac,step); break;
+        default: value=vortex::channelFade<25,63>(dac,0,step); break;
         }
-        return (value<<2)|(value>>4);
+        return vortex::channelByte(value,vortex::ChannelEncoding::upperSixBits);
     });
 }
 
@@ -60,102 +62,85 @@ void CampaignPresentation::begin_content() {
     strip_.emplace(archive_.read(name_),scrolling_,scrollPalette_);
     black_=transformed_=skip_=false;
     dirty_=true;
-    age_=0;
     retraces_={};
-    if (scrolling_) {
-        stage_=Stage::scroll;
-        if (!strip_->next()) fade(Stage::tail);
-    } else {
-        next_movie();
-        if (stage_==Stage::movie && strip_->palette_changed()) fade(Stage::brighten);
-    }
+    if (!strip_->next()) { fade(Stage::tail); return; }
+    if (scrolling_) playback_.start({{Stage::scroll,frameTicks_}},Stage::idle);
+    else if (strip_->palette_changed()) fade(Stage::brighten);
+    else playback_.start({{Stage::movie,1,vortex::StageGate::interval,frameTicks_}},Stage::idle);
 }
-void CampaignPresentation::next_movie() {
+void CampaignPresentation::advance_strip() {
     if (skip_ || !strip_->next()) { fade(Stage::tail); return; }
-    stage_=Stage::movie;
-    age_=0;
-    frameInterval_={};
+    playback_.restart();
     dirty_=true;
 }
 void CampaignPresentation::skip() {
-    if (stage_==Stage::brighten || stage_==Stage::movie || stage_==Stage::scroll ||
-        stage_==Stage::defeatFrames || stage_==Stage::defeatWait) skip_=true;
+    const auto stage=playback_.stage();
+    if (stage==Stage::brighten || stage==Stage::movie || stage==Stage::scroll ||
+        stage==Stage::defeatFrames || stage==Stage::defeatWait) skip_=true;
 }
 void CampaignPresentation::tick() {
-    if (!active() || pending_) return;
-    if (stage_==Stage::exitBlack && retraces_.frame()==24 && !black_) {
-        black_=dirty_=pending_=true;
+    if (!active() || frame_pending()) return;
+    const auto stage=playback_.stage();
+    const auto frame=playback_.frame();
+    if (stage==Stage::exitBlack && frame==24 && !black_) {
+        black_=dirty_=true;
+        playback_.awaitPresentation();
         transformed_=false;
         return;
     }
-    if (stage_==Stage::blackEndpoint) { stage_=Stage::idle; return; }
-    if (stage_==Stage::defeatFrames || stage_==Stage::defeatWait) {
-        if (skip_ || (stage_==Stage::defeatWait && ++age_>0x400)) {
-            fade(Stage::defeatOut);
-        } else if (stage_==Stage::defeatFrames && frameInterval_.advance(1,25)) {
-            defeat_->advance();
-            dirty_=pending_=true;
-            if (defeat_->complete()) { stage_=Stage::defeatWait; age_=0; }
+    if (stage==Stage::defeatFrames || stage==Stage::defeatWait) {
+        if (skip_) { fade(Stage::defeatOut);return; }
+        const auto change=playback_.advance(1);
+        if (change.complete) { fade(Stage::defeatOut);return; }
+        if (stage==Stage::defeatFrames && change.advanced) {
+            defeat_->draw_frame(frame);
+            dirty_=true;
+            playback_.awaitPresentation();
         }
+        return;
+    }
+    if (stage==Stage::blackEndpoint || stage==Stage::movie) {
+        if (playback_.advance(1).complete && stage==Stage::movie) advance_strip();
         return;
     }
     // 3C34h publishes column 24 before 3C3Dh writes the endpoint without
-    // waiting for another retrace. Only advance once the prior frame was sent.
-    if (paced_ && retraces_.frame()==24 && stage_!=Stage::exitBlack) {
-        if (stage_==Stage::white) { fade(Stage::black); return; }
-        if (stage_==Stage::defeatIn) {
-            stage_=Stage::defeatFrames;
-            transformed_=skip_=false;
-            pending_=true;
-            frameInterval_={};
-            return;
-        }
+    // waiting for another retrace. Only the explicit presentation unlocks it.
+    const bool endpoint=paced_ && frame==24 && stage!=Stage::exitBlack;
+    const bool pulse=endpoint || retraces_.sample(60*4659,1193182).has_value();
+    const auto age=playback_.time()+1;
+    const auto change=playback_.advance(1,pulse);
+    if (!change.advanced) return;
+    if (stage==Stage::scroll) {
+        if (change.complete) advance_strip();
+    } else if (!change.entered) {
+        if (stage!=Stage::exitBlack || !black_) color_step(playback_.frame());
+    } else if (stage==Stage::exitBlack) {
+        defeat_.emplace(archive_,defeatGraphics_);
+        black_=false;
+        dirty_=true;
+        fade(Stage::defeatIn);
+    } else if (stage==Stage::white) {
+        fade(Stage::black);
+    } else if (stage==Stage::defeatIn) {
+        playback_.start({{Stage::defeatFrames,unsigned(defeatGraphics_.frames.size()),vortex::StageGate::interval,25},
+                         {Stage::defeatWait,1,vortex::StageGate::interval,0x401}},Stage::idle);
+        transformed_=skip_=false;
+        playback_.awaitPresentation();
+    } else if (paced_) {
         defeat_.reset();
-        stage_=stage_==Stage::black ? Stage::blackEndpoint : Stage::idle;
         transformed_=false;
-        dirty_=black_=pending_=true;
-        return;
-    }
-    if (stage_==Stage::movie) {
-        if (frameInterval_.advance(1,frameTicks_)) next_movie();
-        return;
-    }
-    if (stage_==Stage::brighten) ++age_;
-    const auto sample=retraces_.sample(60*4659,1193182);
-    if (!sample) return;
-    if (stage_==Stage::exitBlack) {
-        if (!black_) color_step(sample->frame);
-        if (sample->frame==48) {
-            defeat_.emplace(archive_,defeatGraphics_);
-            black_=false;
-            dirty_=true;
-            fade(Stage::defeatIn);
-        }
-        return;
-    }
-    if (paced_) { color_step(sample->frame); return; }
-    if (stage_==Stage::scroll) {
-        if (sample->frame<frameTicks_) return;
-        retraces_.rewind();
-        if (skip_ || !strip_->next()) fade(Stage::tail);
-        else dirty_=true;
-        return;
-    }
-    const auto steps=stage_==Stage::brighten ? 33u : 25u;
-    if (sample->frame<steps-1) { color_step(sample->frame); return; }
-    switch (stage_) {
-    case Stage::lead: begin_content(); break;
-    case Stage::brighten:
+        dirty_=black_=true;
+        playback_.awaitPresentation();
+    } else if (stage==Stage::lead) {
+        begin_content();
+    } else if (stage==Stage::brighten) {
         transformed_=false;
-        stage_=Stage::movie;
-        if (frameInterval_.advance(age_,frameTicks_)) next_movie();
-        break;
-    default:
+        playback_.start({{Stage::movie,1,vortex::StageGate::interval,frameTicks_}},Stage::idle);
+        if (playback_.advance(age).complete) advance_strip();
+    } else {
         strip_.reset();
         black_=dirty_=true;
         transformed_=false;
-        stage_=Stage::idle;
-        break;
     }
 }
 const std::vector<std::uint32_t>& CampaignPresentation::image() {
@@ -167,13 +152,7 @@ const std::vector<std::uint32_t>& CampaignPresentation::image() {
         const auto& indices=defeat_ ? defeat_->indices : strip_->indices();
         const auto& colors=defeat_ ? defeat_->colors : strip_->colors();
         const int row=defeat_ ? 0 : strip_->first_row();
-        const auto blit=[&](int source,int dest,int count) {
-            if (count && !vortex::composeIndexed({indices.data(),w,h,colors.data()},w,
-                {0,source,w,count},rgba_.data(),w,h,w,{0,dest,w,count}))
-                throw std::logic_error("Invalid campaign page");
-        };
-        blit(row,0,h-row);
-        blit(0,h-row,row);
+        vortex::IndexedMaterial{indices.data(),w,h,colors.data()}.writeScrolled(rgba_.data(),w,row);
     }
     dirty_=false;
     return rgba_;

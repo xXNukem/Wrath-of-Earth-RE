@@ -1,5 +1,5 @@
 #include "render/level_renderer.h"
-#include "render/walls/wall_pass.h"
+#include "render/walls/primary_walls.h"
 #include "render/planes/horizontal_planes.h"
 #include "render/level_assets.h"
 #include "resources/hud_bank.h"
@@ -10,9 +10,6 @@
 #endif
 #include "render/sprites/sprite_raster.h"
 
-#include <vortex/core/graphics/color.h>
-#include <vortex/render/first_person/indexed_columns.h>
-#include <vortex/render/first_person/planes/grid_planes.h>
 #include <vortex/render/first_person/render_workers.h>
 #include <stdexcept>
 
@@ -28,19 +25,23 @@ struct LevelRenderer::State {
     Viewport view;
     VisitedCells visited;
     SonarCells sonarCells;
-    WallTraceScratch wallScratch;
+    GridResources resources{assets.level,assets.textures};
+    std::vector<ColumnRay> rays;
     std::optional<WallTarget> wallTarget;
     SpriteScratch sprite_scratch;
-    first_person::GridPlaneScratch planeScratch;
-    first_person::IndexedColumns columns;
-    std::vector<SecondaryColumn> secondary=std::vector<SecondaryColumn>(view.width());
-    WallFrame geometry{{},std::vector<WallHit>(view.width()),{}};
+    first_person::IndexedGridFrame grid;
+    std::vector<WallHit> geometry;
 #ifdef WOE_GPU
-    std::unique_ptr<GpuScene> gpu;
+    std::unique_ptr<vortex::gpu::IndexedGridScene> gpu;
 #endif
-    ColumnRay trace_pose(CameraPose pose, WallFrame& frame) {
-        const auto forward = trace_walls(assets.level, assets.camera, assets.slopes, pose, view, workers, visited, secondary, frame, wallScratch);
-        const auto& hit = frame.hits[view.width()/2];
+    first_person::GridTrace projection(CameraPose pose,Viewport target,std::vector<WallHit>& hits,IndexedLighting tables={}) {
+        assets.camera.rays(pose,target,rays);
+        return {wall_profile(target),wall_policy(assets.level,tables),assets.slopes.data(),assets.slopes.size(),
+                rays,visited.data(),visited.size(),hits};
+    }
+
+    void select_target(const std::vector<WallHit>& hits) {
+        const auto& hit=hits[view.width()/2];
         wallTarget.reset();
         if (hit.kind && static_cast<unsigned>(hit.depth) <= 0x10000) {
             unsigned side;
@@ -53,64 +54,35 @@ struct LevelRenderer::State {
             }
             wallTarget = WallTarget{hit.x, hit.y, side};
         }
-        return forward;
     }
 
     State(const LevelAssets& data, unsigned threads, Viewport viewport)
         : assets(data), level_sprites(data.level,data.commonBank->sprites), initial_pose(initial_camera_pose(data.level)),
           workers(threads), view(viewport) {}
 
-    const SpriteColumns& objects(CameraPose pose,ColumnRay forward,Shading shading,
-                                 const std::vector<WallHit>& hits,const SpriteBatch* override,std::uint64_t ticks) {
-        panels.useTarget.reset();
-        panels.candidates.clear();
-        panels.centeredPanels.clear();
-        panels.centeredCells.clear();
-        if(override) return sprite_spans(*override,pose,forward,assets.shade_tables,view,shading,hits,sprite_scratch);
-        return panels.prepare(assets,visited,level_sprites.visible(visited,assets.level,assets.items,ticks),pose,forward,view,shading,hits,sprite_scratch);
+    first_person::IndexedGridView prepare_scene(CameraPose pose,Shading shading,const SpriteBatch* sprites,
+                                               LevelObjects families,std::uint64_t ticks,std::vector<WallHit>& hits) {
+        const auto trace=projection(pose,view,hits,assets.shade_tables.lighting());
+        auto scene=grid_view(resources,assets.planes,assets.sky,pose,view);
+        grid.prepare(workers,scene,trace,GridResources::walls(shading),
+            [&](const vortex::sprites::GridObjectView& objects)->const SpriteColumns& {
+                select_target(objects.hits);
+                const auto batch=sprites ? *sprites : level_sprites.visible(visited,assets.level,assets.items,ticks);
+                if (!sprites && families==LevelObjects::all)
+                    return panels.prepare(assets,visited,batch,pose,objects,sprite_scratch);
+                panels={};
+                return sprite_scratch.prepare(objects,actor_batch(batch.bank,batch.objects,pose));
+            });
+        return scene;
     }
 
-    void prepare_columns(const std::vector<WallHit>& hits,const ShadeTables* shades,const SpriteColumns& objects) {
-        using Surface=first_person::IndexedColumnSurface;
-        const auto samples=[&](unsigned slot,const IndexedTexture& texture,unsigned offset,int count,
-                               std::optional<unsigned> table) {
-            // Each slot has the identity translation followed by the sixteen DOS shade tables.
-            return first_person::ColumnSamples{slot*17u+(table ? 1+*table : 0),offset,
-                texture.indices.data()+offset,count,table ? shades->translation(*table) : nullptr};
-        };
-        columns.prepare(view.width(),view.height(),[&](int x){return secondary[x].count;},
-            [&](int x,unsigned i)->std::optional<Surface> {
-                const auto surface=resolve_secondary(assets.level,assets.textures,shades,secondary[x].hits[i],hits[x],view);
-                if (!surface) return {};
-                auto span=surface->span;
-                const auto source=samples(surface->slot,surface->texture,span.offset,16,surface->shade);
-                span.offset=0;
-                return Surface{source,span,{}};
-            },[&](int x)->std::optional<Surface> {
-                const auto& hit=hits[x];
-                if (!hit.kind) return {};
-                const auto table=shades ? shades->wall_table(hit.shade_attribute,hit.scale/view.scale) : std::nullopt;
-                const auto spans=primary_spans(hit,view);
-                return Surface{samples(hit.slot,require_texture(assets.textures,hit.slot),64*hit.column,64,table),
-                               spans[0],spans[1],shades!=nullptr};
-            },objects);
+    void render(CameraPose pose,Shading shading,const SpriteBatch* sprites,LevelObjects families,
+                std::uint64_t ticks,std::vector<WallHit>& hits,std::vector<std::uint32_t>& pixels,
+                std::vector<std::uint8_t>* mask=nullptr) {
+        const auto scene=prepare_scene(pose,shading,sprites,families,ticks,hits);
+        if (!grid.render(workers,scene,pixels,mask))
+            throw std::logic_error("Invalid indexed scene columns");
     }
-
-    void prepare_scene(CameraPose pose,Shading shading,const SpriteBatch* sprites,LevelObjects families,
-                       std::uint64_t ticks,WallFrame& frame,PlaneVisitor visitor=nullptr,void* context=nullptr) {
-        const auto* shades=shading==Shading::original_static ? &assets.shade_tables : nullptr;
-        const auto forward=trace_pose(pose,frame);
-        render_horizontal_planes(assets.planes,assets.level,assets.textures,assets.sky,pose,forward,visited,
-                                 workers,frame,visitor,context,shades,&planeScratch);
-        std::optional<SpriteBatch> isolated;
-        if (families==LevelObjects::sprites_only && !sprites) {
-            isolated.emplace(level_sprites.visible(visited,assets.level,assets.items,ticks));
-            sprites=&*isolated;
-        }
-        prepare_columns(frame.hits,shades,objects(pose,forward,shading,frame.hits,sprites,ticks));
-    }
-
-    WallFrame render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks);
 };
 
 LevelRenderer::LevelRenderer(const LevelAssets& assets, unsigned threads, int scale)
@@ -122,12 +94,9 @@ const SonarCells& LevelRenderer::sonar_visibility(CameraPose pose) {
     auto& s=*state_;
     // A7=01h for traversed space and 80h for directly hit walls. The DOS
     // sonar always samples the original columns, independent of display scale.
-    trace_walls(s.assets.level,s.assets.camera,s.assets.slopes,pose,Viewport{},s.workers,
-                s.visited,s.secondary,s.geometry,s.wallScratch);
-    for (unsigned i=0;i<s.sonarCells.size();++i)
-        s.sonarCells[i]=s.visited[i].load(std::memory_order_relaxed);
-    for (const auto& hit:s.geometry.hits)
-        if (hit.kind) s.sonarCells.set(128*hit.y+hit.x);
+    const auto trace=s.projection(pose,Viewport{},s.geometry);
+    s.grid.walls.trace(s.workers,trace,pose.x,pose.y);
+    trace.publish(s.sonarCells);
     return s.sonarCells;
 }
 
@@ -144,7 +113,7 @@ void LevelRenderer::prepare_level(const LevelContents& next) {
     LevelSprites sprites(next.level,s.assets.commonBank->sprites);
     const auto arrival=next.level.start_pose();
 #ifdef WOE_GPU
-    if (s.gpu) s.gpu->replace_materials(next.textures,next.sky);
+    if (s.gpu) replace_materials(*s.gpu,next.textures,next.sky,s.assets.shade_tables);
 #endif
     s.sprite_scratch={};
     s.panels={};
@@ -155,7 +124,14 @@ void LevelRenderer::prepare_level(const LevelContents& next) {
 }
 
 WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks) {
-    return state_->render(view.value_or(state_->initial_pose), shading, sprites,families,ticks);
+    WallFrame frame;
+    state_->render(view.value_or(state_->initial_pose),shading,sprites,families,ticks,
+                   frame.hits,frame.pixels,&frame.ceiling_zero);
+    return frame;
+}
+
+void LevelRenderer::render_into(std::vector<std::uint32_t>& pixels,CameraPose view,Shading shading,std::uint64_t ticks) {
+    state_->render(view,shading,nullptr,LevelObjects::all,ticks,state_->geometry,pixels);
 }
 
 WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
@@ -167,26 +143,17 @@ WallFrame render_level_zero(const std::filesystem::path& directory, unsigned thr
 #ifdef WOE_GPU
 void LevelRenderer::initialize_gpu(SDL_GPUDevice* device) {
     auto& s=*state_;
-    s.gpu=std::make_unique<GpuScene>(device,s.assets.textures,s.assets.planes,s.assets.sky,s.view,s.assets.shade_tables);
+    auto scene=std::make_unique<vortex::gpu::IndexedGridScene>(device);
+    replace_materials(*scene,s.assets.textures,s.assets.sky,s.assets.shade_tables);
+    s.gpu=std::move(scene);
 }
 
 void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,std::uint64_t ticks) {
     auto& s=*state_;
     if (!s.gpu) throw std::logic_error("GPU scene is uninitialized");
     auto pose=view.value_or(s.initial_pose);
-    s.gpu->begin();
-    s.prepare_scene(pose,shading,sprites,LevelObjects::all,ticks,s.geometry,
-                    gpu::IndexedGridScene::planeInterval,&s.gpu->planes());
-    s.gpu->draw(target,s.columns);
+    const auto scene=s.prepare_scene(pose,shading,sprites,LevelObjects::all,ticks,s.geometry);
+    if (!s.gpu->render(target,s.grid,s.workers,scene)) throw std::runtime_error(SDL_GetError());
 }
 #endif
-
-WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks) {
-    WallFrame frame{std::vector<std::uint32_t>(view.width()*view.height(),packOpaqueRgb(0,0,0)), std::vector<WallHit>(view.width()),
-                    std::vector<std::uint8_t>(view.width()*view.horizon())};
-    prepare_scene(pose,shading,sprites,families,ticks,frame);
-    if (!columns.compose(workers,assets.planes.colors,frame.pixels))
-        throw std::logic_error("Invalid indexed scene columns");
-    return frame;
-}
 }

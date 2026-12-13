@@ -5,6 +5,9 @@
 #include <optional>
 
 namespace woe {
+// Decode the level's orientation bits and split mode for a fixed cell.
+vortex::OpeningCell panel_cell(const PanelInstance& panel);
+
 // Panel indices refer to the unchanged resource list. One Vortex motion per linked group.
 class Level;
 class LevelDoors {
@@ -13,6 +16,7 @@ public:
     explicit LevelDoors(const std::vector<PanelInstance>& panels);
     bool use(std::size_t panel);
     const auto& panels() const { return panels_; }
+    const auto& openings() const { return groups_; }
     bool activate_cell(int x, int y);
     bool request_for_actor(EntitySpriteInstance&);
     void maintain_actor_link(EntitySpriteInstance&,bool checkDistance,const Level&);
@@ -26,12 +30,9 @@ public:
 private:
     friend class Level;
     std::vector<PanelInstance> panels_;
-    using Group=vortex::OpeningGroup;
-    std::optional<std::size_t> at_cell(int x,int y) const;
-    void start(Group&);
+    bool start(std::size_t index,vortex::OpeningOrder order);
     bool sample_phase(int playerX,int playerY);
     vortex::OpeningGroups groups_;
     std::vector<std::uint8_t> passageDelta_;
-    std::uint8_t ticks_{};
 };
 }

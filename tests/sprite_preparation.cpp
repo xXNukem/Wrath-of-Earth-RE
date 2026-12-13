@@ -30,8 +30,9 @@ int main(int argc, char** argv) try {
     tied.group = 1;
     woe::SpriteScratch scratch;
     auto run = [&](std::vector<woe::WorldSprite> input) {
-        woe::prepare_sprites(bank, input, pose, forward, primary, shades, woe::Viewport{}, false, scratch);
-        return scratch.sprites;
+        scratch.prepare(woe::sprite_projection(pose,forward,woe::Viewport{}),primary,shades.lighting(),
+                        woe::actor_batch(bank,input,pose));
+        return scratch.billboards();
     };
     auto batch = run({near, far, tied});
     check(batch.size() == 3 && batch[0].depth == 262144 && batch[0].image == 3 &&
@@ -86,9 +87,11 @@ int main(int argc, char** argv) try {
         const woe::Viewport view(scale);
         primary.assign(view.width(), UINT32_MAX);
         auto project = [&](unsigned x, unsigned y) {
-            woe::prepare_sprites(bank, {far}, {x,y,0}, {0,65536,0},
-                                        primary, shades, view, false, scratch);
-            return scratch.sprites.at(0);
+            const woe::CameraPose camera{x,y,0};
+            const std::vector<woe::WorldSprite> input{far};
+            scratch.prepare(woe::sprite_projection(camera,{0,65536,0},view),primary,shades.lighting(),
+                            woe::actor_batch(bank,input,camera));
+            return scratch.billboards().at(0);
         };
         auto start = project(0,0);
         int left = start.columns.front().screen_x;

@@ -5,23 +5,16 @@ function(woe_add_vortex)
     set(VORTEX_ENABLE_SDL3 ON)
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG da6111eff23d25dbdcee99cff19a3596b2c25988
+        GIT_TAG 542d8c7e54e99a8fa9e9ab7b3d2f4207b6fa5f60
     )
     FetchContent_MakeAvailable(vortex)
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/gpu/indexed_grid_scene.h")
-        message(FATAL_ERROR "ARCH-020 requires the updated Vortex source. Set FETCHCONTENT_SOURCE_DIR_VORTEX to that checkout.")
-    endif()
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/geometry/incremental_line.h")
-        message(FATAL_ERROR "IM-023D requires incremental lines. Configure with -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/updated/VortexEngine.")
-    endif()
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/graphics/integer_line.h")
-        message(FATAL_ERROR "IM-019C requires the Vortex checkout with integer lines and inset overlays. Set FETCHCONTENT_SOURCE_DIR_VORTEX to that checkout.")
-    endif()
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/render/first_person/raycast/projected_segment.h")
-        message(FATAL_ERROR "IM-017 requires the Vortex projected-segment extension. Configure with -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/updated/VortexEngine.")
-    endif()
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/geometry/sliding_opening.h")
-        message(FATAL_ERROR "IM-017C requires the Vortex Core sliding-opening extension.")
-    endif()
+    foreach(header core/graphics/indexed_lighting.h core/graphics/indexed_runs.h
+            core/graphics/indexed_page.h core/graphics/overlay_frame.h core/timeline.h world/player_motion.h render/first_person/sprites/actor_poses.h
+            render/first_person/sprites/indexed_actors.h render/first_person/indexed_grid.h
+            gpu/indexed_grid_scene.h)
+        if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/${header}")
+            message(FATAL_ERROR "ARCH-021 requires Vortex with ${header}. Configure -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine.")
+        endif()
+    endforeach()
 endfunction()
 woe_add_vortex()

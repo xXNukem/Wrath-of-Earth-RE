@@ -1,25 +1,17 @@
 #include "resources/campaign_strip.h"
-#include <vortex/core/graphics/color.h>
+#include <vortex/core/graphics/indexed_palette.h>
 #include <algorithm>
 #include <stdexcept>
 
 namespace woe {
-namespace {
-std::uint32_t color(Rgb dac) {
-    for (auto& c:dac) {
-        if (c>63) throw std::runtime_error("Invalid campaign VGA palette");
-        c=(c<<2)|(c>>4);
-    }
-    return vortex::packOpaqueRgb(dac[0],dac[1],dac[2]);
-}
-}
 CampaignStrip::CampaignStrip(std::vector<std::uint8_t> bytes,bool scroll,const std::array<Rgb,256>& palette)
     : bytes_(std::move(bytes)),indices_(width*height),end_(bytes_.size()),scroll_(scroll) {
     if (!scroll_) {
         if (end_<4) throw std::runtime_error("Missing movie repeat offset");
         end_-=4; // All campaign calls request a single pass.
     }
-    std::transform(palette.begin(),palette.end(),colors_.begin(),color);
+    try { colors_=vortex::palette::pack(palette,vortex::ChannelEncoding::upperSixBits); }
+    catch (const std::invalid_argument&) {throw std::runtime_error("Invalid campaign VGA palette");}
 }
 unsigned CampaignStrip::byte() {
     if (cursor_>=end_) throw std::runtime_error("Truncated campaign record");
@@ -62,7 +54,10 @@ bool CampaignStrip::next() {
     }
     if (bytes_.at(cursor_)==0xff) byte();
     else {
-        for (auto& c:colors_) c=color({std::uint8_t(byte()),std::uint8_t(byte()),std::uint8_t(byte())});
+        try {
+            colors_=vortex::palette::generate(vortex::ChannelEncoding::upperSixBits,
+                                              [&](unsigned,unsigned){return byte();});
+        } catch (const std::invalid_argument&) {throw std::runtime_error("Invalid campaign VGA palette");}
         paletteChanged_=true;
     }
     return true;

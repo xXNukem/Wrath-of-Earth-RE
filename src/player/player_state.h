@@ -31,7 +31,7 @@ public:
     unsigned ecm_intervals() const { return ecmIntervals_; }
     InstrumentStatus hud_status() const;
     InstrumentStatus radar_status() const;
-    bool environment_due(std::uint16_t ticks) const { return std::uint16_t(exposureTicks_+ticks)>=64; }
+    bool environment_due(std::uint16_t ticks) const { return std::uint16_t(exposureTicks_+ticks)>=environmentInterval; }
     std::uint16_t exposure_ticks() const { return exposureTicks_; }
     std::uint8_t radiation_flash() const { return radiationFlash_; }
     std::uint8_t temperature_flash() const { return temperatureFlash_; }
@@ -42,6 +42,7 @@ private:
     Exposure radiation_, temperature_;
     std::array<std::uint16_t,256> chargingRate_;
     std::array<std::uint16_t,8> systems_;
+    static constexpr unsigned environmentInterval=64;
     std::uint16_t exposureTicks_{};
     std::array<std::uint8_t,3> displayFlash_{}; // DAC[0] written before the 64-tick evaluation.
     std::uint8_t difficulty_, radiationFlash_{}, temperatureFlash_{}, combatFlash_{};

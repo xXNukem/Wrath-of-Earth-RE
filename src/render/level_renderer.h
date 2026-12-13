@@ -36,6 +36,7 @@ public:
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
                     Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr, std::uint64_t ticks = 0);
 #endif
+    void render_into(std::vector<std::uint32_t>& pixels,CameraPose view,Shading shading,std::uint64_t ticks);
     WallFrame render(std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static,
                      const SpriteBatch* sprites = nullptr, LevelObjects objects = LevelObjects::all, std::uint64_t ticks = 0);
 

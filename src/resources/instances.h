@@ -3,6 +3,7 @@
 #include <vortex/core/frame_sequence.h>
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace woe {
@@ -71,6 +72,9 @@ private:
 struct PanelInstance {
     std::array<std::uint8_t,9> raw;
     unsigned slot() const { return raw[4] | (unsigned(raw[5]) << 8); }
+    std::optional<std::size_t> next() const {
+        return raw[6]==0xff ? std::nullopt : std::optional<std::size_t>{raw[6]};
+    }
 };
 
 struct GroundObject {

@@ -4,6 +4,7 @@
 #include "render/level_assets.h"
 #include "render/level_renderer.h"
 #include <SDL3/SDL_timer.h>
+#include <vortex/core/graphics/overlay_frame.h>
 
 namespace woe {
 struct PlayLevel {
@@ -11,8 +12,7 @@ struct PlayLevel {
     LevelRenderer scene;
     PlaySimulation simulation;
     std::optional<HudSession> hud;
-    WallFrame frame;
-    bool worldPrepared{};
+    vortex::OverlayFrame frame;
 
     PlayLevel(const std::filesystem::path& directory, unsigned number, std::optional<CameraPose> start,
               unsigned threads, int scale, PlaySession& session, std::shared_ptr<const HudBank> bank = {})
@@ -29,7 +29,6 @@ struct PlayLevel {
         scene.prepare_level(next);
         assets.install(std::move(next));
         frame={};
-        worldPrepared=false;
         if (helmet) helmet->reset();
         simulation.enter_level(SDL_GetTicksNS());
     }

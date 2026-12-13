@@ -42,15 +42,15 @@ void WeaponState::restore_plasma() {
 }
 
 void WeaponState::advance(unsigned ticks) {
-    flashTicks_-=std::min(flashTicks_,ticks);
-    reloadTicks_-=std::min<unsigned>(reloadTicks_,ticks);
+    flash_.advance(ticks);
+    reload_.advance(ticks);
 }
 
 unsigned WeaponState::consume_for_attack(bool attackMode,unsigned locks,unsigned freeRecords,
                                          PlayerState& player,GameRandom& random) {
     const auto& weapon=catalog[selected_];
     const bool guided=weapon.guidance==WeaponGuidance::homing;
-    if (!attackMode || (guided && player.condition(SuitSystem::radar)<=0x4000) || reloadTicks_) return 0;
+    if (!attackMode || (guided && player.condition(SuitSystem::radar)<=0x4000) || !reload_.expired()) return 0;
     const bool powered=weapon.supply!=WeaponSupply::unlimited;
     if (powered && random.next()>(player.condition(SuitSystem::weapons)>>8)) return 0;
     if (powered && charge(weapon.supply,player)<=weapon.cost) {
@@ -66,8 +66,8 @@ unsigned WeaponState::consume_for_attack(bool attackMode,unsigned locks,unsigned
                        : ammunition_.at(static_cast<unsigned>(weapon.supply));
         reserve-=count*(multiple ? weapon.cost>>2 : weapon.cost);
     }
-    flashTicks_=selected_==0 ? 120 : 20;
-    reloadTicks_=weapon.reloadTicks;
+    flash_.restart(selected_==0 ? 120 : 20);
+    reload_.restart(weapon.reloadTicks);
     return count;
 }
 }

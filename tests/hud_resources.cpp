@@ -25,7 +25,7 @@ void check_resources(const woe::HudResources& hud) {
     for (const auto& run : frame.runs) {
         for (unsigned j = 0; j < run.length; ++j) {
             const auto screen = (run.y+j+hud.frame_y)*320 + run.x+hud.frame_x;
-            check(frame.indices.at(run.first_index+j) == hud.helmet.indices.at(screen), "H4 frame placement");
+            check(frame.indices.at(run.firstIndex+j) == hud.helmet.indices.at(screen), "H4 frame placement");
         }
     }
     check(std::count(hud.visor_open.begin(), hud.visor_open.end(), 1) == 35208, "H4 visor opening");
@@ -114,7 +114,7 @@ int main(int argc, char** argv) try {
         const auto bank = woe::HudBank::load(archive);
         for (const auto i : {0, 30}) {
             const auto& piece = bank.pieces[i];
-            check(piece.runs.size() == 2 && piece.runs[1].first_index == 1 &&
+            check(piece.runs.size() == 2 && piece.runs[1].firstIndex == 1 &&
                   piece.runs[1].x == 4 && piece.runs[1].y == 1, "Synthetic sparse coordinates");
             check(piece.indices.size() == 2 && piece.indices[0] == 0 &&
                   piece.indices[1] == (i == 0 ? 10 : 255), "Synthetic opaque zero or pixel packing");

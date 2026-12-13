@@ -1,14 +1,13 @@
 #include "resources/normal_palette.h"
 #include "resources/hud_screen.h"
 
-#include <vortex/core/graphics/color.h>
+#include <vortex/core/graphics/indexed_palette.h>
 #include <fstream>
 #include <stdexcept>
 
 namespace woe {
 std::uint32_t dac_pixel(const Rgb& dac) {
-    const auto expand=[](unsigned n){ return (n<<2)|(n>>4); };
-    return vortex::packOpaqueRgb(expand(dac[0]),expand(dac[1]),expand(dac[2]));
+    return vortex::palette::pack(dac,vortex::ChannelEncoding::upperSixBits);
 }
 
 NormalPalette NormalPalette::load(RscArchive& archive, const std::filesystem::path& reference_exe) {
@@ -17,9 +16,7 @@ NormalPalette NormalPalette::load(RscArchive& archive, const std::filesystem::pa
 
 NormalPalette NormalPalette::from_screen(const std::array<Rgb, 256>& colors,
                                         const std::filesystem::path& reference_exe) {
-    NormalPalette palette{colors};
-    for (auto& color : palette.dac)
-        for (auto& component : color) component >>= 2;
+    NormalPalette palette{vortex::palette::quantize(colors,vortex::ChannelEncoding::upperSixBits)};
     palette.dac[0] = {};
 
     // Default selector 2, brightness 100%. The original ramp stays in WOE.EXE.
@@ -36,8 +33,6 @@ NormalPalette NormalPalette::from_screen(const std::array<Rgb, 256>& colors,
 }
 
 Rgb NormalPalette::rgb8(std::uint8_t index) const {
-    auto color = dac[index];
-    for (auto& component : color) component = (component * 255 + 31) / 63;
-    return color;
+    return vortex::palette::expand(dac[index],vortex::ChannelEncoding::nearestSixBits);
 }
 }

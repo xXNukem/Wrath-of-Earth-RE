@@ -3,15 +3,11 @@
 #include "resources/projectile_catalog.h"
 
 namespace woe {
-bool Projectiles::launch(std::uint32_t x,std::uint32_t y,const ProjectileDefinition& def,
-                         vortex::IncrementalLine line,std::optional<unsigned> owner,std::optional<unsigned> target) {
-    if (records_.size()>=capacity) return false;
-    records_.reserve(capacity);
-    records_.push_back({{x,y,def.lifetime,line,false,0,14u*def.impactCount},
-                        unsigned(def.projectileType&127),def.impactBase,def.impactCount,target,
-                        (def.projectileType&128)!=0,owner,owner && *owner!=launcherOwner && def.correctsCourse,def.power});
-    revision_=++nextRevision_;
-    return true;
+Projectiles::Launch Projectiles::describe(std::uint32_t x,std::uint32_t y,const ProjectileDefinition& def,
+        vortex::IncrementalLine line,std::optional<unsigned> owner,std::optional<unsigned> target) {
+    return {{x,y,def.lifetime,line,def.impactBase,def.impactCount,14,(def.projectileType&128)!=0},
+            {{},unsigned(def.projectileType&127),target,owner,
+             owner && *owner!=launcherOwner && def.correctsCourse,def.power}};
 }
 
 bool Projectiles::fire_actor(unsigned owner,const EntitySpriteInstance& actor,const ProjectileDefinition& def,CameraPose player) {
@@ -23,6 +19,6 @@ bool Projectiles::fire_actor(unsigned owner,const EntitySpriteInstance& actor,co
         else if (dx<0) line=vortex::IncrementalLine(0,1);
         else line=vortex::IncrementalLine(1,0);
     }
-    return launch(actor.x(),actor.y(),def,line,owner,{});
+    return launch(describe(actor.x(),actor.y(),def,line,owner,{}));
 }
 }

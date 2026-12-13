@@ -1,4 +1,6 @@
 #pragma once
+#include <vortex/core/geometry/grid_contact.h>
+#include <vortex/core/rational_time.h>
 #include <vortex/core/graphics/indexed_light_grid.h>
 #include "resources/level_data.h"
 #include "world/projectiles.h"
@@ -13,10 +15,12 @@ struct ActorDecision;
 // Stored resources remain immutable. Scripts, doors and movement share live world state.
 class Level : public LevelData {
 public:
+    using TerrainContact=vortex::GridContact<64,1024>;
+    static constexpr vortex::GridFootprint body_footprint{0x6400,0x6800,51};
     static Level load(RscArchive&,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session = {});
     LevelDoors doors;
     Projectiles projectiles;
-    void bind_lighting(std::shared_ptr<const CombatLighting> lighting) { lighting_=std::move(lighting); lightRevision_.reset(); }
+    void bind_lighting(std::shared_ptr<const CombatLighting> lighting) { lighting_=std::move(lighting); projectileLight_.clear(); }
     void prepare_lighting() const;
     std::uint8_t scene_light(unsigned x,unsigned y) const;
     std::uint8_t ambient_light(unsigned x,unsigned y) const;
@@ -83,10 +87,10 @@ private:
     std::shared_ptr<ScenarioState> session_;
     std::optional<CameraPose> reposition_;
     std::uint8_t actorCycleTicks_{};
-    unsigned scriptTicks_{}, useWait_{};
+    unsigned scriptTicks_{};
+    vortex::Countdown useWait_;
     std::shared_ptr<const CombatLighting> lighting_;
     mutable vortex::IndexedLightField projectileLight_;
-    mutable std::optional<std::uint64_t> lightRevision_;
     std::vector<int> occupants_;
     std::vector<std::uint8_t> exploration_;
     std::uint64_t explorationRevision_{};
