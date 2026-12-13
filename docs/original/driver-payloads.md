@@ -12,7 +12,7 @@
 
 The host loads at offset zero and calls offset zero in that segment. Treat the first bytes as instructions in 16-bit real mode with 386 operand/address overrides. No MZ header precedes the entry. All addresses below are hexadecimal offsets from the first byte of the named resource. Add its archive offset to locate the original bytes. See the [host loader](driver-loader.md) for segment selection and call sites.
 
-Both NORM entries set DS=DX, write 1 to byte [BX], restore the incoming DS, set EAX=00135D1E and call 02B0. The near call at 0012 selects 0C7E in N_NORM and 093E in I_NORM. The wrapper recovers the saved pointer, clears its flag, restores DS and executes RETF at 001E. Host CS:1555 supplies DX:BX = CS:647A. The saved DX and BX on the stack are consumed by the wrapper. Their values on return are not a register-preservation guarantee. The purpose of the two divergent inner routines remains open.
+Both NORM entries set DS=DX, write 1 to byte [BX], restore the incoming DS, set EAX=00135D1E and call 02B0. The near call at 0012 selects 0C7E in N_NORM and 093E in I_NORM. The wrapper recovers the saved pointer, clears its flag, restores DS and executes RETF at 001E. Host CS:1555 supplies DX:BX = CS:647A. The saved DX and BX on the stack are consumed by the wrapper. Their values on return are not a register-preservation guarantee. Both targets build and draw the object list after the world pass. See [IM-027A](../systems/normal-renderer.md#im-027a--infrared-rendering) for their different visibility and translation rules.
 
 ## N_SETUP.DRV entry and host interface
 

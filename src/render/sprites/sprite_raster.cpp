@@ -13,7 +13,8 @@ void draw_sprites(const SpriteBatch& batch, const CameraPose& pose, const Column
                   SpriteScratch* sprite_scratch) {
     using namespace vortex::first_person;
     SpriteScratch local_sprites;
-    const auto lights=shading==Shading::original_static ? shades.lighting() : vortex::IndexedLighting{};
+    const auto lights = shading == Shading::unshaded ? vortex::IndexedLighting{}
+                                                    : shades.lighting(shading == Shading::infrared);
     auto& layer=sprite_scratch ? *sprite_scratch : local_sprites;
     const auto& columns=layer.prepare({sprite_projection(pose,forward,view),frame.hits,lights},
                                       actor_batch(batch.bank,batch.objects,pose));

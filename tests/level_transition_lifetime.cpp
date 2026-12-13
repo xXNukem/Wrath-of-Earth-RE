@@ -114,21 +114,28 @@ void test(const std::filesystem::path& directory,bool metal) {
     require(level.panels()[100].raw==door && level.doors.state(100)==0,"003 door 100 re-entry");
 
     for (int cycle=0;cycle<5;++cycle) for (unsigned i=0;i<LevelData::level_count;++i) {
+        const bool infrared = cycle == 1;
+        if (infrared != player.infrared_active()) {
+            require(player.request_infrared_toggle(), "Campaign infrared switch");
+            player.begin_view();
+        }
+        const auto shading = infrared ? Shading::infrared : Shading::original_static;
         const auto oldPose=simulation.pose();
         hud.map_action(HudAction::mark,oldPose);
         level.reveal(7,7);
         const auto request=vortex::OverlayRequest::worldOnly(scene_width,scene_height);
         const auto render=[&](auto& pixels) {
-            play.scene.render_into(pixels,oldPose,Shading::original_static,0);
+            play.scene.render_into(pixels,oldPose,shading,0);
             return true;
         };
         require(play.frame.draw(request,render) && play.frame.ready() &&
-                play.frame.world()==play.scene.render(oldPose).pixels,"Retained CPU view");
+                play.frame.world()==play.scene.render(oldPose,shading).pixels,"Retained CPU view");
         const auto freeze=vortex::OverlayRequest::worldOnly(scene_width,scene_height,true);
         require(play.frame.draw(freeze,[](auto&){return false;}) && play.frame.retainedBase(),
                 "Modal view rerendered the level");
         const auto before=variables;
         play.change_level(i,&helmet);
+        require(player.infrared_active() == infrared, "Lost infrared on level replacement");
         require(session.inventory.selected() == 1 && session.inventory.slots()[0] == 13 &&
                 session.inventory.slots()[1] == 13, "Campaign inventory persistence");
         const auto targets=play.scene.use_targets();
@@ -152,8 +159,8 @@ void test(const std::filesystem::path& directory,bool metal) {
         require(pose.x==arrival.x && pose.y==arrival.y && pose.heading==arrival.heading,"Arrival pose");
         compare_world(level,cold.level);
         cold.planes.colors=colors;
-        const auto reference=LevelRenderer(cold,1).render().pixels;
-        require(play.scene.render().pixels==reference,"Warm/cold frame");
+        const auto reference=LevelRenderer(cold,1).render({},shading).pixels;
+        require(play.scene.render({},shading).pixels==reference,"Warm/cold frame");
         helmet.present(hud.page);
         if (hud.page.screen<0) {
             hud.advance_instruments(20,level,pose);
@@ -162,7 +169,7 @@ void test(const std::filesystem::path& directory,bool metal) {
         }
 #ifdef WOE_GPU
         if (gpu) {
-            play.scene.render_gpu(gpu->world.colorTarget());
+            play.scene.render_gpu(gpu->world.colorTarget(),{},shading);
             gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,reference);
             gpu->draw_overlay(helmet);
             gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),helmet.compose(reference));

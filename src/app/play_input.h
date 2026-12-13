@@ -79,6 +79,9 @@ public:
 private:
     HudSession* hud_{};
     bool transitionStarted_{}, weaponReplay_{};
+    bool infraredRelease_{};
+    unsigned infraredRepeat_{};
+    void sample_infrared();
     std::optional<unsigned> result_;
     void submit(std::vector<HudCommand>);
     void finish(unsigned result);

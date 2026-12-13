@@ -203,6 +203,7 @@ int run(LaunchOptions options) {
     }
     prepare_replay(options.replay,session,level.simulation,level.assets.level,SDL_GetTicksNS());
     std::size_t waypoint=0;
+    auto previousShading = options.shading;
     if (options.briefingPage) seek_briefing(*level.hud, options.briefingPage);
     HudReadouts still;
     still.player=&session.player;
@@ -231,7 +232,10 @@ int run(LaunchOptions options) {
         if (level.hud && helmet->set_contrast(level.hud->state,level.assets.palette,level.assets.planes.colors))
             paletteChanged=true;
         const auto pose = level.simulation.pose();
-        const bool freeze=!paletteChanged && (level.simulation.modal() || level.simulation.game_result());
+        const auto shading = session.player.infrared_active() && options.shading != Shading::unshaded
+            ? Shading::infrared : options.shading;
+        const bool freeze = !paletteChanged && shading == previousShading &&
+                            (level.simulation.modal() || level.simulation.game_result());
         const auto request=vortex::OverlayRequest::worldOnly(view.width(),view.height(),freeze);
 #ifdef WOE_GPU
         auto* target=gpu ? output.beginGpu() : nullptr;
@@ -242,13 +246,14 @@ int run(LaunchOptions options) {
             const auto ticks=level.simulation.item_animation_ticks();
 #ifdef WOE_GPU
             if (gpu) {
-                level.scene.render_gpu(worldTarget, pose, options.shading, nullptr, ticks);
+                level.scene.render_gpu(worldTarget, pose, shading, nullptr, ticks);
                 return true;
             }
 #endif
-            level.scene.render_into(pixels, pose, options.shading, ticks);
+            level.scene.render_into(pixels, pose, shading, ticks);
             return true;
         })) return fail("World view");
+        previousShading = shading;
         const bool drewUseHand = helmet && update_hud(*helmet, level, still, pose, options.singleFrame);
         const auto* upload=&level.frame.world();
 #ifdef WOE_GPU

@@ -29,6 +29,10 @@ public:
     unsigned difficulty() const { return difficulty_; }
     bool activate_ecm();
     unsigned ecm_intervals() const { return ecmIntervals_; }
+    // 14EFh commits the request once per play pass, before input and power accounting.
+    void begin_view() { infraredActive_ = infraredRequested_; }
+    bool infrared_active() const { return infraredActive_; }
+    bool request_infrared_toggle();
     InstrumentStatus hud_status() const;
     InstrumentStatus radar_status() const;
     bool environment_due(std::uint16_t ticks) const { return std::uint16_t(exposureTicks_+ticks)>=environmentInterval; }
@@ -49,5 +53,6 @@ private:
     void apply_suit_damage(std::uint16_t loss,bool combat,GameRandom&);
     void expose(const Exposure&, unsigned index, std::uint8_t& flash, GameRandom&);
     std::uint8_t ecmIntervals_{};
+    bool infraredActive_{}, infraredRequested_{};
 };
 }

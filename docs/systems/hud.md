@@ -28,13 +28,15 @@ La prueba de reproducción contrasta 4 301 índices en la captura 009, 3 672
 
 ## IM-019E — Controles y presentación de 000
 
-22C8h recorre descriptores de doce bytes con extremos inclusivos. 8360h enlaza la tabla del modo. Con WOE.CFG original, el botón izquierdo controla el movimiento del visor y el derecho activa sus áreas. F6 selecciona automapa y F1 búsqueda. M marca la celda, C borra, Inicio centra, Tab con flechas desplaza y R con arriba o abajo cambia el radio. En DOS, M escribió 21h,7Bh en GS:9BC2 y C repuso FFFFh.
+22C8h recorre descriptores de doce bytes con extremos inclusivos. 8360h enlaza la tabla del modo. Con WOE.CFG original, el botón izquierdo controla el movimiento del visor y el derecho activa sus áreas. El área infrarroja acepta ambas liberaciones, como se detalla en IM-020D. F6 selecciona automapa y F1 búsqueda. M marca la celda, C borra, Inicio centra, Tab con flechas desplaza y R con arriba o abajo cambia el radio. En DOS, M escribió 21h,7Bh en GS:9BC2 y C repuso FFFFh.
 
 1Ah conserva ocho ranuras, duración y retrato. Espacio ante (79,0), cara 1, encola «MINE ENTRANCE LOCKED» durante 768 ticks y después un mensaje con F1. F9 recupera el anterior. El sonido referenciado, la recogida de objetos, sus guiones, el infrarrojo y el barrido que consume energía dependen de sus sistemas de juego.
 
 En el briefing, 20h espera hasta superar 2560 o 1280 ticks, o recibir una pulsación. El retrato cambia cada 25 ticks. 23h limpia las anotaciones, 21h recupera H4 y 3B78h escribe la paleta durante 24 retornos verticales. Las pruebas comparan ambas páginas y el fundido con DOSBox-X. [Primera página](../../research/validation/im019e/references/briefing-1.png) · [Segunda página](../../research/validation/im019e/references/briefing-2.png) · [Fundido](../../research/validation/im019a/captures/woe_008.raw1.png)
 
 ## IM-020D — Estado del traje y sonar
+
+IM-027A confirmó que el área compartida de 35F4h acepta la liberación de cualquiera de los dos botones en x=308–319 e y=40–112. La solicitud pasa por la condición del séptimo sistema (A61Ch) y la batería común (A61Eh). Véanse el [orden frente a F8](../original/driver-loader.md#im-027a--order-within-a-play-pass) y las [tablas de manos y destellos](normal-renderer.md#im-027a--infrared-rendering).
 
 El HUD lee salud y las ocho palabras del traje del jugador. F5 permite seleccionar un sistema con 1–8, Tab+flechas verticales o el botón derecho sobre su nombre. B140h representa la condición con una barra de `1+(valor>>10)` píxeles. Con la batería en 5100h se contrastaron en DOS los nombres, el esquema y la barra. [Prueba de regiones](../../tests/hud_instruments.cpp) · [Captura indexada](../../research/validation/im020d/systems.idx)
 

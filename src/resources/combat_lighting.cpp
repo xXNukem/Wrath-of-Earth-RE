@@ -56,7 +56,8 @@ std::uint8_t CombatLighting::selector(std::uint8_t light) const {
     return light>=32 && light<48 ? rows_[light-32] : light;
 }
 
-void CombatLighting::advance(std::uint16_t ticks,GameRandom& random) {
+void CombatLighting::advance(std::uint16_t ticks, GameRandom& random, bool infrared) {
+    if (infrared) return; // 2BDDh freezes both lighting tracks and their random draws.
     unsigned dac=0; // 2C9Ah resets the VGA write address before the second list.
     vortex::advanceFrameTracks(programs_,ticks,[&](unsigned mask){ return random.next()&mask; },
         [&](std::size_t i,std::uint32_t frame) {

@@ -36,6 +36,12 @@ void programs(const std::filesystem::path& dir) {
     for (unsigned i=0;i<12;++i) require(light.selector(32+i)==first[i],"First copied selector");
     require(rng.position()==2 && light.colors()[0]==Rgb{32,0,0},"First DAC write");
     const auto frozen=light.colors();
+    auto expected = rng;
+    light.advance(64,rng,true);
+    auto observed = rng;
+    require(light.colors() == frozen && light.selector(37) == first[5] &&
+            observed.position() == expected.position() && observed.next() == expected.next(),
+            "Infrared advanced lighting or consumed RNG");
     light.advance(32,rng);
     require(light.colors()==frozen && rng.position()==2,"Expiry at zero must wait");
     light.advance(1,rng);
@@ -174,20 +180,23 @@ void frames(const std::filesystem::path& dir,bool metal) {
 #ifdef WOE_GPU
         if (gpu) scene.initialize_gpu(gpu->device.get());
 #endif
-        const auto frame=[&] {
-            auto cpu=scene.render(eye).pixels;
+        const auto frame=[&](Shading mode = Shading::original_static) {
+            auto cpu=scene.render(eye,mode).pixels;
 #ifdef WOE_GPU
             if (gpu) {
-                scene.render_gpu(gpu->world.colorTarget(),eye);
+                scene.render_gpu(gpu->world.colorTarget(),eye,mode);
                 gpu->compare(gpu->world.colorTarget(),view.width(),view.height(),cpu);
             }
 #endif
             return cpu;
         };
         const auto dark=frame();
+        const auto infrared = frame(Shading::infrared);
         assets.level.projectiles.fire_actor(21,emitter,assets.actors.projectile(7),eye);
         require(dark!=frame(),"Birth frame illuminates before projectile sprite is drawn");
+        require(frame(Shading::infrared) == infrared, "Projectile light leaked into infrared");
         assets.level.projectiles.presented();
+        frame(Shading::infrared);
         frame();
         assets.level.projectiles={};
         require(frame()==dark,"Scene restored after removal");

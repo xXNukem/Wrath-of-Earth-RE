@@ -100,6 +100,71 @@ void support_and_suppression(const std::filesystem::path& exe) {
     require(p.health==65535 && p.condition(S::battery)==65535 && p.temperature_flash()==14 &&
           p.radiation_flash()==14 && random.next()==17,"suppressed losses retain both flashes");
 }
+void infrared(const std::filesystem::path& exe) {
+    auto random = sequence({91});
+    PlayerState p(exe);
+    auto& condition = p.condition(S::infrared);
+    auto& battery = p.condition(S::battery);
+    condition = 0x8000;
+    require(!p.request_infrared_toggle(), "Infrared at half condition");
+    condition = 0x8001;
+    battery = 0;
+    require(!p.request_infrared_toggle(), "Infrared on an empty battery");
+    battery = 1;
+    require(p.request_infrared_toggle() && !p.infrared_active(), "Delayed infrared entry");
+    p.update(64,8,0x80,random);
+    require(battery == 1, "Charged pending entry");
+    p.begin_view();
+    require(p.infrared_active(), "Infrared entry threshold");
+    condition = 0x8000;
+    battery = 0xffff;
+    p.update(8,0,0x80,random);
+    p.begin_view();
+    require(condition > 0x8000 && p.infrared_active(), "Repair precedes cutoff");
+    condition = 0x8000;
+    p.update(1,8,0x80,random);
+    require(p.infrared_active(), "Early infrared cutoff");
+    p.begin_view();
+    require(!p.infrared_active(), "Damaged infrared stayed active between debits");
+
+    for (unsigned band = 8; band <= 15; ++band) {
+        PlayerState suit(exe);
+        auto& charge = suit.condition(S::battery);
+        suit.condition(S::infrared) = (band << 12) + 1;
+        const unsigned cost = 288 - (band - 8) * 32;
+        require(suit.request_infrared_toggle(), "Valid infrared band");
+        suit.begin_view();
+        charge = cost;
+        suit.update(63,8,0x80,random);
+        require(charge == cost, "Early infrared debit");
+        suit.update(1,8,0x80,random);
+        suit.begin_view();
+        require(!charge && suit.infrared_active(), "Exact infrared debit");
+        require(suit.request_infrared_toggle() && suit.request_infrared_toggle(), "Active guard on zero");
+        charge = cost + 1;
+        suit.update(128,8,0x80,random);
+        suit.update(63,8,0x80,random);
+        require(charge == 1, "Excess PIT ticks carried over");
+        charge = cost - 1;
+        suit.update(1,8,0x80,random);
+        require(!charge && suit.infrared_active(), "Borrow clamp");
+        suit.begin_view();
+        require(!suit.infrared_active(), "Borrow did not disconnect");
+    }
+    condition = 0xffff;
+    require(p.request_infrared_toggle(), "Reactivation");
+    p.begin_view();
+    battery = 65;
+    require(p.request_infrared_toggle(), "Manual shutdown");
+    p.update(64,8,0x80,random);
+    p.begin_view();
+    require(battery == 1 && !p.infrared_active(), "Manual exit debit");
+    require(p.request_infrared_toggle(), "Activation with minimal charge");
+    p.begin_view();
+    p.update(64,0,0x80,random);
+    p.begin_view();
+    require(battery && !p.infrared_active(), "Recharge cancelled borrow shutdown");
+}
 void faults(const std::filesystem::path& exe) {
     PlayerState p(exe);
     for (auto v:{0x2000,0x2001,0x8000,0x8001}) {
@@ -114,6 +179,7 @@ void faults(const std::filesystem::path& exe) {
 }
 int main(int argc,char** argv) try {
     if (argc!=2) return 2;
+    infrared(argv[1]);
     recharge(argv[1]); environment(argv[1]); support_and_suppression(argv[1]); faults(argv[1]);
     return 0;
 } catch(const std::exception& e) { std::cerr<<e.what()<<'\n'; return 1; }

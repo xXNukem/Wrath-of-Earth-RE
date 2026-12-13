@@ -293,7 +293,7 @@ At scale 1, all 41,984 RGB pixels matched the shaded pre-sprite IM-011 capture i
 
 ### IM-014E Metal shading
 
-GpuScene uploads persistent Vortex material atlases during initialization. Each has an identity variant and variants for static shade tables 0–15. Prepared horizontal spans use the CPU plane selector; vertical spans select a wall variant by the recorded A0 and logical scale. Raw ceiling zero reveals the shared panorama. In shaded mode, primary spans omit source-zero runs and preserve the underlying secondary composition. Unresolved A0 values retain the source index.
+GpuScene uploads persistent Vortex material atlases during initialization. IM-014E used identity and static shade tables 0–15. [IM-027B](#im-027b--native-infrared-vision) adds the second bank to the same catalog. Prepared horizontal spans use the CPU plane selector; vertical spans select a wall variant by the recorded A0 and logical scale. Raw ceiling zero reveals the shared panorama. In shaded mode, primary spans omit source-zero runs and preserve the underlying secondary composition. Unresolved A0 values retain the source index.
 
 Release `gpu_level_reference` compares RGBA readbacks from Metal and CPU in default and `--unshaded` modes. All 30 comparisons matched exactly across the three IM-011 poses and scales 1–5.
 
@@ -630,7 +630,7 @@ WoE passed all 43 tests in Debug and all 43 in Release with Metal enabled. Vorte
 | IM-024 · Enemies and AI | Supply live enemy state for contact tracking and identification as enemies move or change state. |
 | IM-025 · Combat, damage and death | Publish damage, vitality changes and death state for the affected instruments. |
 | IM-026 · Special game mechanics | IM-020D completed the powered scans and A6 exploration edits previously assigned here. [DOS comparison](../systems/hud.md#im-020d--estado-del-traje-y-sonar) |
-| IM-027 · Infrared vision | Service the infrared request using the equipment state and corresponding view palette. |
+| IM-027 · Infrared vision | [IM-027B](#im-027b--native-infrared-vision) connects shared-area releases and held F8 to the same player request. |
 | IM-028 / IM-029 · Sound and music | Play scenario and presentation cues. Classify each SPC by its sound or music role. |
 | IM-030 · Menus and configuration | Integrate presentation instructions used by menu and configuration callers. Before public release, modernize input and provide configurable keyboard and mouse bindings, including inventory actions. |
 
@@ -647,7 +647,7 @@ Debug and Release each passed all 48 WoE tests. CPU and Metal matched pixel for 
 | IM-022 · Inventory and pickup | Supply collected and selected items for inventory display and scripted use. |
 | IM-023 · Weapons and projectiles | IM-023 connected the suit battery and ammunition reserves to firing and the visor gauges. [Closure](../systems/weapons.md#cierre-de-im-023) |
 | IM-025 · Combat, damage and death | Apply combat damage to the existing health, shield and suit values and handle death. |
-| IM-027 · Infrared vision | Connect the infrared request and existing system condition to view activation and palette selection. |
+| IM-027 · Infrared vision | [IM-027B](#im-027b--native-infrared-vision) uses the existing suit words for activation, interval debit and automatic shutdown. |
 
 ### IM-021E — Phase two closure
 
@@ -746,3 +746,242 @@ WoE selects the DOS octant and axis order. Vortex Core’s `IncrementalLine` vis
 WoE owns the actor phase, sequence lengths, camera-relative octant and the DOS order of sampling, accrual and decisions. Vortex Core exposes the sampled-interval operation on a caller-owned unsigned counter. This preserves DOS byte wrapping and lets actors and doors consume the same pulse. Both rendering paths use the resident level sprite bank and the existing indexed billboard preparation.
 
 Release used the sibling VortexEngine checkout at `b1fd186` with local changes to `include/vortex/core/rational_time.h` and `tests/vortex/subsystem_contracts.cpp`. Select this checkout with `-DFETCHCONTENT_SOURCE_DIR_VORTEX:PATH=../VortexEngine` when configuring WoE from the repository root. WoE passed 74 tests, Vortex 25, and Extremis RE 72 against this checkout. [DOS comparison and manual controls](../systems/enemies.md#im-024e--animación-de-actores)
+
+## IM-027A — Infrared specification
+
+**Research complete.** See the [IM-027B implementation and validation](#im-027b--native-infrared-vision). The DOS contracts are
+[request, priority and power](../original/driver-loader.md#im-027a--order-within-a-play-pass)
+and [indexed rendering and oracles](../systems/normal-renderer.md#im-027a--infrared-rendering).
+RE-005's two selectors matter even with resident resources. A mode change
+affects light programs, visible records and shading before composition.
+
+**Architecture self-review, COMPLIANT for the proposed ownership.**
+WoE `25b92acd` on `arch-020-closure` selects the clean sibling Vortex
+`8b8819ebe8f6f6a6c968841fa98e9c39022c81e2` in Debug, Release and
+arch-021-metal-native. Only .gitignore differs from the FetchContent pin
+`814797fd66406c80bc830dd9a282bb9d29205ba7`. The [existing ARCH-021 paths](vortex-rendering.md#production-paths-in-arch-021)
+cover the required mechanisms. No change to Vortex, Extremis or production
+code in the research step. The plan and acceptance criteria below record the IM-027A proposal before implementation.
+
+#### Minimal IM-027B plan
+
+1. **One game state.** [PlaySession](../../src/app/play_input.h) owns
+   [PlayerState](../../src/player/player_state.h), already storing
+   SuitSystem::infrared and battery. Keep requested and active mode there,
+   initially normal for play. Share the DOS eligibility and XOR operation.
+   In [PlayerState::update](../../src/player/player_state.cpp) debit once
+   inside the existing 64-tick interval before exposure and force normal
+   after recharge on every update when condition requires it. Preserve
+   sonar, ECM and repair ordering. Treat FFh as overlay invalidation and retain the request.
+2. **Input and time.** In [PlaySimulation](../../src/app/play_input.cpp)
+   keep SDLInput::pumpTimed, ModalKeyboard and focus reset. Connect the
+   currently unbound [HudSession::requestInfrared](../../src/app/hud_session.cpp)
+   in attach_hud. Preserve both shared-area releases and their multiplicity.
+   At the input point after lighting, service HUD events before the held
+   F8 sample, then movement and the suit update. Apply final requests at
+   the next simulated view boundary, before sonar and lighting. Keep the
+   active mode stable for the whole pass, including a debit if due on
+   manual exit. Suppress CombatLighting::advance while active, retaining
+   colors, track counters and random position. Count visits to the keyboard
+   handler, including key-up passes. One visit per eligible native play
+   update (normally four PIT ticks) is a proposed adaptation. DOS elapsed
+   ticks vary. Neither SDL repeat events nor presented frames define it.
+   Preserve modal, result, transition and focus handling.
+3. **Protect the existing test input.** [prepare_replay](../../src/app/campaign_replay.h)
+   enables weaponReplay_ for both 005-weapons and 005-salvo. After modal
+   and result/level guards, F8 down with that flag and a HUD currently
+   calls consume_for_attack with the attack-mode predicate and 4,4, then
+   returns. Keep that priority and exclude replay F8 from held infrared
+   sampling. Normal F8 must never trigger the replay flash. Preserve the
+   ordinary HUD action independently.
+4. **Select resources in WoE.** [LevelAssets](../../src/render/level_assets.cpp)
+   already loads [NormalPalette](../../src/resources/normal_palette.cpp)
+   and [ShadeTables](../../src/resources/shade_tables.h). Retain H4, contrast,
+   DAC[0] and current colors through apply_palette and vortex::palette.
+   The 32 translations are loaded but lighting() exposes only 16 resident
+   rows plus identity. Supply an infrared IndexedLighting with a selector per t
+   independent of depth. For example, a 16×1 selector array can map t to
+   16+t with all 32 translations resident. Check atlas size and replacement
+   cost before settling on this layout.
+   Use withCells in [wall_policy](../../src/render/walls/primary_walls.cpp)
+   to select A5 high instead of scene_light and avoid preparing projectile
+   lighting for infrared. Preserve normal A0 for recharge. Use a constant
+   one-texel C0h sky material with source ceiling key zero in both
+   [grid_view](../../src/render/planes/horizontal_planes.cpp) and
+   [replace_materials](../../src/integration/gpu_scene.cpp). Keep FFh fill.
+5. **Share the prepared scene.** [LevelSprites::visible](../../src/render/sprites/level_sprites.cpp)
+   selects the visibility veto by mode, actor +0Ch and the projectile
+   override. Feed actor_batch and LevelPanels::prepare through the existing
+   IndexedActorLayer. Preserve contact predicates and stipple. Supply
+   the same mode to [first_person_weapon](../../src/render/first_person_weapon.cpp)
+   through HUD readouts. Keep geometry-only sonar, normal diagnostics,
+   single-frame captures and the unshaded test convention independent.
+6. **Lifetime and output.** [run](../../src/app/main.cpp) drives
+   [PlayLevel](../../src/app/play_level.h). [LevelRenderer](../../src/render/level_renderer.cpp)
+   borrows its assets. render, render_into and render_gpu converge at
+   State::prepare_scene and IndexedGridFrame::prepare. CPU uses
+   IndexedGridFrame::render and compose. Metal uses IndexedGridScene::render,
+   the same plane traversal and columns, and PreparedSpanScene::submitIndexed.
+   Match the lighting variants and sky at GPU initialization, level changes
+   and mode changes. Reuse IndexedGridScene::replace and publish only on
+   success. Validate resource failure and retry. A DAC update alone needs
+   no atlas replacement. Invalidate retained world/hand output on a visible
+   mode change even when DAC bytes match. Preserve Helmet::compose and
+   output.present with or without the HUD. Scene destruction releases GPU
+   residency and workers before borrowed assets expire. No new render pass,
+   framebuffer filter, timer or duplicated palette traversal is justified.
+
+#### Acceptance for IM-027B
+
+- Extend play_input, hud_script_session and player_state_dos with the
+  [DOS input and interval matrix](../original/driver-loader.md#im-027a--dos-reproduction).
+  Include rejected holds becoming eligible, key release during cooldown,
+  simultaneous requests, manual exit on a debit, repair across 8000h,
+  focus/modal interruptions and equal simulation under different frame rates.
+- Preserve [first_person_weapon.cpp](../../tests/first_person_weapon.cpp)
+  normal-input and replay assertions, exercise both replay names and guard
+  against a latent infrared request. Cover hand and flash translations
+  separately from HUD text, contrast, mode controls, sonar and shared battery.
+- Compare the [DOS indexed frames](../systems/normal-renderer.md#dos-oracles-and-limits)
+  at 1× before HUD and compare the live DAC separately. Include the Mentor
+  and A5 controls, ceiling zero, ordinary and inset walls, secondary faces,
+  panels, pickups, alternate sprites and projectile light suppression.
+  Capture isolated DOS cases still missing before claiming fidelity.
+  Check lighting pause/resume and the next RNG value.
+- Follow CPP-QUALITY-001 with a matching baseline, warnings, clang-tidy
+  and focused tests. Compare serial/pooled CPU and Metal at 1×–5×,
+  normal→infrared→normal, level replacement, failed upload/retry, and the
+  existing normal, unshaded and combat lighting references. Measure switch
+  cost and steady Release frames. Cross-backend agreement alone cannot
+  establish DOS equivalence.
+
+## IM-027B — Native infrared vision
+
+**Integrated on arch-020-closure.** The [IM-027A specification](#im-027a--infrared-specification)
+remains the DOS reference. This implementation uses the same Vortex checkout
+and ownership reviewed above. No engine, architecture or asset changes.
+
+### Play and presentation
+
+[PlayerState](../../src/player/player_state.cpp) carries two initially
+false flags for active and requested infrared across level loads.
+[PlaySimulation](../../src/app/play_input.cpp) commits the request before
+sonar on each play update, leaves modal time out of the repeat count and
+samples input after the trigger. Shared HUD releases accumulate by parity
+until that sample. They share the active-mode eligibility test with F8
+and bypass its timer. Focus loss and level entry clear pending releases.
+One keyboard visit per eligible native update (normally four PIT ticks) is
+the timing adaptation. The next eligible held toggle is ten visits later.
+Both weapon replays keep their F8 trigger. The HUD release remains independent.
+
+The existing 64-tick suit interval debits the active view, including the
+exit pass. Borrow requests normal even if A0 recharge follows. Equality
+leaves infrared on at zero. The guard after repair runs on every suit update.
+[CombatLighting](../../src/resources/combat_lighting.cpp) returns before
+either track or its RNG advances. Independent flash, contrast and HUD
+updates remain live. [run](../../src/app/main.cpp) passes one shading choice
+to both backends and prevents reuse of a frozen world on a visible switch.
+The explicit unshaded world diagnostic retains priority. First-person pieces
+use the player mode and existing translation-sensitive layer comparison.
+
+### One prepared scene
+
+[GridResources::lighting](../../src/render/grid_resources.cpp) supplies
+the field to the existing wall trace and IndexedGridFrame. Geometry-only
+sonar needs no light preparation. Normal keeps scene_light and projectile
+illumination. Infrared uses A5 high and a depth-independent 16×1 selector
+into [tables 16–31](../../src/resources/shade_tables.cpp). Placement cells
+still supply panel, pickup and cell sprite selectors. [LevelSprites](../../src/render/sprites/level_sprites.cpp)
+uses the full actor +0Ch, bypasses the normal visibility veto and forces
+table 31 for flights and impacts. Values outside 0–15 fail explicitly
+because there is no corresponding translation in the supplied bank.
+Targeting predicates, alternate columns, stipple and projection stay shared.
+
+[Panorama](../../src/resources/panorama.cpp) reserves column 639 of the
+expanded texture, including prefix rows. Normal ends at 511 + floor(255/2)
+= 638. [grid_view](../../src/render/planes/horizontal_planes.cpp) groups
+all 256 logical columns at origin 639 for the C0h sky. Source ceiling zero
+continues to expose that sky. Both modes retain FFh fill and the live DAC.
+[IndexedGridScene::replace](../../src/integration/gpu_scene.cpp) installs
+identity and all 32 translations together at initialization and level
+replacement. Switching mode changes the prepared view without replacing
+materials, rebuilding the sky or uploading a new palette. A prototype with
+a separate sky material took about 190 ms to enter infrared on Metal
+because it replaced the catalog. Both banks now share one catalog.
+
+### Verification and limits
+
+[infrared_test](../../tests/infrared.cpp) checks the stored FNV-1a digests
+without distributing any captures. With the private IM-027A directory it
+also compares each byte. From a configured build directory, pass absolute
+paths to the original directory and the private captures.
+
+```sh
+./infrared_test "$original" cpu "$captures"
+./infrared_test "$original" metal "$captures"
+```
+
+- All 20 [DOS oracles](../systems/normal-renderer.md#dos-oracles-and-limits)
+  matched at 1× on CPU and Metal, **0 differing indices out of 839,680**
+  per backend. The test maps each index to its own gray value before
+  readback. The returned normal frame matches the initial 41,984 indices.
+  All three 768-byte DAC samples also match after the first four-tick
+  lighting update. The Mentor controls distinguish hidden, visible and
+  occluded actors, +0Ch and the two A5 nibbles.
+- Serial CPU, four-worker CPU and Metal agree at 1×–5×. The tests include
+  an inset selector, secondary-face texel, field and door views, a synthetic
+  alternate Mentor and recovery from an invalid Metal target. An actual GPU
+  allocation or upload failure was not injected. One of five full
+  [transition cycles](../../tests/level_transition_lifetime.cpp) exercises
+  infrared through all twelve levels with independent cold loads.
+- [Suit](../../tests/player_state.cpp), [keyboard](../../tests/play_input.cpp)
+  and [HUD](../../tests/hud_session.cpp) tests cover all eight debit bands,
+  rejected holds, timer expiry across key release, different frame pacing,
+  simultaneous requests, repair, shutdown, briefing and focus. [Lighting](../../tests/combat_lighting.cpp)
+  checks frozen tracks and the next RNG byte in isolation, resumption and
+  projectile light suppression. [First-person tests](../../tests/first_person_weapon.cpp)
+  check both replay names, tables 24/31 and exact overlay restoration at
+  fixed world, clock and DAC.
+- Isolated DOS pixels remain unverified for inset and secondary faces,
+  panels, pickups, alternate columns, flights, impacts, hands and flashes.
+  The native comparisons do not extend the DOS evidence to reduced detail,
+  all transitions, physical mouse reach beyond the existing pointer clamp
+  or switch audio. The shared DOS rectangle ends at x=319. The native
+  pointer reaches x=312 and the tests use the reachable overlap.
+
+### IM-027B validation record
+
+Debug and Release passed 81/81 tests each with GPU enabled, including
+equipment, HUD, combat, lighting, animation, normal and unshaded
+references. The pre-change baseline passed 79/79 in each configuration.
+The Debug baseline lifetime test exceeded an initial 100-second timeout
+and passed separately without it. The final Debug run split the three
+long Metal tests from the other 78. Focused runs covered the final
+capture and visor assertions. CPU Debug with ASan and UBSan passed 7/7
+(player state, input, HUD session, infrared, combat lighting, first-person
+pieces and transition lifetime). Logs are local under `build/im027b/`.
+
+With `-Wall -Wextra -Wpedantic` the GPU builds were warning-free. The
+CPU sanitizer build retained two baseline unused Metal parameters.
+clang-tidy 23.1.6 with the project checks reported no project diagnostics
+across 22 translation units. Architecture and validation were self-reviewed
+against the production paths above, without an independent reviewer.
+
+Release timings in milliseconds at the 000 start pose, 2× and four
+workers, excluding initialization, HUD and presentation. Each value is
+the median of three rounds after 15 warmup frames. Steady measurements
+average 300 frames per round. Each switch measures the first frame in
+the new mode. Metal waits for device idle per frame.
+
+| Backend | Baseline normal | Normal | Enter infrared | Infrared | Return to normal |
+|---|---:|---:|---:|---:|---:|
+| CPU | 0.378 | 0.290 | 0.277 | 0.270 | 0.296 |
+| Metal | 1.015 | 1.001 | 0.474 | 0.412 | 1.191 |
+
+These local timings describe switch cost. Small differences in steady
+times are sensitive to scheduling. Keeping both banks resident increases
+Metal load and memory cost. In the same single-level benchmark,
+`/usr/bin/time -l` reported peak process RSS of 708 MiB before and
+1,288 MiB after. The separate Release lifetime test peaked at 2,481,392
+KiB in its first campaign and retained that high-water mark through the
+fifth. RSS covers the whole process and does not isolate GPU allocations.

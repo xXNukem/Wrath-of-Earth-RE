@@ -124,6 +124,14 @@ bool PlayerState::activate_ecm() {
     return powered;
 }
 
+bool PlayerState::request_infrared_toggle() {
+    // 2805h and 35F4h test the active selector even after another request in this pass.
+    if (!infraredActive_ && (!condition(SuitSystem::battery) || condition(SuitSystem::infrared) <= 0x8000))
+        return false;
+    infraredRequested_ = !infraredRequested_;
+    return true;
+}
+
 bool PlayerState::recharge(std::uint16_t gain) {
     if (!gain) return false;
     auto& battery=condition(SuitSystem::battery);
@@ -154,6 +162,13 @@ void PlayerState::update(std::uint16_t ticks,std::uint8_t light,std::uint8_t ter
     exposureTicks_+=ticks;
     if (vortex::consumeSampleInterval(exposureTicks_,environmentInterval)) {
         if (ecmIntervals_) --ecmIntervals_;
+        if (infraredActive_) {
+            const unsigned cost = 64 + 32 * (15 - (condition(SuitSystem::infrared) >> 12));
+            auto& battery = condition(SuitSystem::battery);
+            // 1A3Eh disables only on borrow. Recharge later in this pass cannot undo it.
+            if (battery < cost) infraredRequested_ = false;
+            subtract(battery, cost);
+        }
         expose(radiation_,terrain&15,radiationFlash_,random);
         expose(temperature_,terrain>>4,temperatureFlash_,random);
         decay_flash(combatFlash_);
@@ -163,5 +178,6 @@ void PlayerState::update(std::uint16_t ticks,std::uint8_t light,std::uint8_t ter
     const auto units=std::uint16_t((std::uint32_t(ticks)*chargingRate_[light])>>5);
     const unsigned efficiency=0x8000+(condition(SuitSystem::bioSupport)>>1);
     recharge((std::uint32_t(units)*efficiency)>>16);
+    if (condition(SuitSystem::infrared) <= 0x8000) infraredRequested_ = false;
 }
 }

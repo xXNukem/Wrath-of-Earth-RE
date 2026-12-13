@@ -19,6 +19,7 @@ bool same_cell(const GroundObject& object, CameraPose player) {
 void PlaySimulation::reset(std::uint64_t now) {
     clock_.reset(now);
     keys_.clear();
+    infraredRelease_ = false;
     if (hud_) hud_->focus_lost();
     turn_.reset();
     player_.stop();
@@ -78,6 +79,7 @@ bool PlaySimulation::update(std::uint16_t ticks) {
         finish(2);
         return false;
     }
+    session_.player.begin_view();
     if (level_.sample_animations(pose())) itemAnimationTicks_ += Level::animation_interval;
     level_.accrue_animation_ticks(ticks);
     level_.advance_countdown(ticks);
@@ -98,9 +100,10 @@ bool PlaySimulation::update(std::uint16_t ticks) {
         hud_->advance(ticks);
         if (modal()) return true;
     }
-    session_.lighting->advance(ticks,session_.random); // 182Ah, after the HUD scan.
+    session_.lighting->advance(ticks, session_.random, session_.player.infrared_active());
     // 184Eh samples a held trigger before 361Ch moves the player.
     if (keys_.any({SDL_SCANCODE_LCTRL,SDL_SCANCODE_RCTRL})) fire();
+    sample_infrared();
     player_.update(repositioned ? MotionInput{} : motion(mouseTurn),ticks,level_,camera_,
                    [this](CameraPose p){ return level_.update_cell(p); });
     apply_reposition();
@@ -280,6 +283,8 @@ void PlaySimulation::attach_hud(HudSession& hud) {
     hud.state.items=&items_;
     hud.selectSlot=[this](unsigned slot) { session_.inventory.select(slot); };
     hud.selectWeapon=[this](unsigned id) { session_.weapons.select(id); };
+    // Shared HUD releases toggle the same request, so pairs cancel before sampling.
+    hud.requestInfrared = [this] { infraredRelease_ = !infraredRelease_; };
     hud.requestDrop=[this] { drop_selected(); };
     hud.requestItemUse=[this] { use_selected(); };
     hud.requestObjectScript=[this] { talk(); };
@@ -287,6 +292,16 @@ void PlaySimulation::attach_hud(HudSession& hud) {
     level_.initialize_script(player_.pose());
     apply_reposition();
     submit(level_.take_hud_commands());
+}
+
+void PlaySimulation::sample_infrared() {
+    if (std::exchange(infraredRelease_, false)) session_.player.request_infrared_toggle();
+    // 27F5h–2832h counts handler visits, including key-up passes.
+    if (infraredRepeat_) {
+        --infraredRepeat_;
+    } else if (!weaponReplay_ && keys_[SDL_SCANCODE_F8] && session_.player.request_infrared_toggle()) {
+        infraredRepeat_ = 9;
+    }
 }
 
 void PlaySimulation::map_keys() {
@@ -485,6 +500,7 @@ void PlaySimulation::bind_session() {
 
 void PlaySimulation::enter_level(std::uint64_t now) {
     transitionStarted_=false;
+    infraredRelease_ = false;
     sight_={};
     keys_.update(SDL_SCANCODE_LCTRL,false,false);
     keys_.update(SDL_SCANCODE_RCTRL,false,false);

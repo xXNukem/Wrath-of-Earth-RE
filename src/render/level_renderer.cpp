@@ -71,12 +71,13 @@ struct LevelRenderer::State {
 
     first_person::IndexedGridView prepare_scene(CameraPose pose,Shading shading,const SpriteBatch* sprites,
                                                LevelObjects families,std::uint64_t ticks,std::vector<WallHit>& hits) {
-        const auto trace=projection(pose,view,hits,assets.shade_tables.lighting());
-        auto scene=grid_view(resources,assets.planes,assets.sky,pose,view);
+        const auto trace=projection(pose,view,hits,resources.lighting(assets.shade_tables,shading));
+        auto scene=grid_view(resources,assets.planes,assets.sky,pose,view,shading);
         grid.prepare(workers,scene,trace,GridResources::walls(shading),
             [&](const vortex::sprites::GridObjectView& objects)->const SpriteColumns& {
                 select_target(objects.hits);
-                const auto batch=sprites ? *sprites : level_sprites.visible(visited,assets.level,assets.items,ticks);
+                const auto batch = sprites ? *sprites : level_sprites.visible(
+                    visited, assets.level, assets.items, ticks, shading == Shading::infrared);
                 if (!sprites && families==LevelObjects::all)
                     return panels.prepare(assets,visited,batch,pose,objects,sprite_scratch);
                 panels={};

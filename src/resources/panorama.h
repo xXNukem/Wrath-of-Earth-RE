@@ -14,6 +14,8 @@ public:
     std::uint8_t sample(unsigned heading, unsigned x, unsigned y) const;
 
     static constexpr int stride = 640, lead_rows = 3;
+    // The highest normal sample is 511 + 255/2 = 638, including the prefix rows.
+    static constexpr int infrared_column = stride - 1;
     const auto& pixels() const { return pixels_; }
 private:
     std::array<std::uint8_t, (lead_rows + 82) * stride> pixels_;

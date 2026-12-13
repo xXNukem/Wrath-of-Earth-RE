@@ -13,7 +13,7 @@ class GameRandom;
 class CombatLighting {
 public:
     explicit CombatLighting(const std::filesystem::path& directory);
-    void advance(std::uint16_t ticks,GameRandom&);
+    void advance(std::uint16_t ticks, GameRandom&, bool infrared = false);
     std::uint8_t selector(std::uint8_t light) const;
     bool illuminates(unsigned light) const { return light<48 && remap_[light]; }
     std::uint8_t neighbour(std::uint8_t light) const { return light<48 ? remap_[48+light] : light; }

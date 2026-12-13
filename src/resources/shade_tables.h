@@ -11,9 +11,8 @@ class RscArchive;
 class ShadeTables {
 public:
     explicit ShadeTables(RscArchive& archive);
-    // N_SETUP addresses only the first sixteen tables for world surfaces.
-    // The upper sixteen remain available for live sprite selectors.
-    vortex::IndexedLighting lighting() const { return {selectors_,tables_,16}; }
+    // The returned lighting borrows this object's immutable driver tables.
+    vortex::IndexedLighting lighting(bool infrared = false) const;
     // A0 outside the confirmed static rows has no static selection.
     std::optional<unsigned> wall_table(unsigned a0, unsigned projected_scale) const;
     // Horizon-relative row 0..81 for either surface.

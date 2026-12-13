@@ -32,6 +32,17 @@ ShadeTables::ShadeTables(RscArchive& archive) {
     }
 }
 
+vortex::IndexedLighting ShadeTables::lighting(bool infrared) const {
+    if (!infrared) return {selectors_, tables_};
+    // I_NORM:5417h selects GS:4000h + 256*t at every depth.
+    static constexpr auto thermal = [] {
+        std::array<std::array<std::uint8_t, 1>, 16> rows{};
+        for (unsigned t = 0; t < rows.size(); ++t) rows[t][0] = static_cast<std::uint8_t>(16 + t);
+        return rows;
+    }();
+    return {thermal, tables_};
+}
+
 std::optional<unsigned> ShadeTables::wall_table(unsigned a0, unsigned projected_scale) const {
     return lighting().resolve(a0,projected_scale).table;
 }

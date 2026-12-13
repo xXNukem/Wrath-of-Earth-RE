@@ -35,7 +35,7 @@ decisions must be distinguished from original behaviour.
 | [Enemies and AI](systems/enemies.md#cierre-de-im-024) | IM-024 actor catalog, detection, navigation, doors, animation, attacks and final validation |
 | [Weapons and projectiles](systems/weapons.md) | IM-023A–F weapon catalog, firing, projectile contacts, F2 targeting, F3 ammunition, DOS comparisons and final validation |
 | [Level progression](systems/level-progression.md) | IM-021A–E exits, arrival poses, persistence, campaign endings, replay commands and phase two acceptance |
-| [Normal-view renderer](systems/normal-renderer.md) | Camera, grid traversal, sky and secondary faces |
+| [Normal-view renderer](systems/normal-renderer.md) | Camera, grid traversal, sky, secondary faces, [IM-027A infrared rendering](systems/normal-renderer.md#im-027a--infrared-rendering) and [IM-027B validation](integration/implementation.md#im-027b--native-infrared-vision) |
 | [Driver debugger](original/driver-debugger.md) | DOSBox-X validation at the far-call boundary |
 | [WOE.LIB](original/woe-lib.md) | Level-selected texture blocks, pixel layout and sample sheet |
 

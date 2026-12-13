@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <filesystem>
 #include <limits>
@@ -33,9 +34,40 @@ void compare_dos(const std::vector<std::uint32_t>& plane,std::uint64_t expected,
     if (hash.value != expected) throw std::runtime_error("DOS pixel mismatch: "+sample);
 }
 
+void infrared_input(const std::filesystem::path& dir, Helmet& helmet) {
+    for (const auto name : {"005-weapons","005-salvo"}) {
+        PlaySession run(dir);
+        PlayLevel play(dir,5,{},1,1,run,helmet.shared_bank());
+        auto& sim = play.simulation;
+        auto& hud = woe_test::attach_hud(play,run,helmet.resources());
+        prepare_replay(campaign_replay(name),run,sim,play.assets.level,0);
+        sim.key(SDL_SCANCODE_F8,true);
+        require(run.weapons.flash_ticks(), "Replay F8 did not trigger");
+        sim.advance(32000000);
+        sim.key(SDL_SCANCODE_F8,false);
+        require(sim.elapsed_ticks() == 8 && !run.player.infrared_active(), "Replay F8 enabled infrared");
+        const auto& shades = play.assets.shade_tables;
+        hud.state.shades = &shades;
+        const auto pieces = [&] { return first_person_weapon(helmet.resources(),hud.state,8); };
+        const auto normal = pieces();
+        require(run.player.request_infrared_toggle(), "Infrared entry");
+        run.player.begin_view();
+        const auto thermal = pieces();
+        for (std::size_t i = 0; i < thermal.size(); ++i) {
+            if (thermal[i].piece)
+                require(thermal[i].translation == shades.translation(i == 1 ? 31 : 24),
+                        "Infrared first-person translation");
+        }
+        require(thermal[1].piece && run.player.request_infrared_toggle(), "Missing flash or shutdown");
+        run.player.begin_view();
+        require(pieces() == normal, "First-person translation not restored");
+    }
+}
+
 void verify(const std::filesystem::path& dir,int scale,bool metal) {
     const Viewport view(scale);
     Helmet helmet(dir,view);
+    if (scale == 1 && !metal) infrared_input(dir,helmet);
     const auto& h=helmet.resources();
 #ifdef WOE_GPU
     std::optional<MetalFrames> gpu;
@@ -136,6 +168,20 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
         sample("idle "+std::to_string(i),idle[i]);
         tap(sim, SDL_SCANCODE_F8);
         sample("fire "+std::to_string(i),fire[i]);
+        if (i == 1) {
+            // Hold the world, DAC and clock fixed to isolate the retained visor pieces.
+            const auto before = helmet.compose(world);
+            for (bool infrared : {true,false}) {
+                require(session.player.request_infrared_toggle(), "Visor toggle");
+                session.player.begin_view();
+                helmet.update(play.assets.level,pose,direction,0,now,s);
+                const auto& pixels = helmet.compose(world);
+                require((pixels != before) == infrared, "Stale hand or flash after mode change");
+#ifdef WOE_GPU
+                if (gpu) gpu->compare_overlay(helmet,pixels);
+#endif
+            }
+        }
         if (i==0) {
             tap(sim, SDL_SCANCODE_2);
             sample("switch during condenser flash",fire[1]);

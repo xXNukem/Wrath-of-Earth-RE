@@ -588,16 +588,16 @@ The preceding list uses a separate nine-byte stride (2858h).
 At 28EFh the renderer assigns frame-node type 4 to accepted instances
 of this second list and at 2993h saves their relative offset.
 
-| Record offset (hex) | Bytes | Confirmed use in N_NORM.DRV (segment 0000, IP equals file offset) |
+| Record offset (hex) | Bytes | Renderer use in N_NORM.DRV unless qualified (segment 0000, IP equals file offset) |
 |---|---:|---|
 | 00, 04 | 4 each | Little-endian world X and Y in signed 16.16. 28F5–292C projects them relative to the camera. 2895–289F reads the integer cell bytes at +02 and +06. |
 | 08 | 1 | Image-selection family, multiplied by eight at 2EAB–2EB2. |
 | 09–0A | 2 | Unknown. |
 | 0B | 1 | Additional group offset for directional selector 328Dh. |
-| 0C | 1 | Unknown. |
+| 0C | 1 | Unsigned infrared translation selector. I_NORM.DRV 2B28h loads the entire byte into BH. [IM-027A evidence](../systems/normal-renderer.md#im-027a--infrared-rendering) |
 | 0D | 2 | Little-endian base sprite index (3282h, 32AEh). |
 | 0F | 1 | Selector within family when bit 3 is clear (2EB6–2EC2). Otherwise the family alone selects the routine. |
-| 10 | 1 | Bit 1 enables the draw-list filter on the low three bits of +0F (2878–2891). Other bits unresolved. |
+| 10 | 1 | Bit 1 enables the draw-list filter on the low three bits of +0F (2878–2891). I_NORM.DRV omits this filter at 2521–2538. |
 | 11 | 1 | Image offset for selector 31BCh, group for directional selectors 3266h and 328Dh. |
 | 12 | 1 | Facing offset subtracted from the rounded camera sector, modulo eight (3270–327E, 329C–32AA). |
 | 13 | 1 | Values 80h–FEh set renderer byte CS:31BBh (2E8F–2EA5). Broader meaning unresolved. |

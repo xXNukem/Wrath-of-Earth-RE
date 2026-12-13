@@ -128,8 +128,7 @@ compare that slice with offsets 3000h–4FFFh in each private IM-011 dump
 initial.gs, north79.gs and north25.gs. All 8192 bytes match. GS starts
 at linear 100000h in these captures. IM-011 replaced only the first 16
 rows with identity mappings. For example, input 20h maps to 20h, 21h
-and 2Fh in rows 0, 1 and 15. The second bank has distinct remaps and its
-use remains unresolved.
+and 2Fh in rows 0, 1 and 15. The second bank at GS:4000h–4FFFh supplies the [infrared translations](../systems/normal-renderer.md#im-027a--infrared-rendering) confirmed in IM-027A.
 
 **Reproduction.** Run `python3 research/levels/lib_samples.py 000 --normal-palette`.
 The private `level-000-lib-samples-normal.png` beside the script shows all

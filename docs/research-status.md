@@ -2,6 +2,8 @@
 
 ## Current milestone
 
+IM-027A verified the [infrared control and power cycle](original/driver-loader.md#im-027a--order-within-a-play-pass) and [driver differences](systems/normal-renderer.md#im-027a--infrared-rendering) in the reference binaries and DOSBox-X. [IM-027B](integration/implementation.md#im-027b--native-infrared-vision) integrated the mode and matched the 20 DOS index captures and three DAC samples on CPU and Metal. Isolated DOS references for secondary paths remain pending.
+
 IM-025 is closed. All 77 WoE tests passed in both Debug and Release, including combat damage, loot, defeat, the 00B victory condition and CPU/Metal lighting. IM-033 covers polish and IM-034 covers optimization. [Final validation and remaining dependencies](systems/combat.md#cierre-de-im-025)
 
 IM-025E reproduces projectile lighting, animated shade selectors, VGA palette cycling and deployed explosives. Both native 005 scanouts matched DOSBox-X at every index. [Combat graphics](systems/combat.md#im-025e--luz-paleta-y-explosiones)
@@ -12,7 +14,7 @@ IM-025C connects lethal impacts to item drops, actor animation, occupancy releas
 
 IM-025B resolves player and actor damage at impact, including the allied-fire variable and the original suit and ECM draws. Release passed 75/75 WoE tests. [Combat validation](systems/combat.md#im-025b--resolución-del-daño)
 
-IM-025A traced projectile and contact damage, suit deterioration, actor death and the campaign death predicate. The function of actor byte +0Ch remains open. [DOS comparisons and original formulas](systems/combat.md)
+IM-025A traced projectile and contact damage, suit deterioration, actor death and the campaign death predicate. IM-027A later identified actor byte +0Ch as the infrared translation selector. [DOS comparisons and original formulas](systems/combat.md)
 
 IM-024 is closed. WoE passed 74/74 tests in both Debug and Release. Vortex passed 25/25 and Extremis RE passed 72/72 with the local timer extension. [Manual acceptance, final validation and remaining dependencies](systems/enemies.md#cierre-de-im-024)
 
@@ -112,7 +114,7 @@ RE-006 identified the twelve level streams, their host loader and the layout of 
 
 RE-007 traced the initial normal-view DAC palette to H4.PCX and the executable ramp for entries 1–15, and identified index translation on walls, floors and ceilings. See [LIB-005](original/woe-lib.md#lib-005--normal-view-vga-palette-and-index-translation-re-007).
 
-IM-014B.1 verified both embedded index-table banks against three IM-011 memory dumps and identified their startup copy in N_SETUP.DRV. LIB-005 records the comparison. The second bank's role remains open.
+IM-014B.1 verified both embedded index-table banks against three IM-011 memory dumps and identified their startup copy in N_SETUP.DRV. LIB-005 records the comparison. IM-027A verified infrared use of the second bank.
 
 IM-014B.2 identified the [primary and secondary wall shade lookup](systems/normal-renderer.md#secondary-upper-face-sampling-im-010). The runtime trigger for changes to selector rows 32–43 remains open.
 
@@ -154,7 +156,7 @@ IM-014B.2 identified the [primary and secondary wall shade lookup](systems/norma
 - RE-001 through RE-003 established the archive helpers, startup loader and DOS request order. The consolidated historical record is available with `git show 186fcf5:docs/original/woe-rsc.md`.
 - RE-004 identified three manifest drivers, both N_SETUP dispatch entries, host callbacks and the configuration mapping for music_device. A DOSBox-X capture verified the complete setup buffer and measured the effective dispatch value.
 
-- RE-005 identified the infrared control and automatic conditions selecting the NORM overlays. See [DRV-003](original/driver-loader.md#drv-003--infrared-selection-re-005) for the five host writers and the static verification procedure.
+- RE-005 identified the infrared control and automatic conditions selecting the NORM overlays. See [DRV-003](original/driver-loader.md#drv-003--infrared-selection-re-005) for the five host writers and IM-027A runtime checks.
 
 IM-010 implements A6/A8 upper faces and ordered multi-depth CPU composition.
 Two fixed poses have centre-ray source-index and primary occlusion checks.

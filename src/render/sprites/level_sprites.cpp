@@ -7,6 +7,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <stdexcept>
 #include <vector>
 
 namespace woe {
@@ -20,7 +21,8 @@ LevelSprites::LevelSprites(const Level& level, const std::vector<Sprite>& common
     visible_.reserve(instances.cells.size()+instances.entities.size());
 }
 
-SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& level, const ItemCatalog& items, std::uint64_t ticks) {
+SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& level, const ItemCatalog& items,
+                                  std::uint64_t ticks, bool infrared) {
     const auto seen = [&](int x, int y) {
         return x >= 0 && x < 128 && y >= 0 && y < 128 &&
                visited[y * 128 + x].load(std::memory_order_relaxed);
@@ -52,12 +54,13 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
             const auto& flight=items.items.at(p.type);
             return vortex::effects::FlightImages{flight.spriteBase,flight.frameCount,flight.initialPhase};
         },[&](const auto& p,unsigned image) {
-            visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,0});
+            visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,
+                                infrared ? 31u : 0u});
         });
     const auto cell_count=visible_.size();
     for (unsigned index=0;index<level.instances().entities.size();++index) {
         const auto& entity=level.instances().entities[index];
-        if ((entity.flags() & 2) && entity.state()<3) continue;
+        if (!infrared && (entity.flags() & 2) && entity.state()<3) continue;
         const int x=entity.cell_x(),y=entity.cell_y();
         if (!vortex::anyNeighbor(128,128,x,y,1,true,seen)) continue;
         const auto frames=entity.current_frames();
@@ -69,7 +72,13 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
             phase=static_cast<std::uint8_t>(base-entity.base()+phase);
             base=entity.base();
         }
-        visible_.push_back({entity.x(),entity.y(),base,phase,{},facing,
+        std::optional<std::uint8_t> selector;
+        if (infrared) {
+            // I_NORM:2B28h consumes the full byte, unlike the A5 high nibble.
+            if (entity.infrared_selector() >= 16) throw std::runtime_error("Invalid infrared actor selector");
+            selector = entity.infrared_selector();
+        }
+        visible_.push_back({entity.x(),entity.y(),base,phase,selector,facing,
                             entity.effect()>=0x80 && entity.effect()!=0xff,{},
                             (entity.state()>=4 || (entity.flags()&1))?std::nullopt:std::optional<bool>(entity.allied()),{},index});
     }

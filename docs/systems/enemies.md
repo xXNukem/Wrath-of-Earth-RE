@@ -1,6 +1,6 @@
 # IM-024A — Enemigos e inteligencia artificial
 
-Los doce niveles contienen 2.472 colocaciones de tipo 4. De ellas, 125 comienzan con afiliación aliada. Comparé siluetas y colores con las quince fichas de *Known Forces* de HELP.EXE. Ocho perfiles conservan nombres descriptivos. El catálogo registra cantidades, bases gráficas, atributos iniciales y huellas de los sprites. La función de +0Ch sigue abierta. [Catálogo por nivel](../reference/im024a-actores.csv)
+Los doce niveles contienen 2.472 colocaciones de tipo 4. De ellas, 125 comienzan con afiliación aliada. Comparé siluetas y colores con las quince fichas de *Known Forces* de HELP.EXE. Ocho perfiles conservan nombres descriptivos. El catálogo registra cantidades, bases gráficas, atributos iniciales y huellas de los sprites. El campo +0Ch selecciona la tabla [infrarroja de cada actor](normal-renderer.md#im-027a--infrared-rendering). [Catálogo por nivel](../reference/im024a-actores.csv)
 
 WOE.EXE recorre en orden registros de 34 bytes. La activación ordinaria comprueba ±32 celdas por eje. Según las banderas intervienen afiliación, orientación o proximidad. La visión recorre A9 por ejes hasta una distancia dominante inferior a 48 celdas. La marcha combina ocho rumbos, señales del suelo y colisión con ocupantes y puertas. Dos secuencias aleatorias independientes regulan reintentos y rumbo. Reposo y marcha avanzan cada 60 ticks PIT, ataque cada 30. El fotograma que genera el proyectil depende de la ficha del nivel. [Campos, direcciones, fórmulas, guiones y transiciones](../reference/im024a-rutinas.csv)
 
@@ -12,7 +12,7 @@ Vortex aporta trazado incremental, reloj, intervalos y sprites. Extremis emplea 
 
 WOE.EXE contiene 69 fichas locales de 12 bytes. Las colocaciones utilizan 68 combinaciones de nivel y base gráfica. El nivel 009 también define F7h, sin colocaciones. La sesión conserva dos cursores independientes, inicializados desde las palabras +2 y +6 de 00.DAT.
 
-El ordinal del registro en el nivel identifica al actor para guiones, ocupación, proyectiles y presentación. Al cambiar de nivel se reconstruyen los registros y la ocupación. El catálogo permanece disponible. Cada registro conserva los 34 bytes originales, incluido +0Ch, cuya función sigue abierta. Los bancos del escenario aportan las secuencias de reposo, marcha y ataque. Su reproducción dinámica corresponde a IM-024E.
+El ordinal del registro en el nivel identifica al actor para guiones, ocupación, proyectiles y presentación. Al cambiar de nivel se reconstruyen los registros y la ocupación. El catálogo permanece disponible. Cada registro conserva los 34 bytes originales, incluido el selector infrarrojo +0Ch. Los bancos del escenario aportan las secuencias de reposo, marcha y ataque. Su reproducción dinámica corresponde a IM-024E.
 
 La validación Release contrastó registros y fichas completos en los doce niveles. En 002, el evento de recogida del objeto 0Bh cambió la afiliación del actor 21. Al regresar se recuperaron su afiliación y su ordinal. Pasaron las 72 pruebas, incluidas las transiciones y las referencias CPU y Metal, con Vortex local en la revisión fijada `b1fd186`. [Prueba del catálogo](../../tests/actor_catalog.cpp) · [Prueba de transiciones](../../tests/level_transition_lifetime.cpp)
 
@@ -74,4 +74,4 @@ WoE comprueba los contadores de animación antes del movimiento del jugador. Des
 
 En el cierre pasaron las 74 pruebas de WoE tanto en Debug como en Release. Vortex y Extremis RE pasaron sus suites Release de 25 y 72 pruebas con la misma ampliación local de IM-024E sobre `b1fd186`. CPU y Metal coincidieron en la representación de actores a escalas 1×–5× y en los fotogramas de vuelo e impacto comprobados. Se verificaron por SHA-256 las 93 referencias gráficas previas y los 42 fotogramas de armamento de IM-023C/E. [Actores en CPU y Metal](../../tests/sprite_raster.cpp) · [Ataques y proyectiles](../../tests/projectiles.cpp)
 
-El campo +0Ch se conserva íntegro y su función sigue sin identificar. IM-025 resolverá el daño, sus tiradas aleatorias, la muerte y sus animaciones a partir de los eventos de impacto y contacto. IM-028 incorporará el audio de los actores, los ataques y los impactos.
+Tras este cierre, [IM-025](combat.md) documentó el daño y la muerte. [IM-027A](normal-renderer.md#im-027a--infrared-rendering) identificó el uso visual de +0Ch. IM-028 incorporará el audio de los actores, los ataques y los impactos.

@@ -37,6 +37,7 @@ struct EntitySpriteInstance {
     std::uint8_t cell_x() const { return raw[2]; }
     std::uint8_t cell_y() const { return raw[6]; }
     std::uint8_t direction_selector() const { return raw[8]; }
+    std::uint8_t infrared_selector() const { return raw[0x0c]; }
     std::uint8_t dispatch() const { return raw[15]; }
     std::uint8_t flags() const { return raw[16]; }
     std::uint8_t group() const { return raw[17]; }

@@ -86,7 +86,7 @@ GS:[9929] and conditionally re-registers the saved handler via INT 33h.
 
 ## DRV-003 — Infrared selection (RE-005)
 
-**Confirmed by static analysis.** Normal operation uses displacement 4.
+**Confirmed by static analysis and DOSBox-X (IM-027A).** Normal operation uses displacement 4.
 The infrared control toggles bit 1 of the requested byte, exchanging 4
 and 6. The eligibility tests read the *active* selector at GS:98E4.
 The five direct writers of GS:98E6 in CODE_1 are:
@@ -96,12 +96,13 @@ The five direct writers of GS:98E6 in CODE_1 are:
 | 47ED (4E0D) | State initialization sets the request to 4. |
 | 281E (2E3E) | Configured infrared key held (GS:9940 nonzero) and FS:0094 zero. Toggles the request if eligible, then sets the repeat counter to 10. The common path at 282A decrements a nonzero counter. |
 | 360D (3C2D) | Screen-region callback 35F4 toggles the request if eligible. Table at FS:1D2B, record at EXE 11757h, covers inclusive x=308–319, y=40–112. Dispatcher 22EA–2344 checks coordinates and event bit 7 and calls word [DI+8]. |
-| 1A42 (2062) | With active selector 6, subtracts 64 + 32 × (15 − (word GS:A61C >> 12)) from word GS:A61E. Unsigned borrow forces 4 and clamps the result to zero. Exact equality stores zero without taking this branch. |
+| 1A42 (2062) | On an environmental evaluation with active selector 6, subtracts 64 + 32 × (15 − (word GS:A61C >> 12)) from word GS:A61E. Unsigned borrow forces 4 and clamps the result to zero. Exact equality stores zero without taking this branch. |
 | 1C89 (22A9) | Unsigned word GS:[EDI+0C] at or below 8000h forces 4. The path from 1BFF sets EDI=A610h, so the tested word is GS:A61C. |
 
 Both input paths require word GS:A61E nonzero and unsigned word
 GS:A61C above 8000h when the active selector is 4. With active 6,
-both skip those checks. At the next execution of 14EF, a changed request
+both skip those checks. The actual branch bypasses the guards for any
+active byte other than 4. At the next execution of 14EF, a changed request
 selects the corresponding archive name through 571D–5738. The far call
 at 1555 uses the resulting execution window even on passes without a reload.
 
@@ -114,9 +115,65 @@ scan code to action 0Dh (9989h − 997Ch). Host 5DB3–5DC6 subtracts one
 and writes the press/release state at 9934h + 0Ch. WOE.CFG assigns scan
 code 66 and HELP.EXE lists “F8 - Infra red” and describes battery drain.
 Inspect 27F5, 35F4, 1A17, 1BFF, 1C80 and 47E1 in the reference host
-to reproduce the guards and writes. The manual supports interpreting
-A61E as charge. The gameplay name of A61C remains unresolved.
-The switch has been traced statically; no DOS transition was captured.
+to reproduce the guards and writes. The [suit order](../systems/player-motion.md)
+at 471F and FS:532B identifies A61C as infrared condition and A61E as
+battery charge. Both are unsigned little-endian words.
+
+### IM-027A — Order within a play pass
+
+1. **Commit before drawing.** 465A initializes active to FFh. The host can
+   invalidate it again at 53F3, 54CC and 5763. These stores leave the request
+   alone. At 14EF–1502 a change installs the requested byte, selects the
+   overlay and clears the IRQ count at CS:624D. On a switch from a valid
+   driver 572F calls 8654 with 3730h entering infrared or 3231h returning.
+   Audio output was not measured. The [world pass](../systems/normal-renderer.md#im-027a--infrared-rendering)
+   and HUD see the same active byte. Later input changes only the request until
+   the next comparison.
+2. **Mouse before keyboard.** After the lighting call at 182A and the
+   conditional trigger at 184E, 1851–185C skips 22C8 in playback mode
+   (98DC=2) and still calls 245C. With GS:9929 nonzero, 22C8 drains a
+   16-position ring (read/write bytes 9A7E/9A7F modulo 16, five bytes per
+   event at 9A80). 5DD3–5E56 encodes the reference button masks 02h/08h as
+   01h/02h on press and 81h/82h on release. The shared record at FS:1D97
+   ends in 01h,FFh. Either release qualifies. 35F4 ignores the key timer.
+   2347 continues scanning after the callback.
+3. **Held key.** Panel-specific processing at 245C precedes the first
+   pressed F1–F7 selection at 2776 and the separate test at 27F5. F8
+   can therefore coexist with panel selection. A successful key toggle
+   leaves 9 at 2836. Nine more visits reduce it to zero, even on release.
+   The tenth can toggle again. Rejected activation starts no delay.
+   Two eligible inputs in one pass XOR the same request twice, even if
+   the first already requested shutdown. 185F then calls movement.
+4. **Automatic overrides.** 16FF adds elapsed PIT ticks to word 98F8.
+   Below 64, 18D6 jumps directly to 1BC5. Otherwise 1A17 charges the
+   active mode once before exposure at 1A4C. 1B0E clears the accumulator,
+   discarding excess. Eligible costs run from 64 to 288 in steps of 32.
+   1BC5–1BFC applies ordinary A0 recharge and possible repairs on either
+   path. Finally 1C80 tests the resulting condition every pass. A borrow
+   survives later recharge as a request for 4. A zero balance alone does
+   not force shutdown at 1C80.
+
+### IM-027A — DOS reproduction
+
+Use the [reference files](file-inventory.md) in an isolated copy with
+DOSBox-X, EMS off, normal 386 core, 20,000 fixed cycles, level 000.
+In this run CS=0866, FS=17A0, driver CS=202A and GS base=100000h.
+Recheck relocation using the [debugger procedure](driver-debugger.md).
+The private [observations](../../research/validation/im027a/observations.txt)
+have SHA-256 `d5fe4f8e778e4acc2ec2b63e79968bade3cc2435583134a49ea226979c957289`.
+Host addresses above use the DRV-001 mapping. Ghidra read-only disassembly
+covered 14EF, 1A17, 1C80, 22EA, 27F5, 35F4 and 571D.
+
+| Lines | Experiment and observed result |
+|---|---|
+| 1–20 | Start at 14EF with FFh/4. Press F8 after the first 155A. At 27F5, 2836, 14EF and 155A the active/request pairs were 4/4, 4/6, 4/6 and 6/6. Keep holding through ten subsequent 2836 stops. The last requested 4. Release before the next draw. |
+| 21–29 | Inject one queued event as LE16 x, LE16 y, byte event, read=0 and write=1. Resume at 1851 and sample at 185C and 185F. At (308,40), 81h plus held F8 with timer zero produced 6 then 4. At (319,112), 82h worked even with timer 9. Press 01h and x=307 failed separately. Condition 8000h or empty battery blocked entry. 8001h with one unit allowed it. Active 6 allowed both toggles with both words zero. |
+| 30–39 | Set active/request and words in memory. Step 1A17→1A4C. At FFFFh, balances 65/64/63 gave (charge,request) = (1,6)/(0,6)/(0,4). At 8001h the boundary was 288/287. Injected condition zero gave 544/543 in isolation. Active 4 with request 6 paid nothing. Separately 1BFF→1C8F forced 4 at 8000h and retained 6 at 8001h. |
+| 75–81 | With active/request 6, condition FFFFh and elapsed word zero, resume 18D6→1BC5. Accumulator 63 skipped, 64 charged once, 128 also charged once. With 64 and balance 63, set elapsed to 8 at 1BC5 in (88,11). Charge rose to 0033h by 1C8F while request stayed 4. Resuming at 14EF selected N_NORM at 155A. |
+
+Only the first series used continuous gameplay input. Queue and boundary
+probes controlled RAM and IP. Persistence across every transition and
+physical mouse capture outside the logical HUD region remain unverified.
 
 ## Verification and limits
 

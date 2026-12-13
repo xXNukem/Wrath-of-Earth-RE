@@ -5,7 +5,7 @@
 #include <vector>
 
 namespace woe {
-enum class Shading { original_static, unshaded };
+enum class Shading { original_static, unshaded, infrared };
 
 using WallHit = vortex::first_person::GridWallHit;
 

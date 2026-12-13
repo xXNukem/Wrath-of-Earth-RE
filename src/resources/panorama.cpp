@@ -50,6 +50,12 @@ Panorama Panorama::with_image(const std::vector<std::uint8_t>& pcx) const {
         vortex::blitIndexed(pixels,128,1,stride,{0,0,128,1},
                             pixels+512,128,1,stride,{0,0,128,1});
     }
+    // Reserve the unused column in the prepared texture for I_NORM:451Ah.
+    // Both skies stay resident across view switches.
+    constexpr int height = lead_rows + 82;
+    if (!vortex::fillIndexed(result.pixels_.data(), stride, height, stride,
+                             {infrared_column, 0, 1, height}, 0xc0))
+        throw std::runtime_error("Invalid infrared sky column");
     return result;
 }
 

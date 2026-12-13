@@ -149,6 +149,39 @@ int main(int argc,char** argv) try {
         require(same(sim.pose(),start) && launched && hitPlayer && run.player.condition(SuitSystem::shield)<0xffff && resumed && phases==std::vector<unsigned>{0,1,2,3},
               "Subducator manual pose, visible attack phases and return to pursuit");
     }
+    for (bool coarse : {false,true}) {
+        auto scenario = Level::load(archive,0,lib.size());
+        PlaySession run(dir);
+        PlaySimulation keys(scenario.start_pose(),scenario,camera,run,items,actors);
+        keys.reset(0);
+        auto& condition = run.player.condition(SuitSystem::infrared);
+        condition = 0x8000;
+        run.player.condition(SuitSystem::battery) = 0x1000;
+        keys.key(SDL_SCANCODE_F8,true);
+        keys.advance(16*ms); // Rejected hold starts no repeat delay.
+        condition = 0xffff;
+        keys.advance(32*ms);
+        require(!run.player.infrared_active(), "Early infrared activation");
+        const auto colors = run.lighting->colors();
+        const auto selector = run.lighting->selector(37);
+        keys.advance(48*ms);
+        require(run.player.infrared_active(), "Held F8 did not retry");
+        if (!coarse) {
+            keys.key(SDL_SCANCODE_F8,false);
+            for (unsigned pass = 4; pass <= 10; ++pass) keys.advance(pass*16*ms);
+            keys.key(SDL_SCANCODE_F8,true);
+        }
+        keys.advance(12*16*ms);
+        require(keys.elapsed_ticks() == 48 && run.player.infrared_active(), "Early F8 repeat");
+        require(run.lighting->colors() == colors && run.lighting->selector(37) == selector,
+                "Infrared advanced lighting");
+        keys.advance(13*16*ms);
+        require(!run.player.infrared_active(), "F8 repeat after ten visits");
+        keys.reset(13*16*ms);
+        keys.advance(25*16*ms);
+        require(!run.player.infrared_active() && run.lighting->colors() != colors,
+                "Focus retained F8 or lighting did not resume");
+    }
     PlaySession live(dir);
     PlaySimulation atSpawn(level.start_pose(),level,camera,live,items,actors);
     live.player.condition(SuitSystem::battery)=0x1000;

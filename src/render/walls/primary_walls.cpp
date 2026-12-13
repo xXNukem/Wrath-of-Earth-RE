@@ -35,7 +35,6 @@ first_person::GridWallProfile wall_profile(Viewport view) {
 }
 
 first_person::GridWallPolicy wall_policy(const Level& level,vortex::IndexedLighting tables) {
-    level.prepare_lighting();
     return {&level,[](const void* ctx,int x,int y) {
         const int kind=static_cast<const Level*>(ctx)->attribute(x,y,4);
         // Direct wall entries finish with A7=80h. Inset cells retain A7=1.
@@ -46,8 +45,6 @@ first_person::GridWallPolicy wall_policy(const Level& level,vortex::IndexedLight
     },[](const void* ctx,int px,int py,int x,int y) {
         const auto& level=*static_cast<const Level*>(ctx);
         return first_person::GridBandTransition{level.attribute(px,py,2)!=0,(level.attribute(x,y,6)&1)!=0};
-    },tables.withCells(&level,[](const void* ctx,int x,int y) {
-        return static_cast<const Level*>(ctx)->scene_light(x,y);
-    })};
+    },tables};
 }
 }

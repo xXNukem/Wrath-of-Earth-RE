@@ -11,11 +11,13 @@ using vortex::first_person::IndexedGridView;
 using vortex::first_person::RenderWorkers;
 
 IndexedGridView grid_view(const GridResources& resources,const PlaneTables& tables,const Panorama& sky,
-                          CameraPose pose,Viewport view) {
+                          CameraPose pose,Viewport view, Shading shading) {
     constexpr int rows=scene_height/2;
+    const bool infrared = shading == Shading::infrared;
+    const int origin = infrared ? Panorama::infrared_column : (4095-int(pose.heading & 4095))/8;
     const vortex::first_person::GridPlaneView planes{
         128,128,scene_width,rows,view.scale,int(pose.x),int(pose.y),0,0,
-        scene_focal_pixels,64,(4095-int(pose.heading & 4095))/8,2,true,tables.distances.data()};
+        scene_focal_pixels,64,origin,infrared ? scene_width : 2,true,tables.distances.data()};
     return {planes,tables.colors,{sky.pixels().data(),Panorama::stride,rows,tables.colors.data()},
         &resources,[](const void* ctx,int x,int y) {
             const auto& level=static_cast<const GridResources*>(ctx)->level;
