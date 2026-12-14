@@ -7,7 +7,7 @@
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://isocpp.org/)
 [![SDL3](https://img.shields.io/badge/SDL-3-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://www.libsdl.org/)
 [![Vortex Engine](https://img.shields.io/badge/POWERED%20BY-VORTEX%20ENGINE-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://github.com/xXNukem/Vortex-Engine)
-![Status](https://img.shields.io/badge/STATUS-IN%20DEVELOPMENT-151515?style=for-the-badge&labelColor=501119&color=fe4457)
+![Status](https://img.shields.io/badge/STATUS-BETA-151515?style=for-the-badge&labelColor=501119&color=fe4457)
 
 </div>
 
@@ -35,7 +35,7 @@ The original game combines combat, exploration and puzzle-solving on a remote co
 
 Our goal is to recreate the experience faithfully, using the original DOS game as the reference for its graphics, level geometry, controls, sound, interface and gameplay. The intention is preservation rather than a remake or redesign.
 
-The current build allows players to explore the first level using the original game data, with support for both CPU and GPU rendering. See the [build instructions and implementation roadmap](docs/integration/implementation.md).
+The first public beta brings the original game to modern systems, with support for both CPU and GPU rendering. See the [build instructions and implementation roadmap](docs/integration/implementation.md).
 
 ## About Vortex Engine
 
@@ -53,21 +53,15 @@ Both projects are being developed together, with shared engine improvements kept
 
 ## Project status
 
-The project is currently in development. The first level can already be explored using keyboard and mouse controls, with movement and static collision detection based on the original DOS game.
+Wrath of Earth RE is now in public beta for macOS and Windows. The beta includes all twelve levels, original sound effects, FM music, animated scenery, widescreen support, modern controls and Spanish localization.
 
-The renderer supports textured walls, floors and ceilings, panoramic skies, secondary geometry and the original static lighting. Both software and GPU rendering are available, with internal resolutions ranging from the original 256 × 164 to 1280 × 820.
+Some differences from the original game remain under investigation. [Download the latest beta](https://github.com/xXNukem/Wrath-of-Earth-RE/releases/latest).
 
-All twelve levels can be decoded from the original game files. Rendering has been compared against the DOS version, with pixel-perfect results in the reference views tested so far.
-
-Work on the sprite system is underway. The original sprite format has been decoded, and the next step is to render sprites within the game world.
-
-In level 000, Space opens doors and operates scripted wall controls, including remote locks and linked force fields. Enemies, weapons, the original HUD and audio are still to be implemented.
-
-There are no public builds available yet.
-
-Further technical details can be found in the [research documentation](docs/research-status.md) and the [implementation roadmap](docs/integration/implementation.md).
+The current beta source code is available on [arch-020-closure](https://github.com/xXNukem/Wrath-of-Earth-RE/tree/arch-020-closure).
 
 ## Development approach
+
+AI tools have helped with reverse engineering and writing the technical documentation.
 
 The project will follow the same preservation-oriented principles as *Extremis RE*:
 
@@ -80,7 +74,7 @@ The project will follow the same preservation-oriented principles as *Extremis R
 
 ## Downloads
 
-No downloadable builds are available at the moment. The current development version can be built from source.
+[Download the latest beta for macOS and Windows](https://github.com/xXNukem/Wrath-of-Earth-RE/releases/latest).
 
 For a playable reconstruction already in public beta, visit [Extremis RE](https://github.com/xXNukem/Extremis-RE/releases).
 
