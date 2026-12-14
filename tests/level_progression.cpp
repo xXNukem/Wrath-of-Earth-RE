@@ -1,19 +1,21 @@
+#include "test_check.h"
 #include "app/play_input.h"
 #include "render/level_assets.h"
 #include "render/level_renderer.h"
 #include "level_fixture.h"
+
 #include <algorithm>
+#include <exception>
+#include <filesystem>
 #include <iostream>
+#include <stdexcept>
+#include <string>
 
 namespace {
 using namespace woe;
-void require(bool ok, const char* message) {
-    if (!ok) throw std::runtime_error(message);
-}
+using woe_test::require;
 
-CameraPose center(unsigned x, unsigned y) {
-    return {(x<<16)+0x8000,(y<<16)+0x8000,0};
-}
+using level_fixture::center;
 
 void progression_limits() {
     using namespace level_fixture;
@@ -28,23 +30,20 @@ void progression_limits() {
     };
     // 09h evaluates even an operand whose value would subsequently be discarded.
     auto invalid=attempt(0,{9,0xff,4});
-    bool rejected=false;
-    try { invalid.update_interaction(4,true,{}); }
-    catch (const std::runtime_error&) { rejected=true; }
-    require(rejected && !invalid.requested_level(),"Invalid operand accepted");
+    woe_test::expect_rejection<std::runtime_error>(
+        [&] { invalid.update_interaction(4, true, {}); }, "Invalid operand accepted");
+    require(!invalid.requested_level(),"Invalid operand accepted");
     auto last=attempt(11,{3,0,1,0,2,0,42,9,0,0,4});
-    rejected=false;
-    try { last.update_interaction(4,true,{}); }
-    catch (const std::out_of_range&) { rejected=true; }
-    require(rejected && !last.requested_level() && last.attribute(1,2,3)==0,"Transition beyond 00B");
+    woe_test::expect_rejection<std::out_of_range>(
+        [&] { last.update_interaction(4, true, {}); }, "Transition beyond 00B");
+    require(!last.requested_level() && last.attribute(1,2,3)==0,"Transition beyond 00B");
     Inventory inventory;
     ItemCatalog catalog{};
     auto badGrant=attempt(0,{3,0,1,0,2,0,42,0x1c,0,0x0d,0x1c,0,0x7f,4});
     badGrant.bind_inventory(inventory,catalog);
-    rejected=false;
-    try { badGrant.update_interaction(4,true,{}); }
-    catch (const std::out_of_range&) { rejected=true; }
-    require(rejected && !inventory.count(13) && badGrant.attribute(1,2,3)==0 &&
+    woe_test::expect_rejection<std::out_of_range>(
+        [&] { badGrant.update_interaction(4, true, {}); }, "Invalid item grant committed a partial event");
+    require(!inventory.count(13) && badGrant.attribute(1,2,3)==0 &&
             badGrant.take_hud_commands().empty(),"Invalid item grant committed a partial event");
     for (unsigned i=0;i<Inventory::capacity;++i) inventory.insert(7);
     auto full=attempt(0,{3,0,1,0,2,0,42,0x1c,0,13,4});
@@ -76,6 +75,7 @@ void campaign(const char* root) {
         scene.render(p);
         if (i==6) require(session->variables[2]==5 && play.player.health==0xb321,"005 state on arrival");
         level.initialize_script(p);
+        if (i==6) require(!session->variables[2] && session->variables[4]==5,"006 initialization after 005");
         const auto entry=level.take_hud_commands();
         if (i==0 || i==4) {
             const auto page=std::find_if(entry.begin(),entry.end(),[](const auto& cmd){return cmd.op==HudOpcode::screen;});
@@ -127,7 +127,7 @@ void campaign(const char* root) {
             break;
         }
         case 6: {
-            require(!session->variables[2] && session->variables[4]==5,"006 initialization after 005");
+            require(session->variables[2]==1 && session->variables[4]==5,"006 first periodic after 005");
             level.update_cell(center(55,114)); blocked();
             PlaySimulation sim(center(56,114),level,assets.camera,play,assets.items,assets.actors);
             sim.reset(0);

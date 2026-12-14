@@ -1,7 +1,10 @@
 #pragma once
 
 #include "resources/item_catalog.h"
+
 #include <algorithm>
+#include <array>
+#include <cstdint>
 #include <stdexcept>
 
 namespace woe {
@@ -22,14 +25,14 @@ public:
     void previous() { selected_ = (selected_ + capacity - 1) % capacity; }
 
     bool insert(unsigned id) {
-        if (id >= ItemCatalog::count) throw std::out_of_range("Invalid inventory item ID");
+        const auto item = checked_item(id);
         const auto slot = std::find(slots_.begin(), slots_.end(), empty);
         if (slot == slots_.end()) return false;
-        *slot = static_cast<std::uint8_t>(id);
+        *slot = item;
         return true;
     }
     unsigned count(unsigned id) const {
-        return std::count(slots_.begin(),slots_.end(),id);
+        return static_cast<unsigned>(std::count(slots_.begin(), slots_.end(), id));
     }
     void remove(unsigned id, bool all) {
         for (auto& slot : slots_) {
@@ -39,12 +42,16 @@ public:
         }
     }
     void replace_selected(unsigned id) {
-        if (id >= ItemCatalog::count) throw std::out_of_range("Invalid inventory item ID");
-        slots_[selected_] = static_cast<std::uint8_t>(id);
+        slots_[selected_] = checked_item(id);
     }
     void clear(unsigned slot) { slots_.at(slot) = empty; }
 
 private:
+    static std::uint8_t checked_item(unsigned id) {
+        if (id >= ItemCatalog::count) throw std::out_of_range("Invalid inventory item ID");
+        return static_cast<std::uint8_t>(id);
+    }
+
     std::array<std::uint8_t, capacity> slots_;
     unsigned selected_{};
 };

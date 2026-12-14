@@ -1,21 +1,26 @@
+#include "test_check.h"
 #include "app/campaign_replay.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
 #include "app/test_poses.h"
+
 #include <algorithm>
+#include <array>
+#include <exception>
+#include <filesystem>
 #include <iostream>
 
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
-void tap(PlaySimulation& sim,SDL_Scancode key) { sim.key(key,true); sim.key(key,false); }
+using woe_test::require;
+using woe_test::tap;
 void check(const std::filesystem::path& dir) {
     PlaySession session(dir);
     Helmet helmet(dir,Viewport{});
     PlayLevel play(dir,0,{},1,1,session,helmet.shared_bank());
     auto& sim=play.simulation;
     auto& level=play.assets.level;
-    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
+    auto& hud = woe_test::attach_hud(play, session, helmet.resources());
     for (unsigned i=0;i<32 && hud.modal();++i) hud.advance(4096);
     require(!hud.modal() && !session.inventory.count(7),"Initial inventory or briefing");
     const auto aim=[&](CameraPose p) {
@@ -145,7 +150,8 @@ void check(const std::filesystem::path& dir) {
     aim({0x398000,0x378000,0x400});
     tap(sim,SDL_SCANCODE_U);
     require(!session.inventory.count(47) && session.scenario->variables[256]==200,"Disc reader target 576");
-    auto tour=test_poses("alien-key");
+    const auto tour = test_poses("alien-key");
+    require(tour.size() >= 3, "Incomplete exit tour");
     target=aim(tour[0]);
     require(target && target->x==106 && target->y==127 && target->face==2,"Projected alien exit");
     sim.button(2);

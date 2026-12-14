@@ -1,8 +1,15 @@
 #pragma once
 
+#include "localization/catalog.h"
 #include "resources/hud_bank.h"
 #include "resources/defeat_page.h"
 #include "resources/hud_screen.h"
+#include <vortex/input/pointer.h>
+
+#include <array>
+#include <cstdint>
+#include <filesystem>
+#include <vector>
 
 namespace woe {
 // Coordinates are logical DOS pixels. Cursor rectangles include both endpoints.
@@ -25,6 +32,7 @@ enum class HudAction : unsigned {
 };
 
 struct HudResources {
+    Language language = Language::english;
     static constexpr int visor_x = 32, visor_y = 7, visor_width = 256, visor_height = 164;
     static constexpr int frame_piece = 30, frame_x = 12, frame_y = 2;
     // 9D20h starts at the lower right and reads 47 heading columns right to left.
@@ -48,7 +56,11 @@ struct HudResources {
     std::array<std::uint8_t,4> blinkFrames;
     std::array<std::uint8_t,11> panelOpen, panelClose, panelNext;
     std::array<std::uint8_t,7> panelShift;
-    struct ActiveArea { unsigned left,top,right,bottom; HudAction handler; unsigned releaseOnly,event; };
+    struct ActiveArea {
+        unsigned left,top,right,bottom;
+        HudAction handler;
+        vortex::input::PointerTrigger trigger;
+    };
     std::vector<ActiveArea> sharedAreas, mapAreas, systemAreas, inventoryAreas, weaponAreas;
     std::array<std::array<std::uint8_t,45>,4> contrastRamps;
     HudScreen helmet;

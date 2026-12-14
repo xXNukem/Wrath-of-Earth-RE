@@ -2,6 +2,8 @@
 
 #include "render/level_assets.h"
 #include "render/level_renderer.h"
+
+#include <cstddef>
 #include <stdexcept>
 
 namespace door_test {

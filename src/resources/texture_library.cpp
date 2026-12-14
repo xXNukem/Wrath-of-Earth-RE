@@ -1,6 +1,10 @@
 #include "resources/texture_library.h"
 
+#include <cstdint>
+#include <filesystem>
+#include <optional>
 #include <stdexcept>
+#include <string>
 
 namespace woe {
 std::uint8_t IndexedTexture::wall(unsigned column, unsigned row) const {

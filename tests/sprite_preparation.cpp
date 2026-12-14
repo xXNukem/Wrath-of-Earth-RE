@@ -1,15 +1,18 @@
+#include "test_check.h"
 #include "render/sprites/sprite_preparation.h"
+#include "resources/shade_tables.h"
 #include "resources/rsc_archive.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
 #include <iostream>
 #include <stdexcept>
-
-namespace {
-void check(bool value, const char* message) {
-    if (!value) throw std::runtime_error(message);
-}
-}
+#include <vector>
 
 int main(int argc, char** argv) try {
+    using woe_test::require;
     if (argc != 2) throw std::runtime_error("Expected shading archive");
     woe::RscArchive archive(argv[1]);
     woe::ShadeTables shades(archive);
@@ -29,66 +32,69 @@ int main(int argc, char** argv) try {
     auto tied = near;
     tied.group = 1;
     woe::SpriteScratch scratch;
-    auto run = [&](std::vector<woe::WorldSprite> input) {
-        woe::prepare_sprites(bank, input, pose, forward, primary, shades, woe::Viewport{}, false, scratch);
-        return scratch.sprites;
+    auto run = [&](const std::vector<woe::WorldSprite>& input) {
+        scratch.prepare(woe::sprite_projection(pose,forward,woe::Viewport{}),primary,shades.lighting(),
+                        woe::actor_batch(bank,input,pose));
+        return scratch.billboards();
     };
     auto batch = run({near, far, tied});
-    check(batch.size() == 3 && batch[0].depth == 262144 && batch[0].image == 3 &&
+    require(batch.size() == 3 && batch[0].depth == 262144 && batch[0].image == 3 &&
           batch[1].image == 2 && batch[2].image == 3, "Stable far-to-near order");
     const auto& p = batch[1];
-    check(p.half_size == 91 && p.first_row == 0 && p.past_row == 164 &&
+    require(p.half_size == 91 && p.first_row == 0 && p.past_row == 164 &&
           p.columns.size() == 182, "One-cell size and horizon");
-    check(p.columns[0].screen_x == 128 && p.columns[0].source_x == 31 &&
+    require(p.columns[0].screen_x == 128 && p.columns[0].source_x == 31 &&
           p.columns[1].screen_x == 129 && p.columns[1].source_x == 32 &&
           p.columns[2].source_x == 31 && p.columns.back().source_x == 63, "Magnified pairs");
-    check(batch[0].half_size == 22 && batch[0].first_row == 59 &&
+    require(batch[0].half_size == 22 && batch[0].first_row == 59 &&
           batch[0].past_row == 105 && batch[0].columns.size() == 44 &&
           batch[0].columns[4].source_x == 28, "Reduced pairs");
-    check(!p.style.index(0, 0, 0) && p.style.index(0x20, 0, 0) == 0x21,
+    require(!p.style.index(0, 0, 0) && p.style.index(0x20, 0, 0) == 0x21,
           "Transparent and translated samples");
     primary[128] = near.x;
     primary[129] = near.x - 1;
     primary[127] = near.x + 1;
     auto clipped = run({near}).at(0);
-    check(clipped.columns.size() == 180 && clipped.columns.front().screen_x == 127,
+    require(clipped.columns.size() == 180 && clipped.columns.front().screen_x == 127,
           "Per-column strict primary depth");
     std::fill(primary.begin(), primary.end(), UINT32_MAX);
     near.x = 0x54b5;
-    check(run({near}).empty(), "Near rejection");
+    require(run({near}).empty(), "Near rejection");
     ++near.x;
     auto edge = run({near}).at(0);
-    check(edge.columns.size() == 256 && edge.half_size == 275, "Inclusive near plane and viewport clipping");
+    require(edge.columns.size() == 256 && edge.half_size == 275, "Inclusive near plane and viewport clipping");
     near.x = 0x5b0001;
-    check(run({near}).empty(), "Zero integer scale");
+    require(run({near}).empty(), "Zero integer scale");
     near.x = 65536;
     near.y = 1;
-    check(run({near}).at(0).columns.front().screen_x == 127, "Negative fractional lateral");
+    require(run({near}).at(0).columns.front().screen_x == 127, "Negative fractional lateral");
     near.orientation = 1;
     near.base = 0;
     pose.heading = 255;
-    check(run({near}).at(0).image == 7, "Orientation wrap");
+    require(run({near}).at(0).image == 7, "Orientation wrap");
     pose.heading = 256;
     near.group = 33;
     near.alternate = true;
     near.light = 33;
     near.live_table = 1;
     auto alternate = run({near}).at(0);
-    check(alternate.image == 8 && alternate.style.translation == shades.translation(1) &&
+    require(alternate.image == 8 && alternate.style.translation == shades.translation(1) &&
           alternate.style.index(0x20, 0, 1) == 255 &&
           !alternate.style.index(0x20, 0, 0) &&
           !alternate.style.index(0, 1, 0), "Directional group and alternate output");
     near.x = 131073;
     near.y = -1;
     forward = {256, 60000, 25000};
-    check(run({near}).at(0).depth == 119999, "Floor each signed product before addition");
+    require(run({near}).at(0).depth == 119999, "Floor each signed product before addition");
     for (int scale = 2; scale <= 5; ++scale) {
         const woe::Viewport view(scale);
         primary.assign(view.width(), UINT32_MAX);
         auto project = [&](unsigned x, unsigned y) {
-            woe::prepare_sprites(bank, {far}, {x,y,0}, {0,65536,0},
-                                        primary, shades, view, false, scratch);
-            return scratch.sprites.at(0);
+            const woe::CameraPose camera{x,y,0};
+            const std::vector<woe::WorldSprite> input{far};
+            scratch.prepare(woe::sprite_projection(camera,{0,65536,0},view),primary,shades.lighting(),
+                            woe::actor_batch(bank,input,camera));
+            return scratch.billboards().at(0);
         };
         auto start = project(0,0);
         int left = start.columns.front().screen_x;
@@ -96,14 +102,14 @@ int main(int argc, char** argv) try {
         for (unsigned step = 1; step <= 64; ++step) {
             auto lateral = project(0,step * 96);
             int next = lateral.columns.front().screen_x;
-            check(next >= left && next <= left + 1, "Subpixel lateral camera motion");
+            require(next >= left && next <= left + 1, "Subpixel lateral camera motion");
             left = next;
             auto approach = project(step * 256,0);
-            check(approach.first_row <= top && approach.first_row >= top - 1,
+            require(approach.first_row <= top && approach.first_row >= top - 1,
                   "Gradual projected scale during approach");
             top = approach.first_row;
         }
-        check(left > start.columns.front().screen_x && top < start.first_row,
+        require(left > start.columns.front().screen_x && top < start.first_row,
               "Camera trajectories must move both edges");
         bool horizontal = false, vertical = false;
         for (std::size_t n = 1; n < start.columns.size(); ++n)
@@ -112,7 +118,7 @@ int main(int argc, char** argv) try {
         for (std::size_t n = 1; n < start.source_rows.size(); ++n)
             if ((start.first_row + n) % scale && start.source_rows[n] != start.source_rows[n-1])
                 vertical = true;
-        check(horizontal && vertical, "Texels change within logical pixel blocks on both axes");
+        require(horizontal && vertical, "Texels change within logical pixel blocks on both axes");
     }
     return 0;
 } catch (const std::exception& e) {

@@ -1,5 +1,10 @@
 #pragma once
 #include "resources/normal_palette.h"
+#include "localization/art.h"
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace woe {
@@ -8,7 +13,8 @@ namespace woe {
 class CampaignStrip {
 public:
     static constexpr int width=320,height=240;
-    CampaignStrip(std::vector<std::uint8_t> bytes,bool scroll,const std::array<Rgb,256>& palette);
+    CampaignStrip(std::vector<std::uint8_t> bytes,bool scroll,const std::array<Rgb,256>& palette,
+                  localization::ScrollRows labels = {});
     bool next();
     const auto& indices() const { return indices_; }
     const auto& colors() const { return colors_; }
@@ -19,8 +25,11 @@ private:
     std::array<std::uint32_t,256> colors_;
     std::size_t cursor_{},end_{};
     bool scroll_,paletteChanged_{},finished_{};
-    unsigned row_{};
-    unsigned byte();
+    localization::ScrollRows labels_;
+    unsigned line_{}, row_{};
+    bool next_row();
+    void read_movie_frame();
+    std::uint8_t byte();
     unsigned word();
 };
 }

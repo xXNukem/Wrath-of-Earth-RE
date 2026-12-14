@@ -1,15 +1,25 @@
+#include "test_check.h"
+#include "test_video.h"
 #include "app/campaign_replay.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
-#include <fstream>
-#include <iostream>
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
 
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
-void tap(PlaySimulation& sim,SDL_Scancode key) { sim.key(key,true); sim.key(key,false); }
+using woe_test::require;
+using woe_test::tap;
 
 void verify(const std::filesystem::path& dir,const char* references,int scale,bool metal) {
     std::ifstream dos(references,std::ios::binary);
@@ -22,8 +32,7 @@ void verify(const std::filesystem::path& dir,const char* references,int scale,bo
     PlaySession session(dir);
     PlayLevel play(dir,5,{},1,scale,session,helmet.shared_bank());
     auto& sim=play.simulation;
-    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
+    auto& hud = woe_test::attach_hud(play, session, helmet.resources());
     prepare_replay(CampaignReplay::liftModule,session,sim,play.assets.level,0);
     // Keep the backdrop fixed to expose any stale or incorrectly opaque HUD pixels.
     const auto world=play.scene.render(sim.pose()).pixels;
@@ -31,9 +40,7 @@ void verify(const std::filesystem::path& dir,const char* references,int scale,bo
 #ifdef WOE_GPU
     if (metal) {
         gpu.emplace(helmet);
-        require(gpu->world.resize(viewport.width(),viewport.height()),SDL_GetError());
-        play.scene.initialize_gpu(gpu->device.get());
-        play.scene.render_gpu(gpu->world.colorTarget(),sim.pose());
+        gpu->render_backdrop(play.scene, viewport, sim.pose());
     }
 #endif
     tap(sim,SDL_SCANCODE_F4);
@@ -42,6 +49,9 @@ void verify(const std::filesystem::path& dir,const char* references,int scale,bo
         sim.prepare_item_readouts({});
         helmet.update(play.assets.level,sim.pose(),play.assets.camera.direction(sim.pose().heading),0,160,hud.state);
         const auto& pixels=helmet.compose(world);
+        require(pixels.size() == background.size() &&
+                pixels.size() == woe_test::frame_pixel_count(helmet.width(), helmet.height()),
+                "Inventory frame dimensions");
         std::vector<std::uint8_t> expected(320*240*4);
         require(bool(dos.read(reinterpret_cast<char*>(expected.data()),expected.size())),"Incomplete DOS frame");
         const int block=std::max(2,scale);
@@ -56,10 +66,7 @@ void verify(const std::filesystem::path& dir,const char* references,int scale,bo
             }
         }
 #ifdef WOE_GPU
-        if (gpu) {
-            require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
-            gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),pixels);
-        }
+        if (gpu) gpu->compare_overlay(helmet, pixels);
 #endif
     };
     auto click=[&](int x,int y) {
@@ -94,10 +101,9 @@ void verify(const std::filesystem::path& dir,const char* references,int scale,bo
     require(dos.peek()==std::char_traits<char>::eof(),"Unexpected extra DOS frames");
 }
 }
-int main(int argc,char** argv) try {
-    if (argc!=4) return 2;
-    const bool metal=std::string(argv[3])=="metal";
-    if (metal && !SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
-    for (int scale=1;scale<=5;++scale) verify(argv[1],argv[2],scale,metal);
-    if (metal) SDL_Quit();
-} catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}
+int main(int argc, char** argv) {
+    if (argc != 4) return 2;
+    return woe_test::verify_hud_scales(argv[3], [argv](int scale, bool metal) {
+        verify(argv[1], argv[2], scale, metal);
+    });
+}

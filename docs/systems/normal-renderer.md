@@ -411,3 +411,77 @@ At 3A10h–3FDAh, the vertical sampler places the remaining source rows at the t
 DOSBox-X level 000 captures use the IM-017B phase bytes. The vertical view is (18.5,55.5), heading 0400h, records 50–51. The lateral view is (18.5,65.5), heading 0C00h, record 78. At 0866:1555h set the pose. At N_NORM:0015h set +08h on the selected records and replay from 0009h on the same host frame. Read the four VGA planes at 0015h with the IM-016D addressing. This holds the background fixed through the opening and closing sequence.
 
 SHA-256 of the concatenated 17 pre-HUD index frames, including both closed endpoints, is `3225a019f22db8ce8b320312c0c3a6e0d17a302bf3c0e69c5041bd3de0ec353a` (vertical) and `15e0c101c3c2d25de30cd16cc83682b67eae12c1fc892762d68b7fdd1b913bff` (lateral). All 41,984 indices match per frame in both views. The private IM-017D debugger log has SHA-256 `137c0654ab7afc65215f776a2cd2a730331b025a82578ca069757dc6e7ea7a10`, with driver replays from line 5204 (lateral) and 5359 (vertical). In the additional IM-017B view at (18.5,57.5), full scene backgrounds differed. Composing the door spans over the captured open-door background matched all phases there.
+
+## IM-027A — Infrared rendering
+
+**Confirmed.** I_NORM selects indices before VGA palette resolution.
+A palette swap on the completed frame would miss cell, actor and coverage
+differences. See [DRV-003](../original/driver-loader.md#drv-003--infrared-selection-re-005)
+for switching and battery timing. N and I below denote raw 16-bit driver
+offsets. Add 705F17h or 70D01Ch respectively for the reference WOE.RSC
+file offset. H denotes host 1042:IP (EXE 0620h + IP).
+
+| Resource | SHA-256 verified against the archive |
+|---|---|
+| 183 N_NORM.DRV | `cbb38b0a4de31f31f57456c964d10f9201f13dca3d3a542bf0a51bded3490998` |
+| 184 I_NORM.DRV | `a870479769edd7afba938a91bc534621a3993e23a28052af5c16898e1fe76f6e` |
+
+### Index selection
+
+Both enter at 0000, call 02B0 for world geometry and dispatch the object
+pass at 0012 (N:0C7E, I:093E). The second call clears the draw-list head
+GS:1462E, builds the list at 1311E and dispatches by node type (I:2650,
+word table 2674). Both use the [same 32 index translations](../original/woe-lib.md#lib-005--normal-view-vga-palette-and-index-translation-re-007).
+For an ordinary translated source index s, infrared reads
+`GS.byte[4000h + 256*t + s]`, global table number `16+t`.
+The spatial selector is `t = GS.byte[25FDA2h + 256*y + x] >> 4`,
+the temperature nibble of A5. The low radiation nibble and distance do
+not select the infrared row. Scale still controls projection and clipping.
+
+| Draw path | Normal | Infrared |
+|---|---|---|
+| Light field | N:04C9–0811 copies A0 to GS:23FD22 and applies projectile lights. GS selector words normally combine working A0 with scale or plane row. | I:04C9 proceeds directly to player visibility and heading. No working A0 copy or projectile light pass. |
+| Primary walls | N:58A6–58EB stores the translation base at hit+0Eh. | I:5191–52CB uses hit-cell A5 for insets. Boundary hits read the approach side (52D4, 532C). 5417/54BD form 4000h + (t << 8) at hit+0Eh. 06D9 loads BX for the shared generated sampler at GS:9274. Equivalent base additions at 5B69/5C0D, 62BF/6361 and 6A0B/6AAF. |
+| Secondary upper faces | N:093A–09FB resolves the preceding cell with k. | I:54FE, 559A and 5632 save the preceding Y, X or diagonal cell's t at record+2. 05E6–06B3 retains scale limits 2–82, saved-depth clip and A8 material. 0694–06A0 forms BX, then calls through GS:96D0. |
+| Floor and ceiling | N:4862–48E7 shares a selected row. Source ceiling zero shows the panorama. | I:4380, 4670, 4960, 4C60 retain paired sampling. At 4490–4522, A1/A2 select slots with the animation operand patched at 0319–035C. Adding A5 into BH of EBX=40000h and shifting right four leaves BH=40h+t. BL is overwritten with each texel. Floor zero is translated. Ceiling zero bypasses translation and writes **C0h**, including the return sweep (461A). The other six writes are 480A, 490D, 4AFA, 4C00, 4DFA and 4EFD. Unvisited fill stays FFh (4542/4548). |
+| [Cell sprites (1)](../original/woe-rsc.md#cell-animation), textured panels (2), ground items (5) | N:2A1B, 3994, 3361 use working light. | I:26BE–2702, 362B–3641 and 2FFA–304B use the corresponding placement cell's t. Mode 6 panels still write the fixed stipple index directly (2895, 3CFA–3E7B). |
+| Projectile or impact (3) | N:35C9 fixes BX to 3000h. | I:31EE–3266 selects the flight or impact image and sets BX to **4F00h** for both. |
+| Actors (4) | N:2878–2891 skips records with (+10h & 2) and (+0Fh & 7) < 3. N:2E87 uses the current cell. | I:2521–2592 proceeds to the neighbourhood test without that veto. At 2B28 the **whole byte +0Ch** replaces BH. 2B8F–2B95 sets BL=0 and adds 4000h. The [placement inventory](../reference/im024a-actores.csv) contains decimal 0,1,3,4,5,6,8,10,11. There is no shift or mask on this field. |
+| First-person pieces | H:BA58 selects the player's source A0 with scale slot 127. BA14 uses 3000h for flash. | H:BA83–BA8F selects **4800h** for hands/body and BA3F–BA4B selects **4F00h** for flash. BAD4–BADE translates the opaque runs. |
+
+I:35C2–35FA still clips ordinary sprite columns against primary depth.
+Actor +13h in 80h–FEh selects the alternate path (2B2D–2B43, 2BE7).
+3E7E–437F tests the translated scratch column and writes FFh on alternating
+positions with nonzero samples. Visibility of the image alone establishes
+neither targeting eligibility nor a new rule for AI.
+
+H:182A calls 2BD4. Active 6 branches directly from 2BDD to RET at 2D43,
+freezing both the selector programs at FS:1F96 and the DAC programs at
+FS:20E4, including their random draws. Existing colors persist. The
+independent DAC[0] writes at 18BE–18D5 and the pending fade at 1561–1580
+have no such guard. Neither overlay supplies a separate full RGB palette.
+
+### DOS oracles and limits
+
+Run `python3 tools/verify_re004.py`. Decode from the entries as 16-bit
+x86 with 386 overrides, following patched operands and dispatch tables.
+Use the [IM-027A setup and trace hash](../original/driver-loader.md#im-027a--dos-reproduction).
+The following references are from the private
+[trace](../../research/validation/im027a/observations.txt). At H:155A,
+before H:8C3C, read little-endian segment V from GS:16A58. For each
+VGA read plane p=0..3 (3CEh index 4, 3CFh data p), take the byte at
+`V:0808h + 256*y + floor(x/4)` for x mod 4 = p. Hash 256×164 bytes in
+row order. Restore the read plane. Compare indices separately from DAC.
+
+| Lines | Reproduction and result |
+|---|---|
+| 1–20 | Level 000, X=218200h, Y=7B8200h, heading EE8h, full detail. F8 changed 41,977 of 41,984 indices. All 256 primary records at GS:E012 (stride 16) matched in bytes 0–13. All infrared +0Eh words were 4800h. Normal and returned normal SHA-256 `abff244d37510ef9600fc234e67715e436240d553e463ddd1bdae6f2a62e740f`. Infrared `e9919f53e43954ba96f94d29635a1ef97ad0256eea8641470ae2508eee464d06`. At x=0 the top sample was C0h and the bottom was 5Bh (slot 7, offset 3190, source 7Ah). |
+| 40–50 | Replay 14EF→155A at that pose with requests 4,6,4. H:3C6C into ES:DI scratch returned identical 768-byte DAC data, SHA-256 `6faf44c7d319813810b90a3b6d1cdaeb8c6feac0e01ab0da2108983f72ff9500`. In this capture DAC[C0h]=(63,12,0). Isolate 2BD4 with CX=32. Infrared preserved FS:1F96–22F9, GS:0000–2FFF and RNG cursor 615. Normal changed 47 and 896 bytes respectively and advanced to 616. |
+| 51–74 | Mentor 0 in 000, GS:5F7B7, state 0. (86,13) facing east was occluded. Use (88,11), fractions 8200h, heading 0400h. Repeat 14EF→155A with (+10h,+0Ch) = (4Dh,06h), (4Fh,06h), (4Fh,0Bh). Setting bit 1 removed the node at relative offset 07E9h in normal and changed 3,233 pixels. Infrared retained the node and identical pixels. Changing +0Ch then changed 3,233 infrared pixels within x=88–169, y=39–127. The earlier [IM-025 damage control](../reference/im025a-dos.csv) tested vitality and occupancy, leaving the rendering question open. |
+| 82–88 | Keep the last Mentor case and change only A5 at GS:260AFA (88,13) from 80h to 8Fh then 2Fh. The first change left the frame identical. The second changed 10,735 pixels. The central primary wall base changed from 4800h to 4200h. |
+
+The initial world, actor and cell comparisons are dynamic. Individual
+secondary, panel, projectile, hand, flash and alternate-column paths above
+are static findings awaiting isolated pixel comparisons. Reduced detail,
+every level transition and values of +0Ch outside the stored range have
+no infrared oracle here. No physical temperature scale is inferred.

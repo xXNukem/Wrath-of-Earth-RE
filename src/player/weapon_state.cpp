@@ -2,7 +2,9 @@
 #include "player/player_state.h"
 #include "resources/game_random.h"
 #include "resources/item_catalog.h"
+
 #include <algorithm>
+#include <cstdint>
 #include <stdexcept>
 
 namespace woe {
@@ -12,8 +14,9 @@ void WeaponState::select(unsigned id) {
 }
 
 void WeaponState::cycle(int direction) {
-    if (direction>0) select((selected_+1)%catalog.size());
-    if (direction<0) select((selected_+catalog.size()-1)%catalog.size());
+    const auto count = static_cast<unsigned>(catalog.size());
+    if (direction > 0) select((selected_ + 1) % count);
+    if (direction < 0) select((selected_ + count - 1) % count);
 }
 
 std::uint16_t WeaponState::charge(WeaponSupply supply,const PlayerState& player) const {
@@ -33,7 +36,8 @@ bool WeaponState::collect_ammo(const ItemDescriptor& item) {
     }
     auto& count=ammunition_.at(static_cast<unsigned>(supply));
     if (count==0xffff) return false;
-    count=std::min(0xffffu,count+(unsigned(item.magnitude)<<8));
+    const auto gain = static_cast<unsigned>(item.magnitude) << 8;
+    count = static_cast<std::uint16_t>(std::min(0xffffu, count + gain));
     return true;
 }
 
@@ -42,15 +46,15 @@ void WeaponState::restore_plasma() {
 }
 
 void WeaponState::advance(unsigned ticks) {
-    flashTicks_-=std::min(flashTicks_,ticks);
-    reloadTicks_-=std::min<unsigned>(reloadTicks_,ticks);
+    flash_.advance(ticks);
+    reload_.advance(ticks);
 }
 
 unsigned WeaponState::consume_for_attack(bool attackMode,unsigned locks,unsigned freeRecords,
                                          PlayerState& player,GameRandom& random) {
     const auto& weapon=catalog[selected_];
     const bool guided=weapon.guidance==WeaponGuidance::homing;
-    if (!attackMode || (guided && player.condition(SuitSystem::radar)<=0x4000) || reloadTicks_) return 0;
+    if (!attackMode || (guided && player.condition(SuitSystem::radar)<=0x4000) || !reload_.expired()) return 0;
     const bool powered=weapon.supply!=WeaponSupply::unlimited;
     if (powered && random.next()>(player.condition(SuitSystem::weapons)>>8)) return 0;
     if (powered && charge(weapon.supply,player)<=weapon.cost) {
@@ -66,8 +70,8 @@ unsigned WeaponState::consume_for_attack(bool attackMode,unsigned locks,unsigned
                        : ammunition_.at(static_cast<unsigned>(weapon.supply));
         reserve-=count*(multiple ? weapon.cost>>2 : weapon.cost);
     }
-    flashTicks_=selected_==0 ? 120 : 20;
-    reloadTicks_=weapon.reloadTicks;
+    flash_.restart(selected_==0 ? 120 : 20);
+    reload_.restart(weapon.reloadTicks);
     return count;
 }
 }

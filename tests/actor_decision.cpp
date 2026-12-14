@@ -1,16 +1,23 @@
+#include "test_check.h"
 #include "world/actor_decision.h"
 #include "resources/actor_catalog.h"
 #include "resources/game_random.h"
 #include "resources/rsc_archive.h"
 #include "level_fixture.h"
-#include <algorithm>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
 #include <stdexcept>
+#include <vector>
 
 namespace {
 using namespace woe;
 using level_fixture::Bytes;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
-CameraPose center(unsigned x,unsigned y) { return {(x<<16)+0x8000,(y<<16)+0x8000,0}; }
+using woe_test::require;
+using level_fixture::center;
 
 void subducator(Level& world, const ActorCatalog& catalog,const std::filesystem::path& path) {
     auto live=world;
@@ -115,11 +122,11 @@ void contact_and_facing(Level& world,const ActorCatalog& catalog,const std::file
             "Contact lost before attack phase");
 
     for (int sign:{1,-1}) {
-        auto sentry=world.actor(15);
-        sentry.raw[16]|=4;
+        auto observer=world.actor(15);
+        observer.raw[16]|=4;
         step.player=center(64+sign*2,75+sign);
-        decide_actor(sentry,world,step);
-        require((sentry.state()==3 || sentry.action_timer()!=0)==(sign==1),
+        decide_actor(observer,world,step);
+        require((observer.state()==3 || observer.action_timer()!=0)==(sign==1),
                 "Sentry-1 directional gate (E3CA/E3E3)");
     }
     std::array<std::uint8_t,1024> rolls{};
@@ -139,22 +146,23 @@ void contact_and_facing(Level& world,const ActorCatalog& catalog,const std::file
     step.player=center(ally.cell_x(),ally.cell_y());
     decide_actor(ally,world,step);
     require(ally.state()==0 && !ally.group(),"Allied encounter at player");
+
+    auto patrol = world.actor(13);
+    patrol.raw[15] = 1;
+    patrol.set_position(std::numeric_limits<std::int32_t>::min(), patrol.y());
+    decide_actor(patrol,world,step);
+    require(patrol.x() == std::numeric_limits<std::int32_t>::min(), "Only the fractional word tests centering");
 }
 
-Level pair_fixture(const Level& world,Bytes script, std::uint8_t firstState,
+Level pair_fixture(const Level& world, const Bytes& script, std::uint8_t firstState,
                    std::array<std::uint8_t,2> flags={}) {
-    Bytes decoded=world.decoded();
-    constexpr unsigned dir=0x29c00, records=dir+24;
-    std::fill_n(decoded.begin()+dir,24,0);
-    decoded[dir+10]=2;
-    decoded[dir+12]=decoded[dir+18]=68;
-    for (unsigned i=0;i<2;++i) {
-        auto actor=world.actor(54);
-        actor.raw[2]+=i;
-        actor.raw[15]=firstState;
-        actor.raw[16]=flags[i];
-        std::copy(actor.raw.begin(),actor.raw.end(),decoded.begin()+records+34*i);
+    std::vector<EntitySpriteInstance> actors(2, world.actor(54));
+    ++actors[1].raw[2];
+    for (std::size_t i = 0; i < actors.size(); ++i) {
+        actors[i].raw[15] = firstState;
+        actors[i].raw[16] = flags[i];
     }
+    const auto decoded = level_fixture::with_actors(world, actors);
     return level_fixture::load_fixture(decoded,0x1000000,level_fixture::scenario_tail(script),"im024c-pair.rsc",5);
 }
 

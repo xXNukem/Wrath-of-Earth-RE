@@ -1,0 +1,110 @@
+name: Wrath of Earth RE beta packages
+on:
+  push:
+    tags: ['v0.1.0-beta.1']
+permissions:
+  contents: read
+jobs:
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - name: Install SDL3
+        run: brew install sdl3
+      - name: Configure
+        run: >-
+          cmake -S . -B build/package
+          -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF
+          -DWOE_RELEASE_DISTRIBUTION=ON -DVORTEX_ENABLE_GPU=ON
+          -DVORTEX_ENABLE_FM=ON -DVORTEX_BUILD_GPU_DEMO=OFF
+          -DCMAKE_PREFIX_PATH="$(brew --prefix sdl3)"
+      - name: Build and package
+        run: |
+          cmake --build build/package --target WrathOfEarthRE --parallel 4
+          cmake --install build/package --component WoeRelease --prefix "$PWD/dist"
+          python3 packaging/verify_release.py dist build/package macos "$(brew --prefix sdl3)"
+          codesign --verify --deep --strict dist/WrathOfEarthRE.app
+          (cd dist && ditto -c -k --sequesterRsrc . ../WrathOfEarthRE-macOS.zip)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WrathOfEarthRE-macOS
+          path: WrathOfEarthRE-macOS.zip
+          if-no-files-found: error
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+      - uses: actions/checkout@v4
+        with:
+          repository: microsoft/vcpkg
+          path: vcpkg
+      - name: Install SDL3 and DXC
+        shell: pwsh
+        run: |
+          .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\vcpkg\vcpkg.exe install sdl3:x64-windows directx-dxc:x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure
+        shell: pwsh
+        run: >-
+          cmake -S . -B build/package -G "Visual Studio 17 2022" -A x64
+          -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake"
+          -DBUILD_TESTING=OFF -DWOE_RELEASE_DISTRIBUTION=ON
+          -DVORTEX_ENABLE_GPU=ON -DVORTEX_ENABLE_FM=ON -DVORTEX_BUILD_GPU_DEMO=OFF
+          -DVORTEX_DXC="${{ github.workspace }}/vcpkg/installed/x64-windows/tools/directx-dxc/dxc.exe"
+      - name: Build and package
+        shell: pwsh
+        run: |
+          cmake --build build/package --config Release --target WrathOfEarthRE --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install build/package --config Release --component WoeRelease --prefix "$PWD/dist"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python packaging/verify_release.py dist build/package windows "$PWD/vcpkg/installed/x64-windows"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path 'dist/*' -DestinationPath WrathOfEarthRE-Windows.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: WrathOfEarthRE-Windows
+          path: WrathOfEarthRE-Windows.zip
+          if-no-files-found: error
+  release:
+    needs: [macos, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: WrathOfEarthRE-*
+          path: release-assets
+          merge-multiple: true
+      - name: Verify archives and publish the prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PY_VERIFY'
+          from zipfile import ZipFile
+          from pathlib import Path, PurePosixPath
+          for file, required in [("WrathOfEarthRE-macOS.zip", ["WrathOfEarthRE.app/Contents/MacOS/WrathOfEarthRE", "WrathOfEarthRE.app/Contents/Resources/WrathOfEarthRE.icns"]), ("WrathOfEarthRE-Windows.zip", ["WrathOfEarthRE.exe", "SDL3.dll"])]:
+              p = Path("release-assets") / file
+              assert p.is_file() and p.stat().st_size > 10000, file
+              with ZipFile(p) as z:
+                  assert z.testzip() is None, file
+                  names = z.namelist()
+                  for part in required:
+                      assert any(n.endswith(part) for n in names), (file, part)
+                  for n in names:
+                      assert PurePosixPath(n).name.lower() not in {"woe.exe", "woe.rsc", "woe.lib", "woe.cfg", "help.exe", "setup.com", "snd.bin", "agents.md"}, n
+                      assert not any(x.lower() in {"original", "research", ".agents", ".codex"} for x in PurePosixPath(n).parts), n
+              print("Verified", file)
+          PY_VERIFY
+          gh release create "$TAG" release-assets/WrathOfEarthRE-macOS.zip release-assets/WrathOfEarthRE-Windows.zip --verify-tag --title "Wrath of Earth RE $TAG" --notes-file ".github/release-notes/$TAG.md" --prerelease

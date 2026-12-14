@@ -1,5 +1,6 @@
 #pragma once
 
+#include <vortex/core/graphics/indexed_lighting.h>
 #include <array>
 #include <cstdint>
 #include <optional>
@@ -10,6 +11,8 @@ class RscArchive;
 class ShadeTables {
 public:
     explicit ShadeTables(RscArchive& archive);
+    // The returned lighting borrows this object's immutable driver tables.
+    vortex::IndexedLighting lighting(bool infrared = false) const;
     // A0 outside the confirmed static rows has no static selection.
     std::optional<unsigned> wall_table(unsigned a0, unsigned projected_scale) const;
     // Horizon-relative row 0..81 for either surface.

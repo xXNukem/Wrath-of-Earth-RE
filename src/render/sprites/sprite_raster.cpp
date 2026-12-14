@@ -1,33 +1,24 @@
 #include "render/sprites/sprite_raster.h"
 #include <vortex/render/first_person/render_workers.h>
+
+#include <array>
+#include <cstdint>
 #include <stdexcept>
 
 namespace woe {
-const SpriteColumns& sprite_spans(const SpriteBatch& batch, const CameraPose& pose, const ColumnRay& forward,
-                           const ShadeTables& shades, Viewport view, Shading shading,
-                           const std::vector<WallHit>& hits, SpriteScratch& scratch) {
-    auto& primary = scratch.wall_depth;
-    primary.resize(view.width());
-    for (int x = 0; x < view.width(); ++x) {
-        const auto& hit = hits.at(x);
-        primary[x] = hit.kind ? std::uint32_t(hit.depth) : UINT32_MAX;
-    }
-    prepare_sprites(batch.bank, batch.objects, pose, forward, primary, shades, view,
-                    shading == Shading::unshaded, scratch);
-    vortex::sprites::prepareIndexedSpriteSpans(sprite_projection(pose, forward, view), batch.bank,
-                                               scratch.sprites, scratch.spans);
-    return scratch.spans.columns;
-}
-
 void draw_sprites(const SpriteBatch& batch, const CameraPose& pose, const ColumnRay& forward,
                   const ShadeTables& shades, const std::array<std::uint32_t, 256>& colors,
-                  vortex::first_person::RenderWorkers& workers, Viewport view,
+                  vortex::first_person::RenderWorkers& workers, const Viewport& view,
                   Shading shading, WallFrame& frame, vortex::first_person::SpanBatch* scratch,
                   SpriteScratch* sprite_scratch) {
     using namespace vortex::first_person;
     SpriteScratch local_sprites;
-    const auto& columns = sprite_spans(batch, pose, forward, shades, view, shading, frame.hits,
-                                       sprite_scratch ? *sprite_scratch : local_sprites);
+    const auto lights = shading == Shading::unshaded ? vortex::IndexedLighting{}
+                                                    : shades.lighting(shading == Shading::infrared)
+                                                        .withDepthScale(scene_focal_pixels,view.focal);
+    auto& layer=sprite_scratch ? *sprite_scratch : local_sprites;
+    const auto& columns=layer.prepare({sprite_projection(pose,forward,view),frame.hits,lights},
+                                      actor_batch(batch.bank,batch.objects,pose));
     if (columns.empty()) return;
     SpanBatch local;
     auto& stored = scratch ? *scratch : local;

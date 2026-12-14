@@ -1,23 +1,25 @@
+#include "test_check.h"
+#include "reference_digest.h"
 #include "resources/actor_catalog.h"
 #include "resources/game_random.h"
 #include "resources/rsc_archive.h"
 #include "world/level.h"
+
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <limits>
 #include <set>
 #include <stdexcept>
 
 namespace {
 using namespace woe;
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+using woe_test::require;
 
 // File-order fingerprints include the unresolved byte +0Ch, padding and every initial timer.
-template<class Records>
-std::uint64_t fingerprint(const Records& records) {
-    std::uint64_t hash=0xcbf29ce484222325ULL;
-    for (const auto& record : records)
-        for (auto byte : record.raw) hash=(hash^byte)*0x100000001b3ULL;
-    return hash;
-}
+using woe_test::fingerprint;
 
 struct Reference {
     unsigned placements, allies, profiles;
@@ -44,7 +46,7 @@ constexpr std::array<std::uint64_t,12> bankHashes{
     0xbf21e3c6f1fe16caULL, 0xbf07e974d491acf3ULL, 0xf66b837a46d1ccffULL, 0x59b14473d022070bULL,
     0x39ec9590fdb48be8ULL, 0x25d19c9e027035a9ULL, 0x0f99987cf153fdf6ULL, 0x0b06263c2ee42c12ULL};
 
-void check_sequences(const EntitySpriteInstance& original, unsigned bankSize) {
+void check_sequences(const EntitySpriteInstance& original, std::size_t bankSize) {
     for (unsigned state : {0,1,2,3,8,9,10,11,12,13}) {
         auto actor=original;
         actor.raw[15]=state;
@@ -78,7 +80,7 @@ void check_sequences(const EntitySpriteInstance& original, unsigned bankSize) {
             actor.raw[17]=0;
         }
         const auto frames=actor.current_frames();
-        const auto image=frames.first+actor.group();
+        const unsigned image = frames.first + actor.group();
         require(!frames.directional && image==actor.base()+(views==8 ? (first+phase)&255 : first+phase) &&
                 image<bankSize,"Original death sequence and persistent corpse fit level bank");
         actor.advance_animation(false,true);
@@ -127,9 +129,21 @@ int main(int argc,char** argv) {
     if (argc!=2) return 2;
     const std::filesystem::path directory=argv[1];
     const auto catalog=ActorCatalog::load(directory/"WOE.EXE");
+    // Doubling a wide direction must not wrap into sector zero.
+    constexpr auto wide = std::numeric_limits<unsigned>::max() / 2 + 1;
+    for (unsigned index : {8u, wide}) {
+        try {
+            catalog.bearing(index);
+            return 3;
+        } catch (const std::out_of_range&) {}
+        try {
+            catalog.detects(index, 0);
+            return 4;
+        } catch (const std::out_of_range&) {}
+    }
     RscArchive archive(directory/"WOE.RSC");
     const auto librarySize=std::filesystem::file_size(directory/"WOE.LIB");
-    unsigned total=0, usedProfiles=0;
+    std::size_t total = 0, usedProfiles = 0;
     for (unsigned number=0;number<LevelData::level_count;++number) {
         const auto level=Level::load(archive,number,librarySize);
         const auto& actors=level.instances().entities;
@@ -138,10 +152,10 @@ int main(int argc,char** argv) {
         require(actors.size()==ref.placements && fingerprint(actors)==ref.recordsHash,"Actor order and initial bytes");
         require(profiles.size()==ref.profiles && fingerprint(profiles)==ref.profilesHash,"Complete level profiles");
         const auto images=level.sprites();
-        std::uint64_t hash=0xcbf29ce484222325ULL;
-        for (const auto& image:images)
-            for (auto index:image) hash=(hash^index)*0x100000001b3ULL;
-        require(hash==bankHashes[number],"Original indexed sprite bank");
+        woe_test::Digest hash;
+        for (const auto& image : images)
+            hash.bytes(image);
+        require(hash.value == bankHashes[number], "Original indexed sprite bank");
         std::set<unsigned> used;
         unsigned allies=0;
         for (unsigned ordinal=0;ordinal<actors.size();++ordinal) {

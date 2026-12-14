@@ -1,22 +1,28 @@
 #include "render/sprites/level_sprites.h"
-#include "world/level.h"
 #include "resources/item_catalog.h"
+#include "world/level.h"
+
+#include <vortex/core/frame_sequence.h>
+#include <vortex/core/geometry/neighborhood.h>
+
+#include <cstdint>
+#include <optional>
+#include <stdexcept>
+#include <vector>
 
 namespace woe {
 LevelSprites::LevelSprites(const Level& level, const std::vector<Sprite>& common) {
-    const auto append=[&](const Sprite& pixels) {
-        auto& image = bank_.images.emplace_back();
-        image.texture.width = image.texture.height = 64;
-        image.indices.assign(pixels.begin(), pixels.end());
+    const auto decode=[](const Sprite& pixels,auto) {
+        return vortex::sprites::IndexedImageSource{{pixels.data(),pixels.size(),64,64}};
     };
-    for (const auto& pixels : level.sprites()) append(pixels);
-    commonBase_=bank_.images.size();
-    for (const auto& pixels : common) append(pixels);
+    bank_.appendIndexed(level.sprites(),decode);
+    commonBase_=static_cast<unsigned>(bank_.appendIndexed(common,decode));
     const auto& instances = level.instances();
     visible_.reserve(instances.cells.size()+instances.entities.size());
 }
 
-SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& level, const ItemCatalog& items, std::uint64_t ticks) {
+SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& level, const ItemCatalog& items,
+                                  std::uint64_t ticks, bool infrared) {
     const auto seen = [&](int x, int y) {
         return x >= 0 && x < 128 && y >= 0 && y < 128 &&
                visited[y * 128 + x].load(std::memory_order_relaxed);
@@ -27,42 +33,36 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
     for (unsigned i=0;i<cells.size();++i) {
         const auto& cell=cells[i];
         if (!seen(cell.raw[0],cell.raw[1])) continue;
-        visible_.push_back({cell.x(),cell.y(),cell.base(),cell.group(),level.scene_light(cell.raw[0],cell.raw[1]),
+        visible_.push_back({cell.x(),cell.y(),cell.base(),cell.group(),{},
                             {},false,{},{},i});
     }
-    const auto steps=ticks/60;
+    const auto steps = ticks / Level::animation_interval;
     // Type 5 follows the type 1 list and precedes panels and entities.
     for (const auto& object : level.ground_objects()) {
         const auto x=object.raw[1], y=object.raw[2];
         if (!seen(x,y)) continue;
         const auto& item=items.items.at(object.id());
-        const auto phase=std::uint8_t((steps+item.initialPhase)%item.frameCount);
+        const vortex::FrameSequence cycle{item.frameCount,vortex::Playback::loop};
+        const auto phase=std::uint8_t(cycle.sample(steps+item.initialPhase).frame);
         visible_.push_back({object.x(),object.y(),std::uint16_t(commonBase_+item.spriteBase),
-                            phase,level.scene_light(x,y),{},false,{}});
+                            phase,{},{},false,{}});
     }
     // Type 3 follows floor objects and precedes panels. N_NORM walks newest first.
-    const auto& shots=level.projectiles.records();
-    for (auto it=shots.rbegin();it!=shots.rend();++it) {
-        const auto& p=*it;
-        if (p.firstFrame) continue;
-        const int x=p.x>>16,y=p.y>>16;
-        bool visible=false;
-        for (int dy=-1;dy<=1 && !visible;++dy)
-            visible=seen(x-1,y+dy) || seen(x,y+dy) || seen(x+1,y+dy);
-        if (!visible) continue;
-        const auto& flight=items.items.at(p.type);
-        const unsigned image=p.impact?p.impact_frame():flight.spriteBase+(steps+flight.initialPhase)%flight.frameCount;
-        visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,0});
-    }
+    level.projectiles.publish(steps,
+        [&](const auto& p){return vortex::anyNeighbor(128,128,p.x>>16,p.y>>16,1,true,seen);},
+        [&](const auto& p) {
+            const auto& flight=items.items.at(p.type);
+            return vortex::effects::FlightImages{flight.spriteBase,flight.frameCount,flight.initialPhase};
+        },[&](const auto& p,unsigned image) {
+            visible_.push_back({int(p.x),int(p.y),std::uint16_t(commonBase_+image),0,0xff,{},false,
+                                infrared ? 31u : 0u});
+        });
     const auto cell_count=visible_.size();
     for (unsigned index=0;index<level.instances().entities.size();++index) {
         const auto& entity=level.instances().entities[index];
-        if ((entity.flags() & 2) && entity.state()<3) continue;
+        if (!infrared && (entity.flags() & 2) && entity.state()<3) continue;
         const int x=entity.cell_x(),y=entity.cell_y();
-        bool found=false;
-        for (int dy=-1; dy<=1 && !found; ++dy)
-            found=seen(x-1,y+dy) || seen(x,y+dy) || seen(x+1,y+dy);
-        if (!found) continue;
+        if (!vortex::anyNeighbor(128,128,x,y,1,true,seen)) continue;
         const auto frames=entity.current_frames();
         const auto facing=frames.directional ? std::optional(entity.orientation()) : std::nullopt;
         auto base=frames.first;
@@ -72,7 +72,13 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
             phase=static_cast<std::uint8_t>(base-entity.base()+phase);
             base=entity.base();
         }
-        visible_.push_back({entity.x(),entity.y(),base,phase,level.scene_light(x,y),facing,
+        std::optional<std::uint8_t> selector;
+        if (infrared) {
+            // I_NORM:2B28h consumes the full byte, unlike the A5 high nibble.
+            if (entity.infrared_selector() >= 16) throw std::runtime_error("Invalid infrared actor selector");
+            selector = entity.infrared_selector();
+        }
+        visible_.push_back({entity.x(),entity.y(),base,phase,selector,facing,
                             entity.effect()>=0x80 && entity.effect()!=0xff,{},
                             (entity.state()>=4 || (entity.flags()&1))?std::nullopt:std::optional<bool>(entity.allied()),{},index});
     }

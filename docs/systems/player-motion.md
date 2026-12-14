@@ -106,7 +106,7 @@ Either Shift doubles speed limits. Alt+Left/Right strafes. In automap, Tab+arrow
 
 After longitudinal and lateral steps, 371Dh reads A9 low. A/B/C/D push +X/+Y/−X/−Y through collision, 400h per step, budget 1+⌊ticks/2⌋. Eight ticks yielded 1400h without input or bob. Controlled substitutions used level 000. Level 008 contains 222 westward cells.
 
-A5 high selects traction and temperature, low selects radiation. Every ≥64 accumulated ticks, 1A4Ch tests severity/threshold (FS:1F76/1F56, radiation; 1F86/1F66, temperature). Zero skips, bit seven triggers, otherwise RNG must exceed threshold. Green/blue flashes rise 16, cap 63, decay two. Accumulator resets.
+A5 high selects traction and temperature, low selects radiation. Every time the accumulated count reaches 64 ticks or more, [infrared drain at 1A17h](../original/driver-loader.md#im-027a--order-within-a-play-pass) precedes exposure. 1A4Ch tests severity/threshold (FS:1F76/1F56, radiation; 1F86/1F66, temperature). Zero skips, bit seven triggers, otherwise RNG must exceed threshold. Green/blue flashes rise 16, cap 63, decay two. Accumulator resets.
 
 At 1BC5h, `q=uint16(ticks*FSword[265E+2*A0]>>5)`; gain=`q*(8000h+(A616>>1))>>16`. Overflow repairs suit words cyclically, four per unit. Cell changes deduct FSword[53F9h+2×radius], reducing unaffordable radii. Sonar costs 3000h with healthy HUD control. A614 thresholds 2000h/8000h select offline/impaired/healthy. [HUD bars and alarms](hud.md)
 

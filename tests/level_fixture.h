@@ -1,11 +1,45 @@
 #pragma once
 #include "world/level.h"
 #include "resources/rsc_archive.h"
+#include "resources/instances.h"
+#include "world/camera_pose.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <fstream>
+#include <memory>
 #include <stdexcept>
+#include <string>
+#include <utility>
+#include <vector>
 
 namespace level_fixture {
 using Bytes = std::vector<std::uint8_t>;
+
+inline woe::CameraPose center(unsigned x, unsigned y) {
+    return {(x << 16) + 0x8000, (y << 16) + 0x8000, 0};
+}
+
+// These fixtures replace the whole instance directory with one short actor list.
+// Its length and the two following offsets fit in the low bytes of the DOS fields.
+inline Bytes with_actors(const woe::Level& world, const std::vector<woe::EntitySpriteInstance>& actors) {
+    constexpr std::size_t directory = 0x29c00, records = directory + 24;
+    constexpr std::size_t stride = 34;
+    static_assert(woe::EntitySpriteInstance{}.raw.size() == stride);
+    auto bytes = world.decoded();
+    if (actors.size() > 255 / stride || bytes.size() < records + stride * actors.size())
+        throw std::invalid_argument("Invalid actor fixture");
+
+    std::fill(bytes.begin() + directory, bytes.begin() + records, 0);
+    bytes[directory + 10] = static_cast<std::uint8_t>(actors.size());
+    const auto length = static_cast<std::uint8_t>(stride * actors.size());
+    bytes[directory + 12] = bytes[directory + 18] = length;
+    auto next = bytes.begin() + records;
+    for (const auto& actor : actors)
+        next = std::copy(actor.raw.begin(), actor.raw.end(), next);
+    return bytes;
+}
 
 class Codes {
 public:

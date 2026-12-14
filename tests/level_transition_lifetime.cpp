@@ -1,19 +1,26 @@
+#include "test_check.h"
+#include "test_video.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
-#include <algorithm>
-#include <iostream>
-#include <string_view>
-#ifdef __APPLE__
-#include <sys/resource.h>
-#endif
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
 
+#include <algorithm>
+#include <exception>
+#include <filesystem>
+#include <iostream>
+#include <memory>
+#include <optional>
+#include <string_view>
+
+#ifdef __APPLE__
+#include <sys/resource.h>
+#endif
+
 namespace {
 using namespace woe;
-void require(bool ok,const char* message) {
-    if (!ok) throw std::runtime_error(message);
-}
+using woe_test::require;
 
 
 void compare_world(const Level& live,const Level& cold) {
@@ -47,8 +54,7 @@ void test(const std::filesystem::path& directory,bool metal) {
     if (gpu) play.scene.initialize_gpu(gpu->device.get());
 #endif
     auto& simulation=play.simulation;
-    auto& hud=play.hud.emplace(*hudResources,session.random,session.player,simulation.sonar,play.assets.archive());
-    simulation.attach_hud(hud);
+    auto& hud = woe_test::attach_hud(play, session, *hudResources);
     simulation.reset(0);
     simulation.key(SDL_SCANCODE_W,true);
     simulation.key(SDL_SCANCODE_D,true);
@@ -108,17 +114,32 @@ void test(const std::filesystem::path& directory,bool metal) {
     require(level.panels()[100].raw==door && level.doors.state(100)==0,"003 door 100 re-entry");
 
     for (int cycle=0;cycle<5;++cycle) for (unsigned i=0;i<LevelData::level_count;++i) {
+        const bool infrared = cycle == 1;
+        if (infrared != player.infrared_active()) {
+            require(player.request_infrared_toggle(), "Campaign infrared switch");
+            player.begin_view();
+        }
+        const auto shading = infrared ? Shading::infrared : Shading::original_static;
         const auto oldPose=simulation.pose();
         hud.map_action(HudAction::mark,oldPose);
         level.reveal(7,7);
-        play.frame=play.scene.render();
-        play.worldPrepared=true;
+        const auto request=vortex::OverlayRequest::worldOnly(scene_width,scene_height);
+        const auto render=[&](auto& pixels) {
+            play.scene.render_into(pixels,oldPose,shading,0);
+            return true;
+        };
+        require(play.frame.draw(request,render) && play.frame.ready() &&
+                play.frame.world()==play.scene.render(oldPose,shading).pixels,"Retained CPU view");
+        const auto freeze=vortex::OverlayRequest::worldOnly(scene_width,scene_height,true);
+        require(play.frame.draw(freeze,[](auto&){return false;}) && play.frame.retainedBase(),
+                "Modal view rerendered the level");
         const auto before=variables;
         play.change_level(i,&helmet);
+        require(player.infrared_active() == infrared, "Lost infrared on level replacement");
         require(session.inventory.selected() == 1 && session.inventory.slots()[0] == 13 &&
                 session.inventory.slots()[1] == 13, "Campaign inventory persistence");
         const auto targets=play.scene.use_targets();
-        require(!play.worldPrepared && play.frame.pixels.empty() && !targets.door && !targets.wall &&
+        require(!play.frame.ready() && play.frame.world().empty() && !targets.door && !targets.wall &&
                 targets.centeredPanels.empty() && !play.scene.hud_contact(),"Stale frame or target");
         require(&helmet.resources()==hudResources && hud.state.sonar==&simulation.sonar &&
                 !hud.state.mapMarks[0] && !hud.state.mapOrigin && play.assets.planes.colors==colors,"HUD continuity");
@@ -138,8 +159,8 @@ void test(const std::filesystem::path& directory,bool metal) {
         require(pose.x==arrival.x && pose.y==arrival.y && pose.heading==arrival.heading,"Arrival pose");
         compare_world(level,cold.level);
         cold.planes.colors=colors;
-        const auto reference=LevelRenderer(cold,1).render().pixels;
-        require(play.scene.render().pixels==reference,"Warm/cold frame");
+        const auto reference=LevelRenderer(cold,1).render({},shading).pixels;
+        require(play.scene.render({},shading).pixels==reference,"Warm/cold frame");
         helmet.present(hud.page);
         if (hud.page.screen<0) {
             hud.advance_instruments(20,level,pose);
@@ -148,9 +169,9 @@ void test(const std::filesystem::path& directory,bool metal) {
         }
 #ifdef WOE_GPU
         if (gpu) {
-            play.scene.render_gpu(gpu->world.colorTarget());
+            play.scene.render_gpu(gpu->world.colorTarget(),{},shading);
             gpu->compare(gpu->world.colorTarget(),scene_width,scene_height,reference);
-            require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
+            gpu->draw_overlay(helmet);
             gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),helmet.compose(reference));
         }
 #endif
@@ -180,15 +201,9 @@ void test(const std::filesystem::path& directory,bool metal) {
 }
 }
 int main(int argc,char** argv) try {
-    bool metal=false;
-#ifdef WOE_GPU
-    metal=argc==3 && std::string_view(argv[2])=="--metal";
-    if (metal) require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());
-#endif
-    if (argc!=2 && !metal) return 2;
+    const bool metal = argc == 3 && std::string_view(argv[2]) == "--metal";
+    if (argc != 2 && !metal) return 2;
+    TestVideo video(metal);
     test(argv[1],metal);
-#ifdef WOE_GPU
-    if (metal) SDL_Quit();
-#endif
     return 0;
 } catch(const std::exception& e) {std::cerr<<e.what()<<'\n';return 1;}

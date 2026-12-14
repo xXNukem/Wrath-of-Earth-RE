@@ -1,8 +1,11 @@
 #include "world/level.h"
 #include "resources/rsc_archive.h"
 
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
+#include <vector>
 
 int main(int argc, char** argv) {
     if (argc != 4) return 1;

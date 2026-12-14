@@ -1,14 +1,62 @@
+#include "test_check.h"
 #include "app/hud_session.h"
 #include "app/test_poses.h"
 #include "render/level_renderer.h"
 #include "app/play_input.h"
 #include "render/helmet.h"
 #include "render/level_assets.h"
+
+#include <cstdint>
+#include <exception>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <limits>
+#include <stdexcept>
+#include <string>
+#include <vector>
 
 namespace {
-void require(bool v,const char* s) { if (!v) throw std::runtime_error(s); }
+using woe_test::require;
+
+void check_contrast_retry(woe::Helmet& helmet, woe::LevelAssets& world) {
+    woe::HudReadouts inputs;
+    inputs.contrastRamp = 4;
+    const auto saved = world.planes.colors;
+    for (int attempt = 0; attempt < 2; ++attempt) {
+        woe_test::expect_rejection<std::out_of_range>(
+            [&] { helmet.set_contrast(inputs, world.palette, world.planes.colors); },
+            "Invalid ramp cached as active");
+        require(world.planes.colors == saved, "Rejected ramp modified the world palette");
+    }
+    inputs.contrastRamp = 2;
+    require(helmet.set_contrast(inputs, world.palette, world.planes.colors), "Contrast retry");
+    woe::HudPage page;
+    page.screen = std::numeric_limits<int>::max();
+    woe_test::expect_rejection<std::out_of_range>([&] { helmet.present(page); }, "Invalid page index");
+    page.screen = 4;
+    page.drawing.push_back({woe::HudOpcode::line, {0x80000000u, 0, 0, 1, 1}, 0, {}});
+    woe_test::expect_rejection<std::out_of_range>([&] { helmet.present(page); }, "Invalid page coordinate");
+    page.drawing.clear();
+    helmet.present(page);
+}
+
+void check_adjustments(woe::HudSession& hud) {
+    using woe::HudMode;
+    hud.state.brightness = 100;
+    hud.state.contrastRamp = 3;
+    hud.contrast(std::numeric_limits<int>::max());
+    require(hud.state.brightness == 0 && hud.state.contrastRamp == 0, "Contrast upper limit");
+    hud.contrast(std::numeric_limits<int>::min());
+    require(hud.state.brightness == 100 && hud.state.contrastRamp == 3, "Contrast lower limit");
+
+    hud.select(HudMode::search);
+    hud.cycle_mode(-8);
+    require(hud.state.mode == HudMode::powerSave, "Backwards mode wrap");
+    hud.cycle_mode(std::numeric_limits<int>::max());
+    const int steps = std::numeric_limits<int>::max() % 7;
+    require(static_cast<int>(hud.state.mode) == (6 + steps) % 7, "Mode offset overflow");
+}
 }
 int main(int argc,char** argv) try {
     using namespace woe;
@@ -37,10 +85,12 @@ int main(int argc,char** argv) try {
         if(argc!=3) return;
         const auto& pixels=helmet.compose(std::vector<std::uint32_t>(256*164));
         std::ofstream out(std::string(argv[2])+std::to_string(page),std::ios::binary);
+        out.exceptions(std::ios::badbit | std::ios::failbit);
         for(int y=0;y<240;++y) for(int x=0;x<320;++x) {
             const auto v=pixels[2*y*640+2*x];
             out.put(char(v>>24));out.put(char(v>>16));out.put(char(v>>8));
         }
+        out.close();
     };
     step(24);
     require(!hud.page.portrait,"Portrait updated before 25 ticks");
@@ -53,7 +103,7 @@ int main(int argc,char** argv) try {
     require(hud.page.drawing.size()==5 && hud.page.drawing.front().args[0]==283,"Second briefing page");
     step(50);capture(2);
     // Expiration uses >, a fresh key press also releases the wait.
-    sim.key(SDL_SCANCODE_SPACE,true);
+    sim.key(SDL_SCANCODE_F8,true);
     for (unsigned i=0;i<128 && hud.page.light!=6;++i) step(1);
     require(hud.page.fadingOut && hud.page.light==6,"H0 palette transition");
     capture(3);
@@ -61,7 +111,9 @@ int main(int argc,char** argv) try {
     require(!hud.modal() && hud.state.message.empty(),"Helmet restoration");
     helmet.present(hud.page);
     require(helmet.compose(backdrop)==normal,"Briefing pixels survived H4 restoration");
-    sim.key(SDL_SCANCODE_SPACE,false);
+    sim.advance(64000000);
+    require(!session.player.infrared_active(), "Briefing dismissal latched F8");
+    sim.key(SDL_SCANCODE_F8,false);
     sim.key(SDL_SCANCODE_F6,true);
     require(hud.state.mode==HudMode::automap,"F6 automap");
     hud.move(-108,-39);  // Inside MARK.
@@ -139,5 +191,44 @@ int main(int argc,char** argv) try {
     session.player.condition(SuitSystem::battery)=0x3000;
     hud.button(2,sim.pose());sim.advance(32000000);
     require(session.player.condition(SuitSystem::battery)<0x80,"SONAR area failed to spend live battery");
+    sim.reset(0);
+    sim.key(SDL_SCANCODE_F2,true);
+    const auto point = [&](int x, int y) { sim.pointer(x-(*hud.state.cursor)[0],y-(*hud.state.cursor)[1]); };
+    const auto active = [&] { return session.player.infrared_active(); };
+    session.player.condition(SuitSystem::battery) = 0x1000;
+    point(307,40);
+    sim.button(129);
+    point(308,40);
+    sim.button(1);
+    sim.advance(32000000);
+    require(!active(), "Infrared press or outside release");
+    sim.button(129);
+    sim.key(SDL_SCANCODE_F8,true);
+    sim.advance(64000000);
+    require(!active(), "HUD release and F8 should cancel");
+    point(312,112);
+    sim.button(130);
+    sim.advance(80000000);
+    require(!active(), "Immediate infrared switch");
+    sim.advance(96000000);
+    require(active(), "HUD blocked by keyboard cooldown");
+    sim.button(129);
+    sim.button(130);
+    sim.advance(128000000);
+    require(active(), "Multiple releases collapsed");
+    sim.button(129);
+    sim.reset(0);
+    sim.advance(32000000);
+    require(active(), "Focus reset toggled infrared");
+    sim.button(129);
+    sim.advance(64000000);
+    require(!active(), "Left release failed to exit infrared");
+    sim.advance(192000000);
+    sim.key(SDL_SCANCODE_F8,true);
+    sim.key(SDL_SCANCODE_F6,true);
+    sim.advance(224000000);
+    require(active() && hud.state.mode == HudMode::automap, "F8 and panel selection");
+    check_adjustments(hud);
+    check_contrast_retry(helmet, world);
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

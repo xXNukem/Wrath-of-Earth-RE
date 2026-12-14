@@ -3,22 +3,24 @@ include(FetchContent)
 function(woe_add_vortex)
     set(BUILD_TESTING OFF)
     set(VORTEX_ENABLE_SDL3 ON)
+    if(NOT DEFINED VORTEX_ENABLE_FM)
+        set(VORTEX_ENABLE_FM ON)
+    endif()
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG 66364309690b81bf2638a5042f81856627f6c750
+        GIT_TAG 96736e304489c7b478d3372a9f0dd10977bb9981
     )
     FetchContent_MakeAvailable(vortex)
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/geometry/incremental_line.h")
-        message(FATAL_ERROR "IM-023D requires incremental lines. Configure with -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/updated/VortexEngine.")
+    if(VORTEX_ENABLE_FM AND NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/audio/fm.h")
+        message(WARNING "This Vortex revision lacks FM. For music use -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine with IM-029B.")
     endif()
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/graphics/integer_line.h")
-        message(FATAL_ERROR "IM-019C requires the Vortex checkout with integer lines and inset overlays. Set FETCHCONTENT_SOURCE_DIR_VORTEX to that checkout.")
-    endif()
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/render/first_person/raycast/projected_segment.h")
-        message(FATAL_ERROR "IM-017 requires the Vortex projected-segment extension. Configure with -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/updated/VortexEngine.")
-    endif()
-    if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/core/geometry/sliding_opening.h")
-        message(FATAL_ERROR "IM-017C requires the Vortex Core sliding-opening extension.")
-    endif()
+    foreach(header core/graphics/indexed_lighting.h core/graphics/indexed_runs.h
+            core/graphics/indexed_page.h core/graphics/overlay_frame.h core/timeline.h world/player_motion.h render/first_person/sprites/actor_poses.h
+            render/first_person/sprites/indexed_actors.h render/first_person/indexed_grid.h
+            gpu/indexed_grid_scene.h)
+        if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/${header}")
+            message(FATAL_ERROR "ARCH-021 requires Vortex with ${header}. Configure -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine.")
+        endif()
+    endforeach()
 endfunction()
 woe_add_vortex()

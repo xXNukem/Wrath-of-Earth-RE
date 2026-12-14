@@ -1,44 +1,72 @@
+#include "test_check.h"
 #include "player/player_motion.h"
 #include "world/level.h"
 #include "resources/rsc_archive.h"
 #include "resources/texture_library.h"
+
 #include <algorithm>
+#include <chrono>
+#include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <iostream>
-#include <stdexcept>
+#include <limits>
 #include <string_view>
 
 namespace {
 using namespace woe;
-void check(bool ok,const char* why) {
-    if (!ok) throw std::runtime_error(why);
-}
+using woe_test::require;
 void time_test() {
     using namespace std::chrono;
     MotionClock clock;
     const auto first=(4659LL*1000000000+1193181)/1193182;
-    check(clock.ticks(nanoseconds(first-1))==0,"early IRQ");
-    check(clock.ticks(nanoseconds(1))==1,"first IRQ");
+    require(clock.ticks(nanoseconds(first-1))==0,"early IRQ");
+    require(clock.ticks(nanoseconds(1))==1,"first IRQ");
     MotionClock split,whole;
     unsigned sum=0;
     for (int i=0;i<1000;++i) sum+=split.ticks(milliseconds(1));
-    check(sum==256 && whole.ticks(seconds(1))==sum,"partitioned time");
-    check(split.ticks(seconds(9))==2305 && whole.ticks(seconds(9))==2305,"fractional carry");
+    require(sum==256 && whole.ticks(seconds(1))==sum,"partitioned time");
+    require(split.ticks(seconds(9))==2305 && whole.ticks(seconds(9))==2305,"fractional carry");
     MotionClock wrap;
-    check(wrap.ticks(seconds(4659))==std::uint16_t(1193182),"16-bit IRQ wrap");
+    require(wrap.ticks(seconds(4659))==std::uint16_t(1193182),"16-bit IRQ wrap");
 }
 
 constexpr int coefficient[]={2560,2880,3291,3840,4608,5760,7680,11520,
                              23040,23040,23040,23040,23040,23040,23040,23040};
 int table(const Level& level,int x,int y) { return coefficient[level.attribute(x,y,5)>>4]; }
 
+void visor_limits(const Level& level, const CameraProjection& camera) {
+    const auto start = level.start_pose();
+    constexpr int low = std::numeric_limits<int>::min(), high = std::numeric_limits<int>::max();
+    const auto move = [&](const MotionInput& input) {
+        PlayerMotion motion(start);
+        motion.update(input, 4, level, camera, [](CameraPose) { return false; });
+        return motion;
+    };
+    MotionInput input;
+    input.visorSpeed = low;
+    require(move(input).longitudinal_speed() < 0, "Visor speed magnitude");
+    input.forward = true;
+    require(move(input).longitudinal_speed() >= -0x21c0, "Forward speed limit");
+    input = {};
+    input.visorSpeed = high;
+    input.backward = true;
+    require(move(input).longitudinal_speed() <= 0x10e0, "Reverse speed limit");
+    input = {};
+    input.visorTurn = high;
+    input.visorStrafe = high;
+    const auto turned = move(input);
+    require(turned.pose().heading == ((start.heading + 4095) & 4095), "Visor turn low word");
+}
+
 void acceleration_test(const Level& level,const CameraProjection& camera) {
+    visor_limits(level, camera);
     PlayerMotion walker(level.start_pose());
     MotionInput side;
     side.strafeRight=true;
     for (unsigned phase=1;phase<=24;++phase) {
         walker.update(side,16,level,camera);
-        check(walker.right_hand_moves()==(phase>=8 && phase<24),"Alternating hand at stride midpoint");
+        require(walker.right_hand_moves()==(phase>=8 && phase<24),"Alternating hand at stride midpoint");
     }
     MotionInput forward,back;
     forward.forward=true;
@@ -49,20 +77,20 @@ void acceleration_test(const Level& level,const CameraProjection& camera) {
         const CameraPose start{(x<<16)+32768,(y<<16)+32768,0};
         PlayerMotion motion(start);
         motion.update(forward,0,level,camera);
-        check(motion.longitudinal_speed()==-(t>>3)+(t>>4),"acceleration or held decay");
+        require(motion.longitudinal_speed()==-(t>>3)+(t>>4),"acceleration or held decay");
         motion.update({},0,level,camera);
-        check(motion.longitudinal_speed()==std::min(0,-(t>>3)+2*(t>>4)),"coasting decay");
+        require(motion.longitudinal_speed()==std::min(0,-(t>>3)+2*(t>>4)),"coasting decay");
         motion.update({},0,level,camera);
-        check(motion.longitudinal_speed()==0,"coasting crossed zero");
+        require(motion.longitudinal_speed()==0,"coasting crossed zero");
         if (table(level,x+1,y)!=t && (level.attribute(x+1,y,9)>>4)==0) {
             PlayerMotion edge({(x<<16)+65535,(y<<16)+32768,0});
             edge.update(forward,0,level,camera);
-            check(edge.longitudinal_speed()==std::min(0,-(t>>3)+(table(level,x+1,y)>>4)),
+            require(edge.longitudinal_speed()==std::min(0,-(t>>3)+(table(level,x+1,y)>>4)),
                   "decay must read destination terrain");
             transition=true;
         }
     }
-    check(transition,"level fixture lacks terrain transition");
+    require(transition,"level fixture lacks terrain transition");
     for (bool fast:{false,true}) for (bool reverse:{false,true}) {
         MotionInput input=reverse ? back : forward;
         input.fast=fast;
@@ -71,7 +99,7 @@ void acceleration_test(const Level& level,const CameraProjection& camera) {
         const auto p=m.pose();
         const int decay=table(level,p.x>>16,p.y>>16)>>4;
         const int limit=(fast?2:1)*(reverse?0x10e0:0x21c0);
-        check(m.longitudinal_speed()==(reverse?1:-1)*(limit-decay),"speed cap");
+        require(m.longitudinal_speed()==(reverse?1:-1)*(limit-decay),"speed cap");
     }
 }
 void rotation_test(const Level& level,const CameraProjection& camera) {
@@ -79,13 +107,13 @@ void rotation_test(const Level& level,const CameraProjection& camera) {
     MotionInput input;
     input.turnLeft=true;
     m.update(input,3,level,camera);
-    check(m.pose().heading==6,"positive turn wrap");
+    require(m.pose().heading==6,"positive turn wrap");
     input.fast=input.turnRight=true;
     m.update(input,2,level,camera);
-    check(m.pose().heading==4086,"negative fast turn and input priority");
+    require(m.pose().heading==4086,"negative fast turn and input priority");
     input={};
     m.update(input,400,level,camera);
-    check(m.pose().heading==4086,"turn release");
+    require(m.pose().heading==4086,"turn release");
 }
 // Place one candidate leading edge at exact 16.16 fractions in a level-000
 // cell. For split probes, isolate the tested end with an open neighbour.
@@ -105,7 +133,7 @@ void interior_tests(const Level& level,const CameraProjection& camera) {
                     break;
                 }
             }
-            check(found,"missing isolated conditional terrain fixture");
+            require(found,"missing isolated conditional terrain fixture");
             for (int sign : {-1,1}) {
                 const unsigned axis=((alongY ? y : x)<<16)+u-sign*(0x6800+1024);
                 const unsigned cross=((alongY ? x : y)<<16)+v+(second ? -0x6400 : 0x6400);
@@ -117,7 +145,7 @@ void interior_tests(const Level& level,const CameraProjection& camera) {
                 input.backward=sign<0;
                 motion.update(input,0,level,camera);
                 const auto end=motion.pose();
-                check((alongY ? end.y : end.x)==(blocked ? axis : axis+sign*1024) &&
+                require((alongY ? end.y : end.x)==(blocked ? axis : axis+sign*1024) &&
                       (alongY ? end.x : end.y)==cross,"conditional terrain boundary");
             }
         }
@@ -151,12 +179,12 @@ void collision_test(const Level& level,const CameraProjection& camera) {
     // Each level-000 starting cell faces the indicated A9 class to its east.
     struct Example { unsigned x,y,kind; };
     for (const Example e : {Example{9,1,0}, {2,1,2}, {17,1,8}}) {
-        check((level.attribute(e.x+1,e.y,9)>>4)==e.kind,"collision fixture");
+        require((level.attribute(e.x+1,e.y,9)>>4)==e.kind,"collision fixture");
         const CameraPose start{((e.x+1)<<16)-0x6800-2048,(e.y<<16)+32768,0};
         PlayerMotion motion(start);
         motion.update(forward,256,level,camera);
-        if (e.kind==0) check(motion.pose().x>=start.x+2048,"allowed leading edge");
-        else check(motion.pose().x==start.x+1024,"must stop at last allowed increment");
+        if (e.kind==0) require(motion.pose().x>=start.x+2048,"allowed leading edge");
+        else require(motion.pose().x==start.x+1024,"must stop at last allowed increment");
     }
     // Level-000 entity 24 stands on open terrain. Approach its west and
     // south faces diagonally, placing one candidate exactly on the boundary.
@@ -166,21 +194,21 @@ void collision_test(const Level& level,const CameraProjection& camera) {
                                objectY - (blockX ? 0 : 0x6800 + 1024), 512};
         PlayerMotion motion(start);
         motion.update(forward, 0, level, camera);
-        check(motion.pose().x == start.x &&
+        require(motion.pose().x == start.x &&
               motion.pose().y == start.y + (blockX ? 1024 : 0), "ordered instance contact");
     }
     interior_tests(level,camera);
     const CameraPose contact{(3u<<16)-0x6400-1024,(1u<<16)+32768,512};
     PlayerMotion slide(contact);
     slide.update(forward,0,level,camera);
-    check(slide.pose().x==contact.x && slide.pose().y==contact.y+1024,"wall slide");
+    require(slide.pose().x==contact.x && slide.pose().y==contact.y+1024,"wall slide");
     // Only the diagonal neighbour (14,2) blocks. The first accepted axis
     // moves one probe of the second axis into that cell.
     for (std::uint16_t heading : {511,512}) {
         const CameraPose corner{(14u<<16)-0x6400-1024,(2u<<16)-0x6400-1024,heading};
         PlayerMotion motion(corner);
         motion.update(forward,0,level,camera);
-        check(motion.pose().x==corner.x+(heading==511 ? 1024 : 0) &&
+        require(motion.pose().x==corner.x+(heading==511 ? 1024 : 0) &&
               motion.pose().y==corner.y+(heading==512 ? 1024 : 0),"octant axis order");
     }
     constexpr unsigned far=(128u<<16)-0x6400-1;
@@ -188,7 +216,7 @@ void collision_test(const Level& level,const CameraProjection& camera) {
                             {32768,0x6400,3072}, {32768,far,1024}}) {
         PlayerMotion motion(edge);
         motion.update(forward,256,level,camera);
-        check(motion.pose().x==edge.x && motion.pose().y==edge.y,"map edge");
+        require(motion.pose().x==edge.x && motion.pose().y==edge.y,"map edge");
     }
 }
 void displacement_test(const Level& level,const CameraProjection& camera) {
@@ -197,18 +225,18 @@ void displacement_test(const Level& level,const CameraProjection& camera) {
     f.forward=true;
     PlayerMotion m(start);
     m.update(f,0,level,camera);
-    check(m.pose().x==start.x+1024 && m.pose().y==start.y,"zero-tick moving update");
+    require(m.pose().x==start.x+1024 && m.pose().y==start.y,"zero-tick moving update");
     PlayerMotion turning(start);
     MotionInput combined=f;
     combined.turnLeft=true;
     turning.update(combined,256,level,camera);
-    check(turning.pose().heading==1024 && turning.pose().x==start.x &&
+    require(turning.pose().heading==1024 && turning.pose().x==start.x &&
           turning.pose().y>start.y,"translation uses the updated heading");
     PlayerMotion mixed(start);
     f.strafe=f.turnLeft=true;
     mixed.update(f,16,level,camera);
     const int steps=1+(table(level,64,64)/8*16)/16384;
-    check(mixed.pose().x==start.x+steps*1024 && mixed.pose().y==start.y+5*1024 &&
+    require(mixed.pose().x==start.x+steps*1024 && mixed.pose().y==start.y+5*1024 &&
           mixed.pose().heading==0,"independent axial budgets");
     PlayerMotion oblique({start.x,start.y,256});
     MotionInput lateral;
@@ -217,14 +245,14 @@ void displacement_test(const Level& level,const CameraProjection& camera) {
     // the negative X axis on the second and fourth single-step dispatch.
     for (int i=1;i<=4;++i) {
         oblique.update(lateral,0,level,camera);
-        check(oblique.pose().y==start.y+i*1024 && oblique.pose().x==start.x-(i/2)*1024,
+        require(oblique.pose().y==start.y+i*1024 && oblique.pose().x==start.x-(i/2)*1024,
               "oblique error carry");
     }
     lateral.turnLeft=false;
     lateral.turnRight=true;
     oblique.update(lateral,0,level,camera);
     oblique.update(lateral,0,level,camera);
-    check(oblique.pose().x==start.x-2*1024 && oblique.pose().y==start.y+2*1024,
+    require(oblique.pose().x==start.x-2*1024 && oblique.pose().y==start.y+2*1024,
           "reversal preserves phase");
 }
 }

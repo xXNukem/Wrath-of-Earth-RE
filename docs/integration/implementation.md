@@ -1,6 +1,42 @@
 # Implementation roadmap
 
+The [current build and controls](../../README.md#run-the-development-build) and [IM-030–034 results](base-final.md) supersede earlier status notes below. The historical entries retain the dependencies and limitations known at each milestone.
+
 The historical RE-001 through RE-009 investigations remain indexed in the [research status](../research-status.md). The proposed IM sequence follows the fixed-pose level-000 design in [RE-009](vortex-rendering.md). VORTEX-ARCH-001 governs engine changes. Ordinary API extensions within the authorized owner and scope proceed under the existing authorization. Structural decisions outside that authorization require owner review.
+
+## Architecture review
+
+Apply [ARCH-013 third-game acceptance](../../../VortexEngine/docs/architecture-contract.md#third-game-acceptance-arch-020) in the selected sibling checkout, or the same section of the installed contract. The [ARCH-020 implementation record](../../../VortexEngine/docs/arch-020.md) describes the previous integration. For VORTEX-ARCH-021 see [current WoE ownership](#current-ownership) and the [cross-project verification matrix](../../../VortexEngine/docs/arch-021.md).
+
+Resolve the checkout selected by [the dependency declaration](../../cmake/Vortex.cmake) and the configured FetchContent override. Open its `docs/architecture-contract.md`. Read the selected VORTEX-ARCH-001 in full, through its final section. At entry, record its revision or fingerprint, local changes, the production caller and the owner of the whole mechanism and its coordination. At closure, trace each equivalent route to its executor and resource release. Cite the real calls, replaced or remaining code, focused tests and any scoped ARCH-014 exception. Report COMPLIANT, REQUIRES CORRECTION, INSUFFICIENT EVIDENCE, or REQUIRES STRUCTURAL DECISION. Report missing local instructions or broken references. This versioned entry also applies when private agent files are unavailable.
+
+### ARCH-019A verification (historical)
+
+Self-review of WoE `280629a` with the sibling Vortex source at the pin `6636430` and local instruction changes. Both findings require ordinary corrections in existing owners.
+
+| Behaviour | Production evidence | Architectural verdict |
+|---|---|---|
+| Leading-edge collision | [Player movement and projectile terrain](../../src/player/collision.cpp) call `clear_terrain`. [Actor motion](../../src/world/actor_motion.cpp) calls the same edge probe (`src/world/passage_probe.h` at `280629a`) from `Level::step_actor`. WoE interprets A9 and supplies footprints. The game also splits the edge, sequences callbacks and stops after a veto. | **REQUIRES CORRECTION**. The spatial query belongs in Vortex. The Release checks `actor_motion_dos` and `projectiles_cpu_dos` passed. |
+| Intermediate indexed GPU target | [LevelRenderer](../../src/render/level_renderer.cpp) constructs [GpuScene](../../src/integration/gpu_scene.cpp). Its constructor creates `indexTarget_`, `draw` submits to it and samples it during palette resolution, and the destructor releases it. The caller supplies a separate output target. | **REQUIRES CORRECTION**. The GPU backend owns intermediate resource lifetime and reusable pass coordination. WoE selects the DAC. The Release check `combat_lighting_metal` passed. |
+
+### ARCH-019B integration (historical)
+
+Self-review of working trees based on WoE `280629a`, Extremis `f1dd755` and Vortex `6636430`. Both games use the sibling engine checkout. The selected contract includes the ARCH-019A instructions (SHA-256 `efd4ad39c39ac7027225f046a1e57038dbf4ecf3f1be45741c8abef8bb96326f`). The built engine manifest fingerprint is `84c11e30c53ff5a745303353f7669abe7f15a17101ab22f6409234e490f028ec`. The two findings above describe the entry state. The remaining entry paths were the door group and connection-word updates, sampled sequence loops, A0 preparation and timed programs, and the two games’ projectile traversal loops.
+
+| Mechanism and verdict | WoE production path | Extremis production path and ownership evidence |
+|---|---|---|
+| Doors — **COMPLIANT** | [LevelDoors](../../src/world/doors.cpp) decodes links, padlocks, proximity and A9 writes. Vortex `OpeningGroups` binds shared leaves, advances, holds, reverses and publishes transitions. | `closedDoors → pairOpeningFaces` rejects ambiguous pairs. `DoorControl::updateDoors → OpeningGeometry::update` advances the packed states and publishes barriers and retracted faces. The game specifies the phase thresholds. |
+| Animation — **COMPLIANT** | [Level::sample_animations](../../src/world/level.cpp) selects the sampled bindings of native records. Vortex advances the batch. [HudPanelPlayback](../../src/render/hud_panel_playback.h) supplies the DOS phase tables to `SampledPhaseBank`. | `ItemSession::animate → FramePlayback` delivers completion. Decorative and material clocks, actor cycles, reverse movement and cinematic frame endpoints use Vortex. Sprite choices, ANM decoding, voice cues and the ordering of campaign stages belong to the games. |
+| Lighting — **COMPLIANT** | `Level::prepare_lighting → prepareIndexedLightGrid` copies pitched A0 and applies ordered emitters. [CombatLighting](../../src/resources/combat_lighting.cpp) supplies the DOS delays, masks and DAC writes to `advanceFrameTracks`. | `lampTint → firstSquareEmitter` selects the first eligible lamp in sector order. Extremis supplies its radius, attenuation and color. The ports share neither lighting tables nor a mandatory lighting model. |
+| Projectiles — **COMPLIANT** | [Projectiles::advance](../../src/player/projectiles.cpp) supplies guidance, target priority and impact consequences to `advanceFlights`, which retains the line error and owns substeps, expiry and retirement. | `WeaponFire::update → FixedFrameClock → ProjectileSlots::advanceRays` uses stable slots and continuous contact distances. The game queues the last impact sprite and selects when leaving the view retires a shot. |
+| Navigation and collision — **COMPLIANT** | [Player/projectile collision](../../src/player/collision.cpp) and [actor motion](../../src/world/actor_motion.cpp) call `GridContact` for split-edge traversal and diagonal contact. The local probe was deleted. Actor sight selects origin or destination sampling for the Vortex integer cell traversal. | Player and enemy proposals use `slideCircle`, local broad-phase bounds and directed clearance. Player passage across successive sectors uses `blockedAlongSegment`; polygon lookup uses `locatePolygon`. The native sector words and correction distances stay in the port. |
+| GPU resolution — **COMPLIANT** | [LevelRenderer](../../src/render/level_renderer.cpp) passes its destination through [GpuScene](../../src/integration/gpu_scene.cpp) to `PreparedSpanScene::submitIndexed`. The backend allocates, resizes and releases the intermediate texture and submits both passes. | `GpuView::present` consumes the resolved color target from `SceneRenderer` with `OverlayPass::draw`. This color path needs no intermediate index texture. |
+
+`vortex_simulation_mechanisms` exercises the portable public API independently of both games. `vortex_scene_residency` reads back the entire indexed resolve after palette changes, rejected input and resizing. Debug and Release CTest each passed 77 WoE, 77 Extremis (original assets and both arrival frame references), and 28 Vortex with Metal. Release Vortex with SDL and GPU disabled passed 21 tests. All six standalone Metal verifiers passed their thresholds. An external CMake client built and ran against installed Core on macOS arm64 and x86_64 (Rosetta). The independent mechanism cases also passed AddressSanitizer and UndefinedBehaviorSanitizer. An initial Extremis audio volume test failed once, then passed in isolation and in the final suites. WoE's 30 world captures match the pre-extraction executable byte for byte and the CPU/Metal suite compares their RGBA pixels at scales 1–5. All 93 files in the IM-021E checksum list passed.
+
+ARCH-019B selected the working Vortex source with `-DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine` for WoE and `-DEXTREMIS_VORTEX_SOURCE_DIR=/path/to/VortexEngine` for Extremis. Both source pins at that milestone predated those APIs. No structural decision or temporary ARCH-014 exception was needed.
+
+## Milestones
 
 | Milestone | Deliverable and check |
 |---|---|
@@ -20,29 +56,58 @@ The historical RE-001 through RE-009 investigations remain indexed in the [resea
 
 ## Building the reconstruction
 
-Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set CMAKE_PREFIX_PATH to the SDL3 installation prefix if needed. IM-011 historically used Vortex revision `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. IM-019C requires a local Vortex checkout with integer-line traversal and inset overlay support on top of the published pin.
+Use CMake 3.21 or later, a C++17 compiler and an SDL3 development package discoverable by CMake. Set `CMAKE_PREFIX_PATH` to the SDL3 installation prefix if needed.
 
-From the repository root on macOS or Linux with a single-configuration generator:
+The [FetchContent declaration](../../cmake/Vortex.cmake) pins Vortex at `814797fd66406c80bc830dd9a282bb9d29205ba7`. This revision predates FM synthesis and partial atlas replacement. For the current development build set `FETCHCONTENT_SOURCE_DIR_VORTEX` to the sibling checkout root and check the resolved path in the build's `CMakeCache.txt`. Configuration stops if required headers are missing.
+
+Run these commands from the WoE root with a single-configuration generator on macOS or Linux.
 
 ```sh
-cmake -S . -B build/Debug -DCMAKE_BUILD_TYPE=Debug -DFETCHCONTENT_SOURCE_DIR_VORTEX=../VortexEngine
+cmake -S . -B build/Debug -DCMAKE_BUILD_TYPE=Debug -DFETCHCONTENT_SOURCE_DIR_VORTEX:PATH="$PWD/../VortexEngine"
 cmake --build build/Debug --parallel
 ctest --test-dir build/Debug --output-on-failure
 ./build/Debug/WrathOfEarthRE
 ```
 
-Replace Debug with Release throughout for the optimized build. With Visual Studio on Windows:
+Replace Debug with Release throughout for the optimized build. Add `-DVORTEX_ENABLE_GPU=ON` at configuration for the GPU path. Original-data tests require the local game files and some comparisons require private captures. Check the registered cases with `ctest --test-dir build/Debug -N`.
+
+For Visual Studio on Windows use PowerShell from the WoE root.
 
 ```powershell
-cmake -S . -B build/vs -DFETCHCONTENT_SOURCE_DIR_VORTEX=../VortexEngine
+cmake -S . -B build/vs "-DFETCHCONTENT_SOURCE_DIR_VORTEX:PATH=$(Resolve-Path ../VortexEngine)"
 cmake --build build/vs --config Debug
 ctest --test-dir build/vs -C Debug --output-on-failure
 .\build\vs\Debug\WrathOfEarthRE.exe
 ```
 
+Earlier builds used different revisions. IM-011 used Vortex `acf4e69ff634ea7b9f10ce2f47d09f91136d737d`. IM-019C required local integer-line and inset-overlay extensions over its published pin.
+
 ## Current ownership
 
-See [current module ownership](#arch-001-to-arch-003--current-module-ownership). WoE supplies original tables, materials and fidelity settings. Vortex executes projection, traversal, sampling and composition. PresentationSDL draws CPU frames and the application owns the window and presents.
+In VORTEX-ARCH-021, [`run`](../../src/app/main.cpp) owns the [campaign](../../src/app/campaign.h) containing [`PlayLevel`](../../src/app/play_level.h) and drives simulation and presentation. WoE selects the order of game events, reads native records and applies their rules. See the [module map](#arch-001-to-arch-003--current-module-ownership) and [renderer trace](vortex-rendering.md#prepared-world-rendering-arch-017).
+
+| WoE entry | Vortex mechanism and game policy | Focused WoE CTest cases |
+|---|---|---|
+| [`update_play_input`](../../src/app/play_input.cpp) and [`HudSession`](../../src/app/hud_session.cpp) | `SDLInput::pumpTimed` dispatches timed controls and focus resets. `ModalKeyboard`, `RelativeAxis` and `Pointer` retain state. WoE maps events to actions and chooses the active visor regions. | `play_input`, `hud_script_session` |
+| [`PlayerMotion::update`](../../src/player/player_motion.cpp) and [`Level::step_actor`](../../src/world/actor_motion.cpp) | `ChannelMotion::advance` interleaves player steps and drift. `ActorGrid::move` updates the level's occupancy grid. `GridContact` and `GridOccupancy::firstWithin` evaluate [terrain](../../src/player/collision.cpp) and [occupants](../../src/world/level.cpp) with WoE's A9 rules and footprints. | `player_motion_collision`, `player_special_motion`, `actor_motion_dos` |
+| [`LevelDoors`](../../src/world/doors.cpp) and [panel scripts](../../src/world/level_script.cpp) | `OpeningGroups::addChain`, `request`, `accrue` and `sample` coordinate linked leaves. Scripts use `visitOpeningChain`. WoE decodes the links, enforces locks and applies passage changes to A9. Rendering reads the same group poses. | `doors_dos_50_51`, `doors_dos_collision`, `wall_interaction_dos` |
+| [`WeaponSight::update` and `Projectiles::advance`](../../src/player/projectiles.cpp) | `TargetLocks::acquire` tracks eligible candidates. One [level-local pool](../../src/world/projectiles.h) uses `DirectedProjectiles::launch` for actors and `launchBatch` for player and floor launches. Vortex advances contacts and impact frames. WoE supplies guidance, eligibility and damage. [Sprite selection](../../src/render/sprites/level_sprites.cpp) calls `publish`. Only a successful presentation of a redrawn world calls `presented`. | `projectiles_cpu_dos`, `projectiles_metal`, `combat_damage_dos` |
+| [GameAudio](../../src/app/game_audio.cpp) and [SoundBank](../../src/resources/sound_bank.cpp) | WoE decodes the original data, selects cues and enforces the DOS block boundary and final quantization. Vortex ChannelMixer mixes the four voices and OutputStream owns SDL playback. | `audio_mix_dos`, `audio_events_dos`, `audio_device_sdl` |
+| [Music](../../src/resources/music.cpp) and [PlaySimulation](../../src/app/play_input.cpp) | WoE decodes the seven lines and selects music. [FmSynth](../../../VortexEngine/include/vortex/audio/fm.h) clocks register writes and combines FM and PCM for the existing GameAudio stream. | `music_dos`, `audio_mix_dos`, `campaign_endings`, `campaign_endings_metal` |
+
+The test column identifies coverage. At ARCH-021 closure the local build passed 63 CPU and SDL cases in Release, Debug and Debug with ASan and UBSan. Both GPU builds compiled. The 14 device cases awaited a Metal display at that point. [IM-028B](#im-028b--audio-en-partida) records the current CPU, Metal and audio checks.
+
+### C++17 maintenance
+
+The [shared C++17 guide](../../../VortexEngine/docs/cpp17.md) applies to production and tests. The following checks protect contracts that are easy to lose during maintenance.
+
+| Contract | Implementation and regression |
+|---|---|
+| Stream width and field order | [CodeReader](../../src/resources/level_stream.cpp) consumes width changes for both decoding and skipping. [DOS record reads](../../src/resources/dos_data.h) assemble unaligned fields in little-endian order. `level_synthetic` tests partial records, reset codes, nested branches and retry after a failed event. |
+| Simulation order | [PlaySimulation](../../src/app/play_input.cpp) retains actor, script and environment order. [Actor decisions](../../src/world/actor_decision.cpp) use separate gameplay and heading cursors. `actor_decisions_dos`, `actor_motion_dos` and `play_input` cover cursor positions, door waits and frame cadence. |
+| Display lifetime | [LevelRenderer](../../src/render/level_renderer.cpp) prepares one indexed scene for Vortex CPU and GPU execution. In [run](../../src/app/main.cpp) the scene and frame targets go out of scope before the display. The outer entry point closes SDL even on an argument error. `panorama_reference`, `hud_instrument_bounds`, `campaign_endings` and `level_transition_lifetime` exercise output extents, retry, page ownership and level changes. |
+
+The [test digests](../../tests/reference_digest.h) distinguish RGB, palette indices and HUD crops. A crop can contain 256 to represent an untouched pixel. Only the four-plane reference in [first_person_weapon.cpp](../../tests/first_person_weapon.cpp) maps that sentinel to the DOS clear value. Expected hashes remain in the individual tests.
 
 ## IM-001 source ownership and validation (historical snapshot)
 
@@ -232,7 +297,7 @@ At scale 1, all 41,984 RGB pixels matched the shaded pre-sprite IM-011 capture i
 
 ### IM-014E Metal shading
 
-GpuScene uploads persistent Vortex material atlases during initialization. Each has an identity variant and variants for static shade tables 0–15. Prepared horizontal spans use the CPU plane selector; vertical spans select a wall variant by the recorded A0 and logical scale. Raw ceiling zero reveals the shared panorama. In shaded mode, primary spans omit source-zero runs and preserve the underlying secondary composition. Unresolved A0 values retain the source index.
+GpuScene uploads persistent Vortex material atlases during initialization. IM-014E used identity and static shade tables 0–15. [IM-027B](#im-027b--native-infrared-vision) adds the second bank to the same catalog. Prepared horizontal spans use the CPU plane selector; vertical spans select a wall variant by the recorded A0 and logical scale. Raw ceiling zero reveals the shared panorama. In shaded mode, primary spans omit source-zero runs and preserve the underlying secondary composition. Unresolved A0 values retain the source index.
 
 Release `gpu_level_reference` compares RGBA readbacks from Metal and CPU in default and `--unshaded` modes. All 30 comparisons matched exactly across the three IM-011 poses and scales 1–5.
 
@@ -523,7 +588,7 @@ WoE decodes stream six, resolves Space, owns script state and loads 001 at its s
 | +02 entry | Using identifier 8 at (117,72) depends on IM-022 (inventory and item pickup). Ordinary Space leaves the access locked. |
 | 1A, 26 | IM-019E connected the scenario message queue and briefing text to the HUD. |
 | 20–25 | Wait/animate, restore H4.PCX, load Hn.PCX, redraw, select animation and draw a VGA line. IM-019E integrated the level 000 briefing and helmet restoration. IM-030 owns menu and configuration callers. |
-| 2C, 37 | IM-028 owns the positional sound cue (2C). 37 selects an SPC. Its playback role determines the dependency on IM-028 (sound effects) or IM-029 (music). [SPC evidence](../original/woe-rsc.md#rsc-008--spc-and-other-proprietary-resources) |
+| 2C, 37 | [IM-028B](#im-028b--audio-en-partida) plays positional SMP (2C) and exclusive SPC (37) after script commit. [Script operands and calls](../systems/audio.md#guiones) |
 | Action 02 | IM-020C applies the destination and clears voluntary motion after the event commits. [Player motion](../systems/player-motion.md#im-020c--special-movement) |
 | Actions 0B–19, 1B–1F, 27–2B, 2D–36, 38 and expressions 03–0A, 0D, 0F, 11–1D | These reject the event. Assign individual codes when their function is established. Player states and special movement belong to IM-020. Classify palette effects by their original use, including infrared (IM-027), transitions (IM-021), HUD (IM-019) or menus (IM-030). |
 
@@ -569,8 +634,8 @@ WoE passed all 43 tests in Debug and all 43 in Release with Metal enabled. Vorte
 | IM-024 · Enemies and AI | Supply live enemy state for contact tracking and identification as enemies move or change state. |
 | IM-025 · Combat, damage and death | Publish damage, vitality changes and death state for the affected instruments. |
 | IM-026 · Special game mechanics | IM-020D completed the powered scans and A6 exploration edits previously assigned here. [DOS comparison](../systems/hud.md#im-020d--estado-del-traje-y-sonar) |
-| IM-027 · Infrared vision | Service the infrared request using the equipment state and corresponding view palette. |
-| IM-028 / IM-029 · Sound and music | Play scenario and presentation cues. Classify each SPC by its sound or music role. |
+| IM-027 · Infrared vision | [IM-027B](#im-027b--native-infrared-vision) connects shared-area releases and held F8 to the same player request. |
+| IM-028 / IM-029 · Sound and music | [IM-028B](#im-028b--audio-en-partida) plays the effects, steps and exclusive SPC traced in [IM-028A](#im-028a--audio-original). [IM-029A](#im-029a--música-original) documents SND.BIN. [IM-029B](#im-029b--reproducción-musical-nativa) plays its six scores. |
 | IM-030 · Menus and configuration | Integrate presentation instructions used by menu and configuration callers. Before public release, modernize input and provide configurable keyboard and mouse bindings, including inventory actions. |
 
 ### IM-020E — Player state and special movement closure
@@ -586,7 +651,7 @@ Debug and Release each passed all 48 WoE tests. CPU and Metal matched pixel for 
 | IM-022 · Inventory and pickup | Supply collected and selected items for inventory display and scripted use. |
 | IM-023 · Weapons and projectiles | IM-023 connected the suit battery and ammunition reserves to firing and the visor gauges. [Closure](../systems/weapons.md#cierre-de-im-023) |
 | IM-025 · Combat, damage and death | Apply combat damage to the existing health, shield and suit values and handle death. |
-| IM-027 · Infrared vision | Connect the infrared request and existing system condition to view activation and palette selection. |
+| IM-027 · Infrared vision | [IM-027B](#im-027b--native-infrared-vision) uses the existing suit words for activation, interval debit and automatic shutdown. |
 
 ### IM-021E — Phase two closure
 
@@ -612,26 +677,26 @@ IM-034 also owns the Metal memory measurement from IM-021C. Across five consecut
 
 ## ARCH-001 to ARCH-003 — Current module ownership
 
-The application owns the loaded level assets and supplies them to simulation and rendering. LevelRenderer borrows these assets and owns its workers, visibility buffers and optional GPU scene. Its constructor rejects temporary assets. Previously, primary_walls.cpp also owned level loading, frame orchestration and GPU initialization, and input obtained world data from the renderer.
+The map includes the [ARCH-021 production paths](#current-ownership). The application owns the loaded level assets and supplies them to simulation and rendering. LevelRenderer borrows these assets and owns its workers, visibility buffers and optional GPU scene. Its constructor rejects temporary assets. Previously, primary_walls.cpp also owned level loading, frame orchestration and GPU initialization, and input obtained world data from the renderer.
 
 | Source | Responsibility |
 |---|---|
-| `src/app/` | SDL startup, presentation and frame capture in main.cpp. play_input.cpp handles events, capture transitions and timestamped movement updates. |
+| `src/app/` | Window, frame timing, game events and capture requests. main.cpp uses PresentationSDL for both outputs. play_input.cpp binds input policies to InputSDL. |
 | `src/resources/` | RSC and LIB access, level stream and instance decoding, palette and DOS shade tables, textures, sprites and panorama decoding. TextureLibrary reads a resolved offset. Panorama decodes the caller's PCX bytes. |
-| `src/world/level.*` | Assemble the decoded level, validate library references, build the occupancy index and expose read-only cell and instance data. |
+| `src/world/` | Assemble the level, validate library references and own native records, occupancy, script state, door groups and projectiles. |
 | `src/geometry/` | Read the driver direction, angular offset and slope tables and configure tabulated projection. The initial pose belongs to the world. |
-| `src/player/` | Movement timing, rotation and step budgets in player_motion.cpp. collision.cpp checks terrain, footprint and entity occupancy before committing one axis. |
-| `src/render/` | level_assets.cpp loads shared immutable inputs. level_renderer.cpp coordinates the passes. frame.h holds hit and output buffers. |
-| `src/render/walls/`, `planes/`, `sprites/` | Select wall shapes and construct material-specific descriptors, resolve plane materials and panorama, filter visible instances and select sprite appearances. Both backends consume Vortex grid projection, plane intervals and sprite spans. |
-| `src/integration/` | GpuScene translates WoE data into Vortex materials and draw calls. scene_frame.cpp retains the original CPU framebuffer smoke fixture. |
+| `src/player/` | Movement timing, rotation, step budgets, contact rules and game responses to impacts. |
+| `src/render/` | level_assets.cpp loads shared resources. level_renderer.cpp binds the active scene to Vortex `IndexedGridFrame`. frame.h holds hit and output buffers. |
+| `src/render/walls/`, `planes/`, `panels/`, `sprites/` | Interpret cell and object records, select materials and supply the original draw priorities. grid_resources.cpp maps LIB slots and secondary face selectors. |
+| `src/integration/` | gpu_scene.cpp supplies the sparse catalog to `IndexedGridScene::replace`. scene_frame.cpp retains the original CPU framebuffer smoke fixture. |
 
-CMake dependencies run from the application to woe_scene and woe_player, from both to woe_camera, then to woe_world and woe_resources. Geometry and scene preparation link Vortex::CPU. The scene optionally links Vortex::GPU. SDL input and presentation enter at the application. Resource decoding, world state and player code build independently of SDL. A local include scan found no file-level cycles in either WoE or Vortex. The Vortex package keeps GPU dependent on CPU and SDL, AudioSDL dependent on Audio and SDL, and InputSDL dependent on SDL.
+[CMake dependencies](../../CMakeLists.txt) run from the application through woe_scene, woe_player, woe_camera and woe_world to woe_resources. Geometry and scene preparation link Vortex::CPU. The scene optionally links Vortex::GPU. SDL input and presentation enter at the application. Resource decoding, world state and player code build independently of SDL. A local include scan during the original review found no file-level cycles in either WoE or Vortex. The Vortex package keeps GPU dependent on CPU and SDL, AudioSDL dependent on Audio and SDL, and InputSDL dependent on SDL.
 
 Add future simulation state at its owning game domain when a verified feature first needs it. Pass renderable state to preparation and resolved draw inputs to Vortex. Keep original selection, precedence and shading policy in WoE. Configure fixed arithmetic and coverage through the public Vortex projection APIs. GPU upload buffers and the reusable worker pool retain their existing lifetimes.
 
 ### Files changed by the review
 
-Paired names below cover both the header and implementation unless an extension is shown.
+The following inventory and measurements record the original ARCH-001 to ARCH-003 review. Paired names cover both the header and implementation unless an extension is shown.
 
 | Repository | Paths |
 |---|---|
@@ -685,3 +750,436 @@ WoE selects the DOS octant and axis order. Vortex Core’s `IncrementalLine` vis
 WoE owns the actor phase, sequence lengths, camera-relative octant and the DOS order of sampling, accrual and decisions. Vortex Core exposes the sampled-interval operation on a caller-owned unsigned counter. This preserves DOS byte wrapping and lets actors and doors consume the same pulse. Both rendering paths use the resident level sprite bank and the existing indexed billboard preparation.
 
 Release used the sibling VortexEngine checkout at `b1fd186` with local changes to `include/vortex/core/rational_time.h` and `tests/vortex/subsystem_contracts.cpp`. Select this checkout with `-DFETCHCONTENT_SOURCE_DIR_VORTEX:PATH=../VortexEngine` when configuring WoE from the repository root. WoE passed 74 tests, Vortex 25, and Extremis RE 72 against this checkout. [DOS comparison and manual controls](../systems/enemies.md#im-024e--animación-de-actores)
+
+## IM-027A — Infrared specification
+
+**Research complete.** See the [IM-027B implementation and validation](#im-027b--native-infrared-vision). The DOS contracts are
+[request, priority and power](../original/driver-loader.md#im-027a--order-within-a-play-pass)
+and [indexed rendering and oracles](../systems/normal-renderer.md#im-027a--infrared-rendering).
+RE-005's two selectors matter even with resident resources. A mode change
+affects light programs, visible records and shading before composition.
+
+**Architecture self-review, COMPLIANT for the proposed ownership.**
+WoE `25b92acd` on `arch-020-closure` selects the clean sibling Vortex
+`8b8819ebe8f6f6a6c968841fa98e9c39022c81e2` in Debug, Release and
+arch-021-metal-native. Only .gitignore differs from the FetchContent pin
+`814797fd66406c80bc830dd9a282bb9d29205ba7`. The [existing ARCH-021 paths](vortex-rendering.md#production-paths-in-arch-021)
+cover the required mechanisms. No change to Vortex, Extremis or production
+code in the research step. The plan and acceptance criteria below record the IM-027A proposal before implementation.
+
+#### Minimal IM-027B plan
+
+1. **One game state.** [PlaySession](../../src/app/play_input.h) owns
+   [PlayerState](../../src/player/player_state.h), already storing
+   SuitSystem::infrared and battery. Keep requested and active mode there,
+   initially normal for play. Share the DOS eligibility and XOR operation.
+   In [PlayerState::update](../../src/player/player_state.cpp) debit once
+   inside the existing 64-tick interval before exposure and force normal
+   after recharge on every update when condition requires it. Preserve
+   sonar, ECM and repair ordering. Treat FFh as overlay invalidation and retain the request.
+2. **Input and time.** In [PlaySimulation](../../src/app/play_input.cpp)
+   keep SDLInput::pumpTimed, ModalKeyboard and focus reset. Connect the
+   currently unbound [HudSession::requestInfrared](../../src/app/hud_session.cpp)
+   in attach_hud. Preserve both shared-area releases and their multiplicity.
+   At the input point after lighting, service HUD events before the held
+   F8 sample, then movement and the suit update. Apply final requests at
+   the next simulated view boundary, before sonar and lighting. Keep the
+   active mode stable for the whole pass, including a debit if due on
+   manual exit. Suppress CombatLighting::advance while active, retaining
+   colors, track counters and random position. Count visits to the keyboard
+   handler, including key-up passes. One visit per eligible native play
+   update (normally four PIT ticks) is a proposed adaptation. DOS elapsed
+   ticks vary. Neither SDL repeat events nor presented frames define it.
+   Preserve modal, result, transition and focus handling.
+3. **Protect the existing test input.** [prepare_replay](../../src/app/campaign_replay.h)
+   enables weaponReplay_ for both 005-weapons and 005-salvo. After modal
+   and result/level guards, F8 down with that flag and a HUD currently
+   calls consume_for_attack with the attack-mode predicate and 4,4, then
+   returns. Keep that priority and exclude replay F8 from held infrared
+   sampling. Normal F8 must never trigger the replay flash. Preserve the
+   ordinary HUD action independently.
+4. **Select resources in WoE.** [LevelAssets](../../src/render/level_assets.cpp)
+   already loads [NormalPalette](../../src/resources/normal_palette.cpp)
+   and [ShadeTables](../../src/resources/shade_tables.h). Retain H4, contrast,
+   DAC[0] and current colors through apply_palette and vortex::palette.
+   The 32 translations are loaded but lighting() exposes only 16 resident
+   rows plus identity. Supply an infrared IndexedLighting with a selector per t
+   independent of depth. For example, a 16×1 selector array can map t to
+   16+t with all 32 translations resident. Check atlas size and replacement
+   cost before settling on this layout.
+   Use withCells in [wall_policy](../../src/render/walls/primary_walls.cpp)
+   to select A5 high instead of scene_light and avoid preparing projectile
+   lighting for infrared. Preserve normal A0 for recharge. Use a constant
+   one-texel C0h sky material with source ceiling key zero in both
+   [grid_view](../../src/render/planes/horizontal_planes.cpp) and
+   [replace_materials](../../src/integration/gpu_scene.cpp). Keep FFh fill.
+5. **Share the prepared scene.** [LevelSprites::visible](../../src/render/sprites/level_sprites.cpp)
+   selects the visibility veto by mode, actor +0Ch and the projectile
+   override. Feed actor_batch and LevelPanels::prepare through the existing
+   IndexedActorLayer. Preserve contact predicates and stipple. Supply
+   the same mode to [first_person_weapon](../../src/render/first_person_weapon.cpp)
+   through HUD readouts. Keep geometry-only sonar, normal diagnostics,
+   single-frame captures and the unshaded test convention independent.
+6. **Lifetime and output.** [run](../../src/app/main.cpp) drives
+   [PlayLevel](../../src/app/play_level.h). [LevelRenderer](../../src/render/level_renderer.cpp)
+   borrows its assets. render, render_into and render_gpu converge at
+   State::prepare_scene and IndexedGridFrame::prepare. CPU uses
+   IndexedGridFrame::render and compose. Metal uses IndexedGridScene::render,
+   the same plane traversal and columns, and PreparedSpanScene::submitIndexed.
+   Match the lighting variants and sky at GPU initialization, level changes
+   and mode changes. Reuse IndexedGridScene::replace and publish only on
+   success. Validate resource failure and retry. A DAC update alone needs
+   no atlas replacement. Invalidate retained world/hand output on a visible
+   mode change even when DAC bytes match. Preserve Helmet::compose and
+   output.present with or without the HUD. Scene destruction releases GPU
+   residency and workers before borrowed assets expire. No new render pass,
+   framebuffer filter, timer or duplicated palette traversal is justified.
+
+#### Acceptance for IM-027B
+
+- Extend play_input, hud_script_session and player_state_dos with the
+  [DOS input and interval matrix](../original/driver-loader.md#im-027a--dos-reproduction).
+  Include rejected holds becoming eligible, key release during cooldown,
+  simultaneous requests, manual exit on a debit, repair across 8000h,
+  focus/modal interruptions and equal simulation under different frame rates.
+- Preserve [first_person_weapon.cpp](../../tests/first_person_weapon.cpp)
+  normal-input and replay assertions, exercise both replay names and guard
+  against a latent infrared request. Cover hand and flash translations
+  separately from HUD text, contrast, mode controls, sonar and shared battery.
+- Compare the [DOS indexed frames](../systems/normal-renderer.md#dos-oracles-and-limits)
+  at 1× before HUD and compare the live DAC separately. Include the Mentor
+  and A5 controls, ceiling zero, ordinary and inset walls, secondary faces,
+  panels, pickups, alternate sprites and projectile light suppression.
+  Capture isolated DOS cases still missing before claiming fidelity.
+  Check lighting pause/resume and the next RNG value.
+- Follow CPP-QUALITY-001 with a matching baseline, warnings, clang-tidy
+  and focused tests. Compare serial/pooled CPU and Metal at 1×–5×,
+  normal→infrared→normal, level replacement, failed upload/retry, and the
+  existing normal, unshaded and combat lighting references. Measure switch
+  cost and steady Release frames. Cross-backend agreement alone cannot
+  establish DOS equivalence.
+
+## IM-027B — Native infrared vision
+
+**Integrated on arch-020-closure.** The [IM-027A specification](#im-027a--infrared-specification)
+remains the DOS reference. This implementation uses the same Vortex checkout
+and ownership reviewed above. No engine, architecture or asset changes.
+
+### Play and presentation
+
+[PlayerState](../../src/player/player_state.cpp) carries two initially
+false flags for active and requested infrared across level loads.
+[PlaySimulation](../../src/app/play_input.cpp) commits the request before
+sonar on each play update, leaves modal time out of the repeat count and
+samples input after the trigger. Shared HUD releases accumulate by parity
+until that sample. They share the active-mode eligibility test with F8
+and bypass its timer. Focus loss and level entry clear pending releases.
+One keyboard visit per eligible native update (normally four PIT ticks) is
+the timing adaptation. The next eligible held toggle is ten visits later.
+Both weapon replays keep their F8 trigger. The HUD release remains independent.
+
+The existing 64-tick suit interval debits the active view, including the
+exit pass. Borrow requests normal even if A0 recharge follows. Equality
+leaves infrared on at zero. The guard after repair runs on every suit update.
+[CombatLighting](../../src/resources/combat_lighting.cpp) returns before
+either track or its RNG advances. Independent flash, contrast and HUD
+updates remain live. [run](../../src/app/main.cpp) passes one shading choice
+to both backends and prevents reuse of a frozen world on a visible switch.
+The explicit unshaded world diagnostic retains priority. First-person pieces
+use the player mode and existing translation-sensitive layer comparison.
+
+### One prepared scene
+
+[GridResources::lighting](../../src/render/grid_resources.cpp) supplies
+the field to the existing wall trace and IndexedGridFrame. Geometry-only
+sonar needs no light preparation. Normal keeps scene_light and projectile
+illumination. Infrared uses A5 high and a depth-independent 16×1 selector
+into [tables 16–31](../../src/resources/shade_tables.cpp). Placement cells
+still supply panel, pickup and cell sprite selectors. [LevelSprites](../../src/render/sprites/level_sprites.cpp)
+uses the full actor +0Ch, bypasses the normal visibility veto and forces
+table 31 for flights and impacts. Values outside 0–15 fail explicitly
+because there is no corresponding translation in the supplied bank.
+Targeting predicates, alternate columns, stipple and projection stay shared.
+
+[Panorama](../../src/resources/panorama.cpp) reserves column 639 of the
+expanded texture, including prefix rows. Normal ends at 511 + floor(255/2)
+= 638. [grid_view](../../src/render/planes/horizontal_planes.cpp) groups
+all 256 logical columns at origin 639 for the C0h sky. Source ceiling zero
+continues to expose that sky. Both modes retain FFh fill and the live DAC.
+[IndexedGridScene::replace](../../src/integration/gpu_scene.cpp) installs
+identity and all 32 translations together at initialization and level
+replacement. Switching mode changes the prepared view without replacing
+materials, rebuilding the sky or uploading a new palette. A prototype with
+a separate sky material took about 190 ms to enter infrared on Metal
+because it replaced the catalog. Both banks now share one catalog.
+
+### Verification and limits
+
+[infrared_test](../../tests/infrared.cpp) checks the stored FNV-1a digests
+without distributing any captures. With the private IM-027A directory it
+also compares each byte. From a configured build directory, pass absolute
+paths to the original directory and the private captures.
+
+```sh
+./infrared_test "$original" cpu "$captures"
+./infrared_test "$original" metal "$captures"
+```
+
+- All 20 [DOS oracles](../systems/normal-renderer.md#dos-oracles-and-limits)
+  matched at 1× on CPU and Metal, **0 differing indices out of 839,680**
+  per backend. The test maps each index to its own gray value before
+  readback. The returned normal frame matches the initial 41,984 indices.
+  All three 768-byte DAC samples also match after the first four-tick
+  lighting update. The Mentor controls distinguish hidden, visible and
+  occluded actors, +0Ch and the two A5 nibbles.
+- Serial CPU, four-worker CPU and Metal agree at 1×–5×. The tests include
+  an inset selector, secondary-face texel, field and door views, a synthetic
+  alternate Mentor and recovery from an invalid Metal target. An actual GPU
+  allocation or upload failure was not injected. One of five full
+  [transition cycles](../../tests/level_transition_lifetime.cpp) exercises
+  infrared through all twelve levels with independent cold loads.
+- [Suit](../../tests/player_state.cpp), [keyboard](../../tests/play_input.cpp)
+  and [HUD](../../tests/hud_session.cpp) tests cover all eight debit bands,
+  rejected holds, timer expiry across key release, different frame pacing,
+  simultaneous requests, repair, shutdown, briefing and focus. [Lighting](../../tests/combat_lighting.cpp)
+  checks frozen tracks and the next RNG byte in isolation, resumption and
+  projectile light suppression. [First-person tests](../../tests/first_person_weapon.cpp)
+  check both replay names, tables 24/31 and exact overlay restoration at
+  fixed world, clock and DAC.
+- Isolated DOS pixels remain unverified for inset and secondary faces,
+  panels, pickups, alternate columns, flights, impacts, hands and flashes.
+  The native comparisons do not extend the DOS evidence to reduced detail,
+  all transitions, physical mouse reach beyond the existing pointer clamp
+  or switch audio. The shared DOS rectangle ends at x=319. The native
+  pointer reaches x=312 and the tests use the reachable overlap.
+
+### IM-027B validation record
+
+Debug and Release passed 81/81 tests each with GPU enabled, including
+equipment, HUD, combat, lighting, animation, normal and unshaded
+references. The pre-change baseline passed 79/79 in each configuration.
+The Debug baseline lifetime test exceeded an initial 100-second timeout
+and passed separately without it. The final Debug run split the three
+long Metal tests from the other 78. Focused runs covered the final
+capture and visor assertions. CPU Debug with ASan and UBSan passed 7/7
+(player state, input, HUD session, infrared, combat lighting, first-person
+pieces and transition lifetime). Logs are local under `build/im027b/`.
+
+With `-Wall -Wextra -Wpedantic` the GPU builds were warning-free. The
+CPU sanitizer build retained two baseline unused Metal parameters.
+clang-tidy 23.1.6 with the project checks reported no project diagnostics
+across 22 translation units. Architecture and validation were self-reviewed
+against the production paths above, without an independent reviewer.
+
+Release timings in milliseconds at the 000 start pose, 2× and four
+workers, excluding initialization, HUD and presentation. Each value is
+the median of three rounds after 15 warmup frames. Steady measurements
+average 300 frames per round. Each switch measures the first frame in
+the new mode. Metal waits for device idle per frame.
+
+| Backend | Baseline normal | Normal | Enter infrared | Infrared | Return to normal |
+|---|---:|---:|---:|---:|---:|
+| CPU | 0.378 | 0.290 | 0.277 | 0.270 | 0.296 |
+| Metal | 1.015 | 1.001 | 0.474 | 0.412 | 1.191 |
+
+These local timings describe switch cost. Small differences in steady
+times are sensitive to scheduling. Keeping both banks resident increases
+Metal load and memory cost. In the same single-level benchmark,
+`/usr/bin/time -l` reported peak process RSS of 708 MiB before and
+1,288 MiB after. The separate Release lifetime test peaked at 2,481,392
+KiB in its first campaign and retained that high-water mark through the
+fifth. RSS covers the whole process and does not isolate GPU allocations.
+
+## IM-028A — Audio original
+
+**CONFIRMADO.** [IM-028A](../systems/audio.md) identifica la vía digital y el controlador musical por sus consumidores. [RSC-007 y RSC-008](../original/woe-rsc.md#rsc-007--smp-resources) describen las 245 muestras, las señales de presentación y los prefijos que el original reproduce. La integración posterior figura en [IM-028B](#im-028b--audio-en-partida). IM-029 conserva la interpretación de SND.BIN, los temas por nivel, instrumentos, temporización y control musical.
+
+### Ruta disponible y límites
+
+Autorrevisión de WoE `9b7def0` y del Vortex local limpio `8b8819ebe8f6f6a6c968841fa98e9c39022c81e2`, seleccionado por `FETCHCONTENT_SOURCE_DIR_VORTEX` en Release. El [pin](../../cmake/Vortex.cmake) `814797fd66406c80bc830dd9a282bb9d29205ba7` solo difiere en .gitignore. [VORTEX-ARCH-001](../../../VortexEngine/docs/architecture-contract.md) y [ARCH-021](../../../VortexEngine/docs/arch-021.md). **COMPLIANT** para el reparto propuesto y la prueba aislada. La ruta de producción de WoE sigue **NOT IMPLEMENTED**.
+
+[main.cpp](../../src/app/main.cpp) crea PlaySession y PlayLevel en `run`, adjunta el HUD cuando procede y termina antes de SDL_Quit. [CMakeLists.txt](../../CMakeLists.txt) todavía no enlazaba los dos destinos de audio con la aplicación al cerrar IM-028A. La configuración de Vortex ya activa SDL3. La sesión debe mantener estables el banco y el contexto del productor durante el cambio de nivel, sin referenciar datos prestados del nivel destruido.
+
+| Responsabilidad | API verificada y uso previsto |
+|---|---|
+| WoE | [RscArchive::find/read](../../src/resources/rsc_archive.h), nombres y tabla del EXE, eventos, claves, prioridades, exclusión, reloj de admisión por bloque y cuantización DOS. [traceGridCells](../../../VortexEngine/include/vortex/core/geometry/grid_contact.h) de Vortex con `AxisSample::before` permite usar los ejes originales. WoE ordena extremos, incluye el último solo en la vertical y aporta exclusión de fuente y costes A9. |
+| Vortex::Audio | [Sample y MixerConfig](../../../VortexEngine/include/vortex/audio/mixer.h) y [ChannelMixer<4>](../../../VortexEngine/include/vortex/audio/channel_pair.h) con `{1,0,1.F}` mantienen un banco compartido, una voz por canal, sin rampas ni bucles. `setSamples` fuera del productor, `replace` o `cues` para cortar o disparar, `active` y `render` para estado y mezcla. |
+| Vortex::AudioSDL | [OutputStream](../../../VortexEngine/include/vortex/audio/sdl_player.h) ofrece `open(rate,gain,produce,context,error)`, `withLock` y `close`. El [backend](../../../VortexEngine/src/vortex/audio/sdl_player.cpp) inicializa y libera SDL_AUDIO, gestiona dispositivo, conversión y bloqueo. Cerrar fuera del bloqueo antes de destruir el contexto. `ChannelPlayer<4>` reúne mezcla y dispositivo pero no expone el punto de cuantización posterior a la suma. |
+
+**Prueba de compatibilidad.** En `research/validation/im028a/`, `vectors.py` preparó ventanas de las muestras originales y `check.cpp` ejercitó el mezclador público en C++17 fuera del juego. Para cada byte s de SMP/FST, la columna k seleccionada da `(tabla[4*s+k]−128)/512` como float. Para SPC aislada corresponde `(s−128)/128`. Las cuatro aportaciones están acotadas y las fracciones son binarias exactas. La suma de Vortex no satura prematuramente. Al final se obtiene el índice DOS con `128 + floor(128 * salida)`. Truncar hacia cero cambiaría las fracciones negativas. En reproducción mono float el valor normalizado sería `floor(128 * salida)/128` antes de la conversión al dispositivo.
+
+Se usó un banco por caso para probar las ventanas, con canales libres para el silencio y longitudes reales de 13 en las dos colas. Se llamó a `render` con 137 y luego 263 marcos. Resultado de [las diez referencias](../systems/audio.md#validación-dosbox-x) con el código fuente seleccionado y también con `libvortex_audio.a` de `arch-021-metal-native`, **0 diferencias en 4 000 bytes**. La biblioteca local en `build/Release/_deps/vortex-build` no exportaba `Mixer::setBank`. Para IM-028B regenerar el destino desde la revisión seleccionada. `ctest --test-dir ../VortexEngine/build/arch-021-metal-native -R '^vortex_audio_'` pasó `vortex_audio_consumer` y `vortex_audio_sdl`. Se ha probado la aritmética de las ventanas y la API general. Quedan **PENDIENTES** la secuencia completa a tiempo real, la salida SDL de WoE y el final audible de SPC. La prueba no requiere cambios en Vortex.
+
+### Plan mínimo y aceptación de IM-028B
+
+Plan registrado en IM-028A. Véanse los [resultados y límites de IM-028B](#im-028b--audio-en-partida).
+
+1. Leer las entradas por nombre y validar tamaños y tabla fuera de la devolución de llamada. Conservar la identidad lógica aunque se compartan muestras idénticas. Contrastar las [245 filas](../reference/im028a-audio.csv), incluidos GE/GF, 08.SPC, los extremos de longitud y todo el prefijo SCRS. Probar datos truncados, clave inexistente, longitud no múltiplo de 400 y múltiplo exacto. No inferir un bucle de los metadatos.
+2. En los propietarios de cada evento recoger la clave, posición y DL con el orden original. [LevelScript](../../src/world/level_script.cpp) descartaba en IM-028A 2Ch, 37h y el séptimo operando de 15h. Mantener el orden respecto a la presentación y publicar solo si la operación se confirma. En [HudSession](../../src/app/hud_session.cpp) distinguir encolar 1Ah y presentar el mensaje. Probar un guion rechazado sin audio residual. Reutilizar las extracciones de [profile_roll](../../src/world/actor_decision.cpp) sin avanzar de nuevo el cursor aleatorio, también en silencio. Conectar puertas, pasos, disparos, impactos, actores, artefacto y avisos en la simulación, una vez por evento, independientemente de los dibujos.
+3. Aplicar las decisiones DOS en WoE y entregar órdenes a los canales Vortex. Verificar límites de coste 1/2, 7/8, 21/22 y 42/43, ambos sentidos, vertical, oblicuas, empates y A9 con puerta abierta y cerrada. Probar repetición, etiquetas distintas, igualdad de prioridad, rechazo, sustitución y FST en voces 0 y 3. Para SPC probar AL→DO, 07→07→11→12, agotamiento, retirada de B252 e interrupción de las cuatro voces. Comparar por separado 8798h/879Bh durante SPC antes de generalizar la exclusión.
+4. Usar `OutputStream` a 12 658 Hz y ganancia unidad con `ChannelMixer`. Conservar fronteras de 400 muestras aunque SDL solicite otro tamaño. Aplicar la cuantización final de WoE sin sumar canales en el juego. Evitar E/S, reservas y excepciones en el productor. Contrastar los diez bloques byte a byte antes del remuestreo, el avance de cursores, silencio B277, cambios de nivel, ausencia de dispositivo y cierre. Verificar las secuencias reales de 000 y combates con trazas DOS adicionales donde solo hay evidencia estática. Mantener separados los casos sin demostración auditiva y la ruta de altavoz.
+
+## IM-028B — Audio en partida
+
+**CONFIRMADO en la reconstrucción.** [Original y referencias DOS](../systems/audio.md) · [Inventario](../reference/im028a-audio.csv). Base WoE `9b7def0` en `arch-020-closure`. La revisión local de Vortex `8b8819e` seleccionada por `FETCHCONTENT_SOURCE_DIR_VORTEX` solo difiere en `.gitignore` del pin `814797f`. Autorrevisión **COMPLIANT** según VORTEX-ARCH-001, ARCH-021 y CPP-QUALITY-001. Sin cambios en el motor, excepciones ARCH-014 ni revisión independiente.
+
+[run](../../src/app/main.cpp) crea [GameAudio](../../src/app/game_audio.cpp) una vez antes de adjuntar el HUD. Las capturas de un solo fotograma omiten el dispositivo. [SoundBank](../../src/resources/sound_bank.cpp) usa el RSC de la partida y la tabla del EXE en 5F20h. Conserva los prefijos SCRS, valida longitudes, claves y duplicados y prepara 680 variantes mono de las 245 entradas. Cada SMP y FST aporta cuatro columnas, cada SPC una. El banco pasa al mezclador de Vortex. El productor trabaja con almacenamiento fijo, sin E/S de archivos ni referencias al nivel.
+
+Con autorización del propietario, la partida usa `ChannelMixer<4>` con `OutputStream` de Vortex. `ChannelPlayer<4>` se valida con SDL dummy y carece del punto de control necesario entre suma y salida. WoE ordena `ChannelCue` con `PlayOptions` sin bucle y aplica la admisión de 89A9h y 8654h bajo el bloqueo del flujo. Vortex suma los canales en orden 0–3. WoE aplica `floor(128 × salida) / 128` y conserva el resto de cada bloque de 400 muestras a 12 658 Hz. Una orden entre dos lecturas del mismo bloque afecta al siguiente. Vortex gestiona la conversión al dispositivo. La pérdida de foco pausa el flujo. Si falla la apertura, se registra el error y continúa la partida en silencio. El dispositivo sobrevive al cambio de nivel y a las presentaciones de victoria y derrota, y se cierra antes de destruir el banco y salir de SDL.
+
+| Origen | Integración y alcance |
+|---|---|
+| [Simulación](../../src/app/play_input.cpp) y [jugador](../../src/player/player_state.cpp) | Paso en el cambio de fase de marcha con A4=0 y clave A3 hexadecimal, disparo aceptado, artefacto S7, cambios F1–F7 e infrarrojo, daño y cruces de 4000h. El receptor de sesión vuelve a enlazarse al instalar otro nivel. |
+| [Nivel](../../src/world/level.cpp), [puertas](../../src/world/doors.cpp) y [movimiento](../../src/world/actor_motion.cpp) | `traceGridCells` y costes de A9 al emitir. Apertura manual desde el jugador, automática desde el contacto y cierre en 9Ch. Terna normal y sustitución del nivel 00B. |
+| [Actores](../../src/world/actor_decision.cpp) y [proyectiles](../../src/resources/projectile_catalog.cpp) | Reutiliza las extracciones de `profile_roll` y el contador de FS:0060. Disparo del actor, impacto por FS:57D7 o muerte por ficha +4, incluida la mina. Se conservan las reglas de daño y generación de objetos. |
+| [Guiones](../../src/world/level_script.cpp), [HUD](../../src/app/hud_session.cpp) y [películas](../../src/app/campaign_presentation.cpp) | 2Ch evalúa la posición al ejecutar y 37h solicita SPC. Se publica en orden tras confirmar el guion. 15h usa el séptimo operando, 1Ah espera a mostrar el mensaje, F0 acompaña al retrato. La presentación consulta los registros SND al avanzar de fotograma. |
+
+### Comprobación reproducible
+
+Con los originales de IM-028A, configurar CMake con `BUILD_TESTING=ON` y el checkout indicado. Situar las diez capturas privadas `*.dma` en `research/validation/im028a/` antes de configurar para activar la comparación directa. Sin capturas se comprueban las huellas de los mismos bloques. Ejemplo para la configuración local de Release desde la raíz.
+
+```sh
+cmake --build build/im027b/Release
+ctest --test-dir build/im027b/Release -V -R 'audio_|projectiles_'
+```
+
+- [audio_mix_dos](../../tests/game_audio.cpp) verificó 7 579 431 bytes de origen, 124 SMP, 21 FST, 100 SPC y 1 085 registros de nueve SND. Incluye datos malformados, muestras de longitud exacta, colas, prioridades, repetición, interrupción y pausa. Se comparó el productor de partida antes de SDL con [las diez ventanas de IM-028A](../systems/audio.md#validación-dosbox-x), una natural y nueve controladas. **4 000/4 000 bytes idénticos**, lecturas de 137 + 263 y colas de 13 según los cursores DOS.
+- [audio_events_dos](../../tests/audio_events.cpp) cubre los cuatro rangos espaciales y descarte, guiones confirmados y rechazados, puerta, marcha, ataque, impacto, modos, artefacto, escudo, AN/AL, conversación, aviso y SH en A3. [projectiles_cpu_dos y projectiles_metal](../../tests/projectiles.cpp) observan E3 y R7, el aviso 13 y el impacto E0 tras recargar el nivel, junto a las comprobaciones existentes de estado, cursores y píxeles CPU/Metal.
+- `audio_device_sdl` ejercitó `ChannelPlayer<4>` y la ruta de partida con apertura fallida, pausa, avance, cierre y reapertura. En Release se ejecutó la aplicación con vídeo dummy, render software, foco simulado, espacio cada 350 ms y salida a los 3,2 s. Con `SDL_AUDIO_DRIVER=disk` se obtuvieron 135 168 marcos F32LE a 44 100 Hz, canales iguales y 75 915 valores no nulos por canal. Con `im028-invalid` hubo aviso y salida normal. Estas medidas comprueban la entrega a SDL.
+- Base con avisos `-Wall -Wextra -Wpedantic` y Metal, 81/81 en Debug y Release. Release final 84/84. Debug 83/83 antes de añadir la prueba de eventos y 14/14 al repetir audio y regresiones afectadas con los últimos cambios. Debug CPU con ASan y UBSan 20/20 tras corregir en la prueba la vida útil del casco prestado al HUD. `clang-tidy` revisó las 17 unidades modificadas sin diagnósticos propios. Quedaron 16 advertencias en cabeceras SDL3. La compilación sin GPU conserva avisos de parámetros sin uso en pruebas ajenas.
+
+**Límites de IM-028B antes de la revisión funcional.** La igualdad es digital y se limita a las ventanas medidas. No acredita la temporización de una partida completa, el remuestreo de cada equipo, el DAC ni el altavoz físico. IM-028B entregaba silencio en la IRQ vacía de salida de SPC. IM-028C corrigió esa decisión. Si llega una señal directa durante SPC se reserva hasta que se libere la voz exclusiva. Es una decisión nativa cubierta con datos sintéticos, sin solapamiento real observado en DOS. A9 superior a Ah y la variante de puerta 6 quedan sin sonido demostrado. Faltan los contextos nativos de SL/SK y el lanzamiento por guion 1Fh. No se asigna un sonido universal de recogida, explosión o clic. Las claves sin llamador identificado, el altavoz de PC y la música de SND.BIN quedan fuera de esta integración. El análisis musical posterior figura en [IM-029A](#im-029a--música-original).
+
+## IM-028C — Revisión funcional del audio
+
+**No aceptada en la segunda escucha.** Comparación con las [secuencias de DOSBox-X](../systems/audio.md#im-028c--secuencias-en-dosbox-x). Base IM-028B local sobre WoE `9b7def0`. La compilación seleccionó Vortex `8b8819e` por la ruta de FetchContent. El commit difiere del pin `814797f` en la lista de exclusiones. El árbol del motor tenía además 28 archivos modificados y 15 nuevos de geometría, render, ejemplos, pruebas y documentación. Audio sin cambios.
+
+| Situación | IM-028B y causa | Resultado de IM-028C |
+|---|---|---|
+| Briefing 000 | Espacio confirma la espera. La segunda página pide AL y la restauración de H4 conserva esa voz. | Se conserva la secuencia verificada en DOS. En la aplicación sin entrada se reprodujeron AN y AL completas. Con dos pulsaciones, AN se interrumpió y AL siguió hasta agotarse. Una petición posterior de 01 sustituyó AL en una prueba aparte. |
+| Fin de SPC | Un único bloque se rellenaba con silencio al liberar la exclusividad. | [GameAudio](../../src/app/game_audio.cpp) alterna los dos destinos de 400 muestras. La IRQ vacía conserva su destino una sola vez. En dos ejecuciones Release con SDL dummy, hasta la muestra 186 000 solo cambiaron los bloques 127 600 y 184 800, con los datos de AN +116 400 y AL +50 000 respectivamente. |
+| Conversación 15h | Se enviaba una SPC ordinaria. 11 podía bloquear el diálogo. El aviso interrumpido seguía en su fase anterior. | [HudCommand](../../src/world/level_script.h) identifica 15h. [HudSession](../../src/app/hud_session.cpp) y la [ruta sin casco](../../src/app/play_input.cpp) lo comunican al mismo receptor. Bajo el bloqueo de salida se cancelan las voces y señales directas pendientes y se pide la nueva SPC. El port reúne en una operación el corte y la admisión posterior a la carga DOS. Al salir se reinicia la entrada y duración del aviso pendiente. |
+| Retrato | El índice de fotograma previo al avance se comparaba con 1. | F0 pasa de la segunda a la primera actualización al entrar y al salir. En la prueba con conversación se observó F0, AA, AH, F0, AA y después el F0 de salida. |
+| Impacto sobre el jugador | [Level](../../src/world/level.cpp) excluía al jugador de la emisión de impacto. La prueba anterior simulaba terreno. | El proyectil BFh de 005 emite G7/B2 al disparar y E3/F2 justo antes del daño en el subpaso 28. Una SPC de daño puede cortarlo. |
+| Frecuencia y solapamientos | Las órdenes provienen de la simulación y las transiciones de entrada. La salida avanza por demanda del dispositivo. | Sin cambios de prioridad. Con la misma entrada a 30, 60 y 144 FPS simulados coincidieron los ticks, clases, claves y etiquetas. Diez peticiones de paso, diez G0 separados por 120 ticks. DO/D6 y DC/94 pueden coincidir. En 009, tres usos de 2D dieron tres S7/FF. |
+
+**Autorrevisión ARCH-013/014, COMPLIANT.** Desde [run](../../src/app/main.cpp), CPU y GPU comparten la simulación y el receptor de sesión. El cambio de nivel conserva el dispositivo y vuelve a enlazar el nivel. Las películas siguen enviando señales directas al avanzar. Una captura de fotograma único omite la apertura. No se encontró una orden de vaciado general al restaurar H4 o instalar el nivel. WoE decide la secuencia y el destino DMA. `ChannelMixer<4>::replace`, `cues` y `render` ejecutan parada, inicio y mezcla. `OutputStream::withLock`, `feed`, `pause` y `close` coordinan control, entrega, pausa y destrucción antes del banco. No hay otra cola en la aplicación. Ninguna excepción nueva ni cambios en Vortex.
+
+**Validación.** En macOS, Release con avisos y Metal pasó 84/84. Debug con ASan y UBSan pasó los tres casos de audio y `projectiles_cpu_dos`. `clang-tidy` analizó nueve unidades sin diagnósticos propios. [Pruebas del productor](../../tests/game_audio.cpp) y [secuencias de partida](../../tests/audio_events.cpp) cubren las diez referencias originales (4 000 bytes), lecturas parciales, interrupción, cierre, bloqueo 11 con SH pendiente, briefing, aviso, paso, puerta, ataque e inventario. Repetir con `ctest --test-dir build/im028c/Release -R 'audio_|projectiles_' --output-on-failure`.
+
+Para medir la entrega, registrar las muestras mono F32 y el número de marcos de entrada pendientes justo antes de cada `SDL_PutAudioStreamData`. Comparar `128 + 128 × muestra` con los PCM originales. Con Metal y CoreAudio, Espacio a 1 655 y 2 497 ms desde la primera entrega. Se registraron 91 409 muestras en 311 solicitudes de 293–294, con hasta siete pendientes antes de cada entrega. El primer Espacio llegó con 21 162 ya entregadas. AL empezó en 21 200 y conservó sus 50 686 bytes, relleno y bloque de salida. En SDL dummy con foco simulado, pasaron 697 ms entre entregas durante una pausa de 700 ms y la secuencia de AL se mantuvo íntegra.
+
+**Límites.** Estas mediciones no incluyen la latencia posterior a la conversión ni una escucha comparativa. Los cuatro ticks por paso nativo y los intervalos variables de DOS producen distintas trayectorias y oportunidades de sonido aleatorio. No se ha establecido equivalencia temporal completa de I0 ni de los ataques en partida libre. Los avisos exclusivos pueden descartar órdenes espaciales. La prueba de FPS compara las órdenes, sin garantizar el mismo instante de entrega al dispositivo ante una parada del render. La animación específica de 15h sigue pendiente. IM-029 queda fuera del cambio.
+
+## IM-028D — Reproducción en tiempo real
+
+**Corrección parcial, aceptación abierta.** Misma base de WoE y Vortex que IM-028C. [Comprobaciones DOSBox-X](../systems/audio.md#im-028d--cierre-de-puertas-y-fin-de-dma). En `000-actor-door`, IM-028C emitía DC en el cambio a 9Ch dentro de `LevelDoors::sample_phase`. El actor todavía podía recuperar 20h en esa pasada. En SDL disk se admitieron 13 DC/94 entre 5,759 y 7,221 s. Los doce reinicios truncaron la muestra de 18 876 tras 1 200–2 000 marcos. La nueva prueba `actor_door` falló en ese código.
+
+[PlaySimulation](../../src/app/play_input.cpp) llama ahora a [Level::play_door_closures](../../src/world/doors.cpp) tras actores y proyectiles. Usa la pose actual, la cabecera y el estado final de cada grupo. Cero DC mientras el actor sostiene la puerta. Al quedar libre se observaron ocho solicitudes en unos 0,1 s tanto en disk como en CoreAudio. El original vuelve a pedir DC por pasada en 9Ch, cuatro veces en el control DOS con pasos de distinta duración. En ambas pruebas nativas el aviso exclusivo 11 interrumpió después DC, I6, I8 e I9. DC ya había avanzado 6 400 marcos.
+
+### Recorrido y puntos de medida
+
+1. CPU y Metal utilizan el receptor de sesión de [main](../../src/app/main.cpp). [GameAudio](../../src/app/game_audio.cpp) resuelve la muestra, admite o rechaza bajo el bloqueo del flujo, sustituye la voz y elimina duplicados por clave, clase y etiqueta. La reproducción empieza en cero sin bucle. Los cuatro mezcladores de Vortex avanzan en la preparación del bloque y liberan cada canal al agotarlo. Los marcos preparados aún se entregan aunque la voz ya se haya liberado.
+2. Cada 400 marcos mono a 12 658 Hz (31,60 ms), WoE alterna el destino y cuantiza a pasos de 1/128. Si la voz SPC ya terminó al empezar el bloque, se libera la exclusividad una vez y se conserva el destino alterno. En la siguiente preparación se mezcla de nuevo, también sin voces. El cursor de entrega solo cruza al siguiente bloque tras entregar los 400 marcos.
+3. `OutputStream::feed` pide el déficit de SDL en tramos de hasta 512 marcos y llama a `SDL_PutAudioStreamData`. Se midieron entradas de 293–294 y salidas de 1 024 marcos estéreo F32 a 44 100 Hz. Registrar antes y después del remuestreo con memoria acotada, vaciada al cerrar. En la traza de órdenes guardar tiempo monotónico, número de bloque, marcos entregados, clave, tipo, etiqueta, canal y máscaras de actividad y espera. Reconstruir las posiciones a partir de inicios y avances de 400, comprobar las máscaras y calcular cada byte con el inventario y la tabla del EXE. Se compara solo la parte entregada del último bloque.
+4. Reproducir la misma secuencia de lecturas y escrituras en un flujo SDL independiente. La primera lectura devuelve 1 000 marcos y se completa con 24 de silencio. Las siguientes devuelven 1 024. Tras limitar al intervalo F32 del dispositivo, el resultado coincide muestra a muestra con el postmix. El flujo de comprobación conserva hasta siete marcos de entrada antes de cada entrega y hasta 301 inmediatamente después (23,78 ms). El archivo de disk coincide con el postmix. Estas medidas terminan antes del DAC y no miden la latencia física.
+
+### Secuencias medidas
+
+Usar nivel 000, escala 2 y dos pulsaciones de Espacio hacia 1,65 y 2,49 s. En recorrido, ↑ entre 6,7 y 11,7 s, D entre 12,2 y 14,1 s, F2 a 14,15 s, Ctrl entre 15,6 y 20,1 s y ↑ entre 20,3 y 23,9 s. La variante con carga añade 80 ms en el sondeo de entrada del hilo principal durante intervalos alternos de tres segundos desde 7,2 s. La instrumentación es privada y temporal.
+
+| Controlador y escena | Solicitudes | Marcos mono pedidos y entregados | Bloques generados | Diferencias PCM |
+|---|---:|---:|---:|---:|
+| CoreAudio y Metal, puerta con actor | 667 | 196 044 | 491 | 0 |
+| CoreAudio y Metal, recorrido | 1 378 | 405 020 | 1 013 | 0 |
+| CoreAudio y Metal, recorrido con carga | 1 578 | 463 803 | 1 160 | 0 |
+| disk, puerta con actor | 627 | 184 287 | 461 | 0 |
+| dummy, recorrido | 1 106 | 325 074 | 813 | 0 |
+
+**Límite de la comparación.** La referencia PCM usa las órdenes admitidas por el port. En el recorrido normal, dos pares consecutivos no silenciosos coincidieron (255–256 y 284–285). En ambos se admitió I0/1E de nuevo tras 400 marcos. Hubo 64 inicios y 51 reinicios de I0, diez G0 y diez E0. Con carga, el par 374–375 también coincide con una orden de I0. En la puerta hubo 95 inicios de I6 y 74 reinicios con CoreAudio. DOS admite reinicios rápidos, pero la frecuencia de oportunidades de F340h con pasos nativos de cuatro ticks sigue sin equivalencia demostrada. La agrupación temporal de órdenes puede cambiar bajo carga. No se modificaron las prioridades, el reloj ni la política de SPC.
+
+**Comprobación de regresiones.** [Secuencias](../../tests/audio_events.cpp) cubre el enlace de puerta, la salida de 9Ch, cuatro transiciones entre 000 y 005, la continuidad de AL, entradas a 12/30/60/144 FPS y avisos. [Productor](../../tests/game_audio.cpp) comprueba cada muestra de un disparo aislado, 32 reinicios a 5 600 marcos, AL con un único bloque conservado, saturación, conversación y cancelación, reutilización y periodos prolongados de silencio. En el recorrido normal, tres de los diez disparos llegaron tras 5 600 de los 5 792 marcos de G0. El resto terminó. Con carga se registró un reinicio de E0 tras 4 800. No se demostró que estos cortes concretos difieran de DOS.
+
+Repetir con Release, GPU habilitada, checkout y capturas de IM-028B, mediante `ctest --test-dir build/im028d/Release --output-on-failure`. Se superaron 84/84, incluidos los 4 000 bytes originales. En Debug con ASan y UBSan pasaron 6/6 (audio, entrada y cambios de nivel en CPU y Metal). Sin diagnósticos propios en cinco unidades con clang-tidy. El ejecutable de Release sin trazas internas también entregó los 338 594 marcos solicitados en 1 152 llamadas de CoreAudio. Ocho ejecuciones alternas de cinco repeticiones de la misma prueba de cadencia en Release dieron medianas de 203,25 ms en IM-028C y 207,80 ms en IM-028D. La medida incluye construir los niveles.
+
+**Autorrevisión VORTEX-ARCH-001 y ARCH-021, COMPLIANT.** ARCH-013/014 mantiene una sola ruta de órdenes en juego, con los mismos propietarios y ciclo de vida de IM-028C. Sin modificaciones de Vortex, duplicación del mezclador en producción ni revisión independiente. El diagnóstico local temporal se ejecuta con `sh research/validation/im028d/play.sh` en la estación de prueba. Al salir normalmente deja hasta 120 s de PCM mono, postmix, WAV, solicitudes, voces y resumen en una carpeta privada nueva. Las posiciones de `audio.voices` se expresan en segundos de audio entregado y número de bloque. La posición dentro de una muestra se reconstruye con el inventario y se contrasta con el PCM y las máscaras. El reloj monotónico de los CSV permite distinguir pausas de interrupciones. Las capturas y el ejecutable instrumentado se mantienen fuera del repositorio.
+
+## IM-029A — Música original
+
+**Investigación completada, sin implementación musical.** [Controlador, partitura y escenas](../systems/music.md) · [Referencias por selector](../reference/im029a-music.csv). El objetivo es interpretar los datos originales directamente. El seguimiento del juego requiere conservar cursores de siete canales, fase del reloj, estado del sintetizador y control de volumen durante presentaciones y cambios de nivel.
+
+### Propiedad y capacidades disponibles
+
+Autorrevisión de VORTEX-ARCH-001, ARCH-013/014 y [ARCH-021](../../../VortexEngine/docs/arch-021.md) sobre WoE `9b7def0` con los cambios locales de IM-028A–D. [CMake](../../cmake/Vortex.cmake) fija `814797fd66406c80bc830dd9a282bb9d29205ba7`. El override de `build/im028d/Release` selecciona el hermano `8b8819ebe8f6f6a6c968841fa98e9c39022c81e2` (diferencia confirmada entre commits solo en .gitignore, 28 archivos modificados y 15 nuevos locales, sin cambios en audio). La fila histórica «Audio de W» de ARCH-021 precede a IM-028B.
+
+**COMPLIANT para la ruta existente examinada.** [CMakeLists](../../CMakeLists.txt) enlaza woe_resources con Vortex::Core y Vortex::Audio, y la aplicación con Vortex::AudioSDL. En [run](../../src/app/main.cpp), CPU y Metal comparten un GameAudio de sesión salvo captura de un fotograma. Carga SoundBank, abre la salida y conecta PlaySimulation::attach_audio a GameAudio::play. Si falla la apertura libera el propietario. [PlaySimulation](../../src/app/play_input.cpp) vuelve a enlazar el receptor al cambiar de nivel. La pérdida de foco llama a pause. [GameAudio](../../src/app/game_audio.cpp) usa el mismo produce en referencia sin dispositivo y en la salida. prepare_block conserva las reglas del juego y delega la mezcla de cuatro voces. close cierra la salida antes de liberar voces. El [orden de miembros](../../src/app/game_audio.h) mantiene vivo el contexto hasta cerrar el dispositivo. Sin mecanismos sustituidos, excepciones nuevas ni revisión independiente.
+
+| Propietario actual | Reutilización y límite para música |
+|---|---|
+| [Core](../../../VortexEngine/include/vortex/core/rational_time.h) | advanceFraction y elapsedTicks para cocientes y restos enteros. Las constantes PIT y la primera espera pertenecen al juego. |
+| [Audio](../../../VortexEngine/include/vortex/audio/mixer.h) y [ChannelMixer](../../../VortexEngine/include/vortex/audio/channel_pair.h) | Mixer y ChannelMixer reproducen muestras. MonoTrack permite preparar PCM finito. addSaturated suma muestras ya alineadas a igual frecuencia. No se encontró un sintetizador OPL ni coordinación continua entre fuentes con relojes distintos. |
+| [AudioSDL](../../../VortexEngine/include/vortex/audio/sdl_player.h) y [ejecutor](../../../VortexEngine/src/vortex/audio/sdl_player.cpp) | OutputStream::open admite un productor mono float a una frecuencia de origen. feed solicita fragmentos de hasta 512 marcos y llama a SDL_PutAudioStreamData. Reutilizar conversión final SDL, control para lotes ordenados bajo withLock, pause y close. startQueue es otro modo de alimentación del flujo. |
+
+**Recomendación de diseño pendiente de autorización.** WoE valida el recurso, decodifica órdenes y tablas, decide selección, continuidad, pausa y volumen, y especifica las escrituras FM con su orden temporal. Las operaciones reutilizables de programación temporal y síntesis por registro, conversión de frecuencia y mezcla entre fuentes corresponden a Vortex::Audio cuando sean necesarias. Vortex::AudioSDL conservaría la única salida y su ciclo de vida. No se requiere que el motor conozca SND.BIN, el nivel ni las reglas de SPC.
+
+Conservar la vía digital a 12 658 Hz, sus límites de 400 muestras y su cuantización antes de combinarla con FM. Mantener el sintetizador a su frecuencia propia, convertir las fuentes con fase persistente y mezclarlas a una frecuencia común. Evitar que FM consuma una de las cuatro voces, se cuantice como PCM de ocho bits o dependa de dibujar un fotograma. Distinguir la suspensión general por foco del control musical DOS. Medir ganancia y saturación por separado. Quedan por decidir la API común y el núcleo FM. Cualquier cambio en Vortex o dependencia requiere autorización previa.
+
+### Alternativas de síntesis
+
+| Opción | Precisión y coste a verificar | Portabilidad, licencia y mantenimiento |
+|---|---|---|
+| [ymfm](https://github.com/aaronsgiles/ymfm) | Primer candidato por su modelo explícito [YM3812](https://github.com/aaronsgiles/ymfm/blob/main/src/ymfm_opl.h) con escritura de registros, frecuencia y generación de muestras. Comparar ataques, envolventes y frecuencia con las capturas. Coste local sin medir. | C++14 compatible con el proyecto C++17. El proyecto contempla GCC, Clang y MSVC. [BSD-3-Clause](https://github.com/aaronsgiles/ymfm/blob/main/LICENSE). Revisar avisos, fijar revisión y limitar el adaptador a la interfaz de chip necesaria. |
+| [Nuked OPL3](https://github.com/nukeykt/Nuked-OPL3) | Contraste con el emulador configurado en DOSBox-X. Verificar modo compatible, retardos internos y diferencias de versión. [DOSBox-X](https://github.com/joncampbell123/dosbox-x/blob/master/src/dosbox.cpp) señala mayor coste de CPU para Nuked. | API C, LGPL-2.1 o posterior según la [cabecera](https://github.com/nukeykt/Nuked-OPL3/blob/master/opl3.h). Revisar distribución y enlace antes de elegirlo. Comprobar compilación y evitar doble remuestreo o doble retardo al usar WriteRegBuffered o GenerateResampled. |
+
+No se instaló ni se midió ninguna biblioteca. Antes de decidir, comparar la misma traza en Release en ARM64 y x86-64, medir CPU y duración máxima del callback con siete canales, cambios de programa, SPC y efectos, y comprobar disponibilidad de compilación y mantenimiento de cada revisión. Conservar pruebas tras cada actualización. La conversión a MIDI perdería el control directo de operadores y ataques. WAV, MP3 y OGG fijos tampoco resuelven la pausa sin reataque, los bucles independientes ni los cambios de nivel. Reservar las capturas para comparación.
+
+### Plan mínimo de IM-029B
+
+1. Validar en WoE el formato y los límites sobre la edición identificada. Comparar sin dispositivo las seis secuencias completas con el CSV, incluidos registros redundantes, fase inicial, volumen y reanudación. Exigir los mismos resultados con distintas divisiones de la demanda de audio.
+2. Presentar para aprobación el alcance del motor y de la biblioteca antes de incorporarlos. Validar el mecanismo genérico con datos sintéticos de otro consumidor y comprobar compatibilidad de Extremis. Comparar las dos alternativas con los mismos registros y tiempos, y medir los intervalos dentro de cada fila antes de decidir la fidelidad.
+3. Tras autorización, conectar la política musical a la sesión común y comprobar inicio, salto, transición, reentrada, opciones y cierre en las rutas existentes. Verificar FM aislada y con PCM, conservar los 4 000 bytes originales de IM-028A y las regresiones de efectos. Comparar CPU y Metal, salida sin dispositivo y dispositivo real, carga variable y escucha del propietario. No atribuir una escena al selector 1 mientras falte evidencia.
+
+## IM-029B — Reproducción musical nativa
+
+**Implementado. El propietario confirmó música durante la partida.** [Original DOS](../systems/music.md) · [Inventario y SHA-256](../reference/im029a-music.csv) · [API FM](../../../VortexEngine/docs/audio.md#optional-fm-synthesis). WoE `9b7def0` y Vortex `8b8819e`, ramas locales `arch-020-closure` con las modificaciones previas descritas en IM-029A. El pin publicado `814797f` carece de esta ampliación. Se ha conservado el pin y utilizado el checkout hermano mediante el override de FetchContent. El paquete FM evaluado tiene la huella de fuentes `9f3ac1672476b353df467e8d8136f041535c459396cab6dd9deeff16acf29ade`.
+
+### Ejecución
+
+Desde la raíz de WoE con los originales locales, CMake, SDL3 y las herramientas Metal disponibles, configurar y compilar en macOS con `cmake -S . -B build/im029b/release -DFETCHCONTENT_SOURCE_DIR_VORTEX="$PWD/../VortexEngine" -DVORTEX_ENABLE_FM=ON -DVORTEX_ENABLE_GPU=ON -DCMAKE_BUILD_TYPE=Release -DCMAKE_EXPORT_COMPILE_COMMANDS=ON -DCMAKE_CXX_FLAGS="-Wall -Wextra -Wpedantic" && cmake --build build/im029b/release -j6`. La primera configuración con FM descarga la revisión indicada abajo. La compilación local ya está preparada.
+
+```sh
+SDL_GPU_DRIVER=metal SDL_AUDIO_DRIVER=coreaudio ./build/im029b/release/WrathOfEarthRE --gpu --scale 2
+```
+
+- En IM-029B y en los diagnósticos directos, F10 recorre 250 → 0 → 25 → … → 250. Es un acceso nativo al comportamiento de opciones de 44E3. Una pulsación mantenida cuenta una vez. Cero libera las notas y congela la partitura. La pérdida de foco suspende toda la salida. Desde IM-030 el perfil interactivo reserva F10 para el menú y usa F11 para la música.
+- `--no-music` mantiene la ruta digital a 12 658 Hz. `--no-effects` omite el banco digital completo, incluidas las voces. `--music-only N` permite escuchar de forma aislada cualquiera de los seis selectores 0–5 hasta Ctrl+C. El selector 1 sigue sin escena asignada.
+- **Estado histórico anterior a IM-030.** La aplicación entra directamente en el nivel solicitado. El arranque del reloj conserva la espera inicial de 256 interrupciones incluso en esta entrada directa. No hay menú inicial, introducción completa, demo automática ni retorno interactivo al menú en el port actual. Pueden oírse la pieza 0 en audición y el reinicio antes de la derrota. Tras los créditos de victoria se envía la orden de retorno y el programa sale. No se han añadido escenas. Se usa de partida el volumen 250 de la edición de referencia. El port no lee ni modifica WOE.CFG.
+
+### Elección del sintetizador
+
+Se evaluaron [ymfm 7c14828](https://github.com/aaronsgiles/ymfm/tree/7c14828549bcfc0fde5347aa32518eb25386d68b) y [Nuked OPL3 267ec68](https://github.com/nukeykt/Nuked-OPL3/tree/267ec689abd2792469698a85bec1ebb4d57254ce) en macOS ARM64 con Clang, optimización O3. Para cada uno se tomaron los primeros 12 s de cada una de las seis trazas desde frío, cinco repeticiones alternando el orden, 72 s por repetición. Se midió tiempo de CPU del bucle de escritura y generación mediante clock(), excluyendo lectura, construcción y guardado. Memoria aproximada por instancia según sizeof más bytes solicitados por operator new al construir, sin contar el asignador, ejecutable, trazas ni búferes de medida. No equivale al RSS del proceso.
+
+| Núcleo | Frecuencia | Mediana de CPU por segundo generado | Estado por instancia | Similitud de envolvente / espectro al inicio de 0 |
+|---|---:|---:|---:|---|
+| ymfm YM3812 | 49 716 Hz | 2,020 ms | 10 760 B | 0,99999 / 0,99365 |
+| Nuked OPL3 compatible | 49 716 Hz | 9,597 ms | 20 960 B | 1,00000 / 0,99953 |
+
+Se eligió ymfm por el modelo específico YM3812, su coste, integración C++ y [licencia BSD de tres cláusulas](../../../VortexEngine/licenses/ymfm.txt). Nuked se aproximó más al espectro medido. Se utilizó exclusivamente para contraste local. La [declaración de Vortex](../../../VortexEngine/src/vortex/CMakeLists.txt) fija la revisión y verifica el archivo. [NOTICE](../../NOTICE) conserva el aviso. La opción de Vortex está desactivada por defecto. WoE solicita FM salvo desactivación expresa con `-DVORTEX_ENABLE_FM=OFF`. En una revisión antigua del motor se avisa y queda disponible la vía digital.
+
+### Propiedad y secuencia de ejecución
+
+**Autorrevisión VORTEX-ARCH-001, ARCH-013/014 y ARCH-021, COMPLIANT.** Sin cambios estructurales ni excepciones nuevas. Sin revisión independiente. Se examinó la ruta de [IM-029A](#propiedad-y-capacidades-disponibles) desde el consumidor hasta la liberación. La ampliación está dentro de Audio y reutiliza Core y AudioSDL. Las API de mezcla y salida existentes se mantienen.
+
+1. [Music](../../src/resources/music.cpp) lee SND.BIN y los doce selectores de WOE.EXE. Antes de abrir el dispositivo comprueba tamaño, punteros little-endian, programas y límites de las notas. Sigue listas, sustituciones y patrones hasta repetir el estado de decodificación por línea. Conserva el punto de repetición y las órdenes temporizadas. Los seis temas fijan una sola transposición global antes de la primera nota. Se rechazan ciclos sin tiempo, combinaciones fuera del banco y órdenes ajenas al inventario. Los límites de preparación y trabajo por fila corresponden a esta edición. No es un intérprete de código x86 ni de controladores arbitrarios.
+2. [run](../../src/app/main.cpp) abre una sesión común para CPU y Metal. El modo de captura de un fotograma sigue sin audio. [PlaySimulation](../../src/app/play_input.cpp) enlaza el nivel antes del briefing y conserva la pieza entrante durante los cambios de página. En 003 mantiene la saliente durante A3/A4/A9. enter_level envía la selección al instalar el destino. Reentrar en el mismo nivel conserva la posición y cambiar de nivel reinicia incluso el mismo selector. finish pide 0 al producirse el resultado, después de la secuencia de victoria o antes de la derrota.
+3. [GameAudio](../../src/app/game_audio.cpp) serializa las órdenes mediante OutputStream::withLock. En el productor, [FmSynth](../../../VortexEngine/src/vortex/audio/fm.cpp) aplica la cola de registros, genera FM y solicita el PCM bajo demanda. `vortex::advanceFraction` conserva la fase de PIT y de conversión. WoE recibe `1193182/4659` interrupciones por segundo, cuenta 256 y luego grupos de cinco, y suma el tempo módulo 256. No hay temporizador de renderizado para la música. Las escrituras conservan su orden. Se eligieron 49 µs por par como aproximación a los [32 intervalos medidos](../systems/music.md#interfaz-con-el-juego). La cola de 256 admite la ráfaga observada más larga de 103. La detección se reproduce como escrituras de inicialización, sin sondear hardware.
+4. La generación digital mantiene ChannelMixer<4>, SPC, 400 muestras y cuantización previa. El motor interpola PCM causalmente desde 12 658 Hz hasta 49 716 Hz con un marco de historia y conserva el resto entre callbacks. Se usan ganancias fijas 0,6 FM y 0,4 PCM para reservar margen, tomando como referencia la relación aproximada 1,5 entre el RMS FM de DOSBox-X y el sintetizador en la introducción. Es una decisión de mezcla nativa, pendiente de escucha. AudioSDL entrega un único flujo y SDL efectúa la conversión final. Sin archivos, asignaciones del secuenciador ni bloqueos adicionales en el productor. El cierre detiene el flujo antes de destruir el chip, y la reapertura lo reinicializa. Un recurso musical inválido se comunica sin impedir la reproducción de los efectos.
+
+### Comprobaciones y límites
+
+- Ejecutar `ctest --test-dir build/im029b/release --output-on-failure`. [music_dos](../../tests/music.cpp) reproduce las interrupciones y [contrasta](../../tests/music.py) las capturas temporales con las seis huellas de IM-029A. Coincidieron 494 138 escrituras ordenadas en 260 000 llamadas del controlador, incluidos al menos dos ciclos por selector. También se ensayan errores de formato, volumen, reanudación, primera espera y selección. En la prueba local prolongada se sintetizaron 252 656 439 marcos, unos 84 min 42 s. Tras cada bloque de hasta 983 marcos el recuento coincidió con `floor(marcos × 1193182 / (49716 × 4659))`. Ninguna escritura rechazada ni saturación. Picos absolutos sin ganancia de salida entre 0,390 y 0,525.
+- [audio_mix_dos](../../tests/game_audio.cpp) conserva los 4 000 bytes originales de diez bloques. Para cada pieza se comprobaron los primeros 12 s con entregas repartidas a 12 y 144 FPS y huellas propias de ymfm. Estas huellas detectan regresiones nativas. La prueba de mezcla compara cada marco con la suma independiente de FM y PCM durante AL, pasos y efectos simultáneos, pausa y cambio de nivel. [audio_events_dos](../../tests/audio_events.cpp) incluye 12, 30, 60 y 144 FPS, controles y cambios de nivel. [campaign_endings](../../tests/campaign_endings.cpp) comprueba las órdenes durante las transiciones y ambos finales en CPU y Metal.
+- Comparación acústica con las [capturas multipista de IM-029A](../systems/music.md#sonoridad-y-coexistencia-con-pcm). Retirar la ganancia nativa para comparar el chip, alinear por primer valor no nulo, interpolar a 48 kHz y tomar seis segundos. Similitud coseno de 60 RMS de 100 ms y de las magnitudes concatenadas de los bins 1–1023 de la FFT sobre los primeros 4 096 valores de cada ventana, con Hann. En producción, selector 0, RMS 2 833,86 frente a 4 246,11 en DOSBox-X y similitudes 0,99999 / 0,99363. En el briefing de 000, selector 4, se buscó la mejor alineación de envolvente en pasos de 10 ms entre 0 y 190 ms por la cola de la pieza anterior. A 50 ms de desplazamiento de la captura DOS, 0,98133 / 0,87584. Ese desplazamiento solo se aplicó al análisis. No hay igualdad de onda ni prueba sobre una tarjeta física.
+- Prueba de la aplicación con Metal, CoreAudio, foco e input de prueba, salto, movimiento y disparo durante 17 s. Se entregaron 845 824 de 845 824 marcos, sin fallos de entrega ni saturación, pico absoluto 0,407. También se probaron dummy y disk, con 208 896 y 210 944 marcos. La salida disk coincidió con la captura postmix. Es una medida digital previa al DAC. Se verificaron los seis selectores por línea de órdenes, las dos desactivaciones por separado y el silencio con ambas.
+- WoE Release pasó 85/85 frente a 84/84 antes del cambio. Debug con ASan y UBSan pasó los seis casos de audio, secuencias y finales. La variante sin FM pasó las cuatro pruebas de audio y secuenciador. Vortex con FM sin SDL pasó 40/40 y sin FM con SDL 46/46, incluido el cliente instalado. También se compiló y ejecutó [fm.cpp](../../../VortexEngine/tests/vortex/fm.cpp) fuera del árbol con solo el componente Audio instalado. Dos casos portables con sanitizadores. Extremis RE `1c1b5cd` con el checkout hermano pasó 5/5 con FM activada y desactivada, incluidas las pruebas de audio original, nativo y pasos. Clang con avisos y clang-tidy sin diagnósticos propios en las unidades afectadas. Los avisos de SDL3 y ymfm se separaron de los del proyecto. No se validaron otras plataformas.
+- Material local en `research/validation/im029b/`. Comparación en bench.cpp, compare.py, level.py, render.cpp y sus registros. Comprobación larga en drift.cpp y drift2.log. Capturas del dispositivo en live2-stats.log y los ficheros pre y postmix. Se mantienen privados los datos y las trazas. La revisión de propietario sigue pendiente.

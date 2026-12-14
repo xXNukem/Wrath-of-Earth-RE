@@ -1,8 +1,12 @@
 #pragma once
 
 #include "resources/sprites.h"
+
+#include <array>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
+#include <vector>
 
 namespace woe {
 class RscArchive;

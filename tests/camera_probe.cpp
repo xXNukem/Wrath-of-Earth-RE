@@ -1,6 +1,9 @@
 #include "geometry/camera.h"
 #include "world/level.h"
 #include "resources/rsc_archive.h"
+
+#include <cstdint>
+#include <filesystem>
 #include <iostream>
 
 int main(int argc, char** argv) {

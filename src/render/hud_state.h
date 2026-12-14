@@ -1,10 +1,12 @@
 #pragma once
 #include "player/player_state.h"
 #include "player/sonar.h"
+#include <vortex/core/graphics/grid_map.h>
 #include <array>
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace woe {
@@ -13,7 +15,9 @@ struct HudContact {
     int center, halfSize;
     bool friendly;
 };
-using HudPoint = std::array<int,2>;
+using HudPoint=vortex::MapCell;
+inline constexpr vortex::GridMap fullMap{{128,128},{64,64},{32,32},2};
+inline constexpr vortex::GridMap insetMap{{128,128},{16,16},{7,7},4};
 
 enum class HudTextInk : std::uint8_t { normal=0x31, alternate=0x35 };
 
@@ -24,10 +28,20 @@ struct WeaponSight;
 class ShadeTables;
 struct ItemCatalog;
 
+struct HudShortcuts {
+    enum Key { drop, use, clearMarks, mark, scan, radius, increase, decrease, interact, toggle, hold, count };
+    std::array<int, count> codes{};
+    std::array<std::string, count> names{};
+    bool modern{}, active{}, pinned{};
+    std::string action;
+};
+
 // Read-only presentation inputs. Text is the DOS glyph/control stream.
 // Message identity restarts a portrait even if the speaker is unchanged.
 // The message owner supplies the shared DOS random stream (2D44h).
 struct HudReadouts {
+    HudShortcuts shortcuts;
+    bool female{};
     HudMode mode = HudMode::search;
     const PlayerState* player{};
     const Sonar* sonar{};

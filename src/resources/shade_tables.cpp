@@ -2,6 +2,8 @@
 #include "resources/rsc_archive.h"
 
 #include <algorithm>
+#include <cstdint>
+#include <optional>
 #include <stdexcept>
 
 namespace woe {
@@ -30,15 +32,24 @@ ShadeTables::ShadeTables(RscArchive& archive) {
     }
 }
 
+vortex::IndexedLighting ShadeTables::lighting(bool infrared) const {
+    if (!infrared) return {selectors_, tables_};
+    // I_NORM:5417h selects GS:4000h + 256*t at every depth.
+    static constexpr auto thermal = [] {
+        std::array<std::array<std::uint8_t, 1>, 16> rows{};
+        for (unsigned t = 0; t < rows.size(); ++t) rows[t][0] = static_cast<std::uint8_t>(16 + t);
+        return rows;
+    }();
+    return {thermal, tables_};
+}
+
 std::optional<unsigned> ShadeTables::wall_table(unsigned a0, unsigned projected_scale) const {
-    if (a0 >= selectors_.size()) return std::nullopt;
-    return selectors_[a0][std::min(projected_scale, 127u)];
+    return lighting().resolve(a0,projected_scale).table;
 }
 
 std::optional<unsigned> ShadeTables::plane_table(unsigned a0, unsigned row) const {
     if (row >= 82) throw std::out_of_range("Plane shade row");
-    if (a0 >= selectors_.size()) return std::nullopt;
-    return selectors_[a0][row];
+    return lighting().resolve(a0,row).table;
 }
 
 std::uint8_t ShadeTables::translate(unsigned table, std::uint8_t texel) const {

@@ -1,8 +1,14 @@
-#include <vortex/core/graphics/indexed_blit.h>
 #include "resources/panorama.h"
+
 #include "resources/rsc_archive.h"
+
+#include <vortex/core/graphics/indexed_blit.h>
+
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <stdexcept>
+#include <vector>
 
 namespace woe {
 Panorama Panorama::load(const std::vector<std::uint8_t>& pcx, RscArchive& archive) {
@@ -44,10 +50,17 @@ Panorama Panorama::with_image(const std::vector<std::uint8_t>& pcx) const {
         vortex::blitIndexed(pixels,128,1,stride,{0,0,128,1},
                             pixels+512,128,1,stride,{0,0,128,1});
     }
+    // Reserve the unused column in the prepared texture for I_NORM:451Ah.
+    // Both skies stay resident across view switches.
+    constexpr int height = lead_rows + 82;
+    if (!vortex::fillIndexed(result.pixels_.data(), stride, height, stride,
+                             {infrared_column, 0, 1, height}, 0xc0))
+        throw std::runtime_error("Invalid infrared sky column");
     return result;
 }
 
 std::uint8_t Panorama::sample(unsigned heading, unsigned x, unsigned y) const {
+    if (x >= 256 || y >= 82) throw std::out_of_range("Panorama sample outside the viewport");
     const unsigned origin = (4095 - (heading & 4095)) >> 3;
     return pixels_.at(y * stride + origin + x / 2);
 }

@@ -1,17 +1,32 @@
+#include "test_check.h"
+#include "test_video.h"
 #include "app/campaign_replay.h"
+#include "play_fixture.h"
 #include "app/play_level.h"
+#include "resources/sound.h"
 #include "world/actor_decision.h"
-#include <fstream>
-#include <iostream>
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
+#include <SDL3/SDL_timer.h>
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
+#include <fstream>
+#include <initializer_list>
+#include <iostream>
+#include <optional>
+#include <stdexcept>
+#include <string>
+#include <string_view>
+#include <vector>
 
 namespace {
 using namespace woe;
-void require(bool ok,const char* message) {
-    if (!ok) throw std::runtime_error(message);
-}
+using woe_test::require;
 void crc_byte(std::uint32_t& value,std::uint8_t byte) {
     value^=byte;
     for (int bit=0;bit<8;++bit) value=(value>>1)^((value&1)?0xedb88320:0);
@@ -34,6 +49,13 @@ std::uint32_t crc(const CampaignStrip& strip) {
     return ~value;
 }
 void strips(RscArchive& archive) {
+    // Four empty VGA planes, then the palette marker and the four-byte repeat offset.
+    CampaignStrip empty(std::vector<std::uint8_t>(13, 0xff), false, {});
+    require(empty.next() && !empty.palette_changed() && !empty.next(), "Empty movie frame");
+    CampaignStrip truncated(std::vector<std::uint8_t>(12, 0xff), false, {});
+    woe_test::expect_rejection<std::runtime_error>(
+        [&] { truncated.next(); }, "Repeat offset consumed as a palette marker");
+
     struct Reference { const char* name; unsigned count; std::uint32_t first,seventeenth,last; };
     for (const auto& r:std::initializer_list<Reference>{
         {"A3",34,0x27f14819,0x30c906f3,0x27f14819},{"A4",236,0x5cbfcae4,0xa87a772f,0xb8836a2d},
@@ -47,6 +69,16 @@ void strips(RscArchive& archive) {
             if (count==17) require(crc(strip)==r.seventeenth,"Delta or scroll frame");
         }
         require(count==r.count && crc(strip)==r.last && !strip.next(),"End of campaign resource");
+    }
+}
+void check_page_lifetime(RscArchive& archive, const DefeatGraphics& original) {
+    // The animation must outlive a temporary source directory.
+    DefeatPage page(archive, DefeatGraphics(original));
+    std::vector<std::uint32_t> pixels(page.indices.size());
+    for (unsigned frame = 0; frame < dosDefeatPages.size(); ++frame) {
+        if (frame) page.draw_frame(frame - 1);
+        for (std::size_t i = 0; i < pixels.size(); ++i) pixels[i] = page.colors[page.indices[i]];
+        require(page_crc(pixels) == dosDefeatPages[frame], "Independent DE frame directory");
     }
 }
 void gates(const std::filesystem::path& dir) {
@@ -106,8 +138,7 @@ void combat(const std::filesystem::path& dir,CampaignReplay replay,bool metal) {
     PlayLevel play(dir,replay_level(replay),{},1,1,session,helmet.shared_bank());
     auto& sim=play.simulation;
     auto& level=play.assets.level;
-    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
+    auto& hud = woe_test::attach_hud(play, session, helmet.resources());
     std::uint64_t now=0;
     prepare_replay(replay,session,sim,level,now);
     bool struck=false;
@@ -134,8 +165,7 @@ void combat(const std::filesystem::path& dir,CampaignReplay replay,bool metal) {
     if (gpu) {
         play.scene.initialize_gpu(gpu->device.get());
         play.scene.render_gpu(gpu->world.colorTarget(),pose);
-        require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
-        gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),lit);
+        gpu->compare_overlay(helmet, lit);
     }
 #endif
     if (replay==CampaignReplay::suitHit) {
@@ -180,10 +210,7 @@ void combat(const std::filesystem::path& dir,CampaignReplay replay,bool metal) {
                 }
             }
 #ifdef WOE_GPU
-            if (gpu) {
-                require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
-                gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),pixels);
-            }
+            if (gpu) gpu->compare_overlay(helmet, pixels);
 #endif
         }
         c.presented();
@@ -210,9 +237,14 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
     if (metal) gpu.emplace(helmet);
 #endif
     PlayLevel play(dir,replay_level(replay),{},1,1,session);
+    if (replay == CampaignReplay::alternate003 && !skip)
+        check_page_lifetime(play.assets.archive(), helmet.resources().defeat);
     auto& sim=play.simulation;
-    auto& hud=play.hud.emplace(helmet.resources(),session.random,session.player,sim.sonar,play.assets.archive());
-    sim.attach_hud(hud);
+    std::vector<unsigned> music;
+    sim.attach_audio({}, [&](MusicCue cue, unsigned number) {
+        music.push_back(cue == MusicCue::title ? 0xffffu : number);
+    });
+    auto& hud = woe_test::attach_hud(play, session, helmet.resources());
     auto& level=play.assets.level;
     std::uint64_t now=0;
     sim.reset(now);
@@ -244,6 +276,8 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
             if (gpu) play.scene.render_gpu(gpu->world.colorTarget());
 #endif
         }
+        if (hud.campaign.active() && !sim.game_result() && level.number() != 4)
+            require(music.size() == 1, "Music restarted during outgoing presentation or credits");
         if (hud.campaign.active() && !hud.campaign.resource_name().empty() &&
             (movies.empty() || movies.back()!=hud.campaign.resource_name()))
             movies.push_back(hud.campaign.resource_name());
@@ -289,7 +323,7 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
             }
 #ifdef WOE_GPU
             if (gpu && (!hadPortrait || !(steps%239))) {
-                require(helmet.compose(gpu->overlay,gpu->world.colorTarget(),gpu->screen.colorTarget()),SDL_GetError());
+                gpu->draw_overlay(helmet);
                 gpu->compare(gpu->screen.colorTarget(),helmet.width(),helmet.height(),helmet.compose(world));
             }
 #endif
@@ -302,6 +336,8 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
     for (const auto& name:movies) std::cout<<" "<<name;
     std::cout<<"\n";
     require(steps<18000,"Sequence failed to finish");
+    const unsigned destination = replay == CampaignReplay::exit003 ? 4 : 0xffff;
+    require(music == std::vector<unsigned>{replay_level(replay),destination}, "Campaign music sequence");
     if (replay==CampaignReplay::exit003) {
         require(level.number()==4 && !sim.game_result() && hud.page.screen<0 && portraits==2,"H9 pages and restoration");
         require(movies==std::vector<std::string>{"A3","A4","A9"},"003 movie order");
@@ -337,9 +373,7 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
 int main(int argc,char** argv) try {
     if (argc<2 || argc>4) return 2;
     const bool metal=argc>=3 && std::string_view(argv[2])=="--metal";
-#ifdef WOE_GPU
-    if (metal) require(SDL_Init(SDL_INIT_VIDEO),SDL_GetError());
-#endif
+    TestVideo video(metal);
     if (argc==4) {
         std::ifstream references(argv[3],std::ios::binary);
         run(argv[1],CampaignReplay::alternate003,false,metal,&references);
@@ -356,8 +390,5 @@ int main(int argc,char** argv) try {
         run(argv[1],CampaignReplay::alternate003,true,metal);
         run(argv[1],CampaignReplay::finale00b,true,metal);
     }
-#ifdef WOE_GPU
-    if (metal) SDL_Quit();
-#endif
     return 0;
 } catch(const std::exception& e){std::cerr<<e.what()<<'\n';return 1;}

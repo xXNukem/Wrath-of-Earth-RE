@@ -1,0 +1,112 @@
+#include "localization/catalog.h"
+
+#include <string>
+#include <string_view>
+#include <utility>
+
+namespace woe::localization {
+std::string ui(Language language, std::string_view source) {
+    // Owned interface labels only. Save names and dynamic values bypass this table.
+    static constexpr std::pair<std::string_view,std::string_view> labels[]{
+        {"Forward 2","Avanzar 2"}, {"Back 2","Retroceder 2"}, {"Compact HUD","Visor compacto"},
+        {"MOVEMENT","Movimiento"}, {"COMBAT","Combate"}, {"INTERACTION","Interacción"},
+        {"INVENTORY","Inventario"}, {"WEAPONS","Armamento"}, {"AUTOMAP","Automapa"},
+        {"SONAR","Sonar"}, {"SUIT SYSTEMS","Sistemas del traje"}, {"INSTRUMENTS","Instrumentos"},
+        {"KEY IN USE OR INVALID","Tecla ocupada o no válida"}, {"HUD interaction","Control del visor"},
+        {"Previous weapon","Arma anterior"}, {"Next weapon","Arma siguiente"},
+        {"Weapon up","Arma arriba"}, {"Weapon down","Arma abajo"},
+        {"Previous slot","Casilla ant."}, {"Next slot","Casilla sig."},
+        {"Slot up","Casilla arriba"}, {"Slot down","Casilla abajo"},
+        {"Confirm item","Usar objeto"}, {"Use item 2","Usar objeto 2"}, {"Drop item 2","Dejar objeto 2"},
+        {"Previous system","Sistema ant."}, {"Next system","Sistema sig."},
+        {"System up","Sistema arriba"}, {"System down","Sistema abajo"},
+        {"Pan left","Mapa izq."}, {"Pan right","Mapa dcha."}, {"Pan up","Mapa arriba"},
+        {"Pan down","Mapa abajo"}, {"More range","Más radio"}, {"Less range","Menos radio"},
+        {"More range 2","Más radio 2"}, {"Less range 2","Menos radio 2"},
+        {"Open","Abrir"}, {"Activate","Activar"}, {"Use","Usar"}, {"Drop","Dejar"},
+        {"Mark","Marcar"}, {"Scan","Sonar"}, {"HUD active","Visor activo"}, {"Radius","Radio"},
+        {"Plus","Más"}, {"Minus","Menos"}, {"Key","Tecla"},
+        {"RESUME GAME","Continuar"}, {"GAME OPTIONS","Opciones"}, {"NEW GAME","Nueva partida"},
+        {"SAVE GAME","Guardar partida"}, {"LOAD GAME","Cargar partida"}, {"QUIT GAME","Abandonar partida"},
+        {"INTRO SEQUENCE","Introducción"}, {"QUIT TO DOS","Salir del juego"}, {"CANCEL","Cancelar"},
+        {"MALE","Hombre"}, {"FEMALE","Mujer"}, {"EASY","Fácil"}, {"STANDARD","Normal"},
+        {"DIFFICULT","Difícil"}, {"CONTROLS","Controles"}, {"VIDEO OPTIONS","Opciones de vídeo"},
+        {"MUSIC ","Música "}, {"SOUND FX ","Efectos "}, {"INTRO ON","Introducción: sí"},
+        {"INTRO OFF","Introducción: no"}, {"LANGUAGE","Idioma"}, {"EXIT","Volver"},
+        {"SUBTITLES: ON","Subtítulos: sí"}, {"SUBTITLES: OFF","Subtítulos: no"},
+        {"ORIGINAL","Original"}, {"AUTO","Auto"},
+        {"CONTROL SCHEME: MODERN","Control: moderno"}, {"CONTROL SCHEME: CLASSIC","Control: clásico"},
+        {"ASSIGN CONTROLS","Asignar controles"}, {"MOUSE ","Sensib. ratón "},
+        {"RESTORE DEFAULTS","Restablecer"}, {"PREVIOUS","Anterior"}, {"NEXT","Siguiente"},
+        {"DEFAULTS","Restablecer"}, {"PRESS KEY OR BUTTON","Pulsa tecla o botón"},
+        {"INVALID KEY","Tecla no válida"}, {"SETTINGS NOT SAVED","Error al guardar ajustes"},
+        {"ASPECT  ","Formato  "}, {"SIZE  ","Resolución  "}, {"MAX ","Máx. "},
+        {"RENDERER  AUTO","Motor  Auto"}, {"RENDERER  VORTEX CPU","Motor  Vortex CPU"},
+        {"RENDERER  VORTEX GPU","Motor  Vortex GPU"}, {"VSYNC  ON","Sincr. vertical: sí"},
+        {"VSYNC  OFF","Sincr. vertical: no"}, {"FOV  ","Campo visual  "},
+        {"FOV  ORIGINAL","Campo visual original"}, {"HELMET FRAME: ON","Marco del casco: sí"},
+        {"HELMET FRAME: OFF","Marco del casco: no"}, {"FULLSCREEN","Pantalla completa"},
+        {"WINDOW","Ventana"}, {"ENTER NAME","Introduce un nombre"}, {"LOADING ","Cargando "},
+        {"DISPLAY ERROR","Error de vídeo"}, {"SAVE FAILED","Error al guardar"},
+        {"CANNOT LOAD GAME","Error al cargar partida"}, {"EMPTY","Vacía"}, {"DAMAGED","Dañada"},
+        {"Move forward","Avanzar"}, {"Back or scan","Retroceder o sonar"}, {"Strafe left","Paso izq."},
+        {"Right or drop","Dcha. o dejar"}, {"Turn left","Girar izq."}, {"Turn right","Girar dcha."},
+        {"Forward or up","Avanzar o subir"}, {"Back or down","Atrás o bajar"}, {"Run","Correr"},
+        {"Run 2","Correr 2"}, {"Strafe","Paso lateral"}, {"Strafe 2","Paso lateral 2"},
+        {"Interact","Interactuar"}, {"Fire","Disparar"}, {"Fire 2","Disparar 2"}, {"Talk","Hablar"},
+        {"Pick up","Recoger"}, {"Use item","Usar objeto"}, {"HUD modifier","Mod. visor"},
+        {"Search","Exploración"}, {"Attack","Ataque"}, {"Weapons","Armamento"},
+        {"Inventory","Inventario"}, {"Systems","Sistemas"}, {"Automap","Automapa"},
+        {"Power save","Ahorro energía"}, {"Infrared","Infrarrojos"}, {"Last message","Último mensaje"},
+        {"Music","Música"}, {"Contrast up","Más contraste"}, {"Contrast down","Menos contraste"},
+        {"Next panel","Panel sig."}, {"Prev panel","Panel ant."}, {"Map mark","Marcar mapa"},
+        {"Map clear","Borrar marcas"}, {"Map center","Centrar mapa"}, {"Center 2","Centrar 2"},
+        {"Sonar range","Radio del sonar"}, {"HUD primary","Visor 1"}, {"HUD secondary","Visor 2"},
+        {"Menu","Menú"}, {"Pause","Pausa"}, {"Move back","Retroceder"}, {"Strafe right","Paso dcha."},
+        {"Map scan","Sonar"}, {"Drop item","Dejar objeto"}, {"Hold cursor","Mantener cursor"},
+        {"Left","Izq."}, {"Right","Dcha."}, {"Up","Arriba"}, {"Down","Abajo"}, {"Space","Espacio"},
+        {"Left Shift","Mayús I"}, {"Right Shift","Mayús D"}, {"Left Alt","Alt I"}, {"Right Alt","Alt D"},
+        {"Left Ctrl","Ctrl I"}, {"Right Ctrl","Ctrl D"}, {"PageUp","Re Pág"}, {"PageDown","Av Pág"},
+        {"Home","Inicio"}, {"Insert","Insert"}, {"Delete","Supr"}, {"Backspace","Retroceso"},
+        {"Return","Intro"}, {"Escape","Esc"}, {"CapsLock","Bloq Mayús"}, {"End","Fin"},
+        {"Mouse 1","Ratón 1"}, {"Mouse 2","Ratón 2"}, {"Mouse 3","Ratón 3"},
+        {"Mouse 4","Ratón 4"}, {"Mouse 5","Ratón 5"}, {"PrintScreen","Impr Pant"}, {"ScrollLock","Bloq Despl"}, {"Numlock","Bloq Num"},
+        {"NonUSBackslash","Barra inv."}, {"Application","Aplicación"}, {"Power","Encendido"},
+        {"Execute","Ejecutar"}, {"Help","Ayuda"}, {"Select","Elegir"}, {"Stop","Parar"},
+        {"Again","Repetir"}, {"Undo","Deshacer"}, {"Cut","Cortar"}, {"Copy","Copiar"},
+        {"Paste","Pegar"}, {"Find","Buscar"}, {"Mute","Silencio"}, {"VolumeUp","Subir vol."},
+        {"VolumeDown","Bajar vol."}, {"AltErase","Borr. alt."}, {"SysReq","Pet Sis"},
+        {"Cancel","Cancelar"}, {"Clear","Borrar"}, {"Prior","Anterior"}, {"Separator","Separador"},
+        {"Out","Salida"}, {"Clear / Again","Borr. repetir"}, {"Front","Frontal"},
+        {"ThousandsSeparator","Sep. miles"}, {"DecimalSeparator","Sep. dec."}, {"CurrencyUnit","Moneda"},
+        {"CurrencySubUnit","Fracción"}, {"Left GUI","Sistema I"}, {"Right GUI","Sistema D"},
+        {"ModeSwitch","Modo"}, {"Sleep","Suspender"}, {"Wake","Activar"}, {"ChannelUp","Canal sig."},
+        {"ChannelDown","Canal ant."}, {"MediaPlay","Reproducir"}, {"MediaPause","Pausa"},
+        {"MediaRecord","Grabar"}, {"MediaFastForward","Avanzar"}, {"MediaRewind","Rebobinar"},
+        {"MediaTrackNext","Pista sig."}, {"MediaTrackPrevious","Pista ant."}, {"MediaStop","Detener"},
+        {"Eject","Expulsar"}, {"MediaPlayPause","Repr. pausa"}, {"MediaSelect","Multimedia"},
+        {"AC New","Nuevo"}, {"AC Open","Abrir"}, {"AC Close","Cerrar"}, {"AC Exit","Salir"},
+        {"AC Save","Guardar"}, {"AC Print","Imprimir"}, {"AC Properties","Propiedades"},
+        {"AC Search","Buscar"}, {"AC Home","Inicio web"}, {"AC Back","Atrás"}, {"AC Forward","Adelante"},
+        {"AC Stop","Detener"}, {"AC Refresh","Actualizar"}, {"AC Bookmarks","Favoritos"},
+        {"SoftLeft","Aux. izq."}, {"SoftRight","Aux. dcha."}, {"Call","Llamar"}, {"EndCall","Colgar"},
+        {"Enter","Intro"}, {"ClearEntry","Borrar"}, {"Binary","Binario"}, {"Octal","Octal"},
+        {"Hexadecimal","Hex."}, {"MemStore","Mem."}, {"MemRecall","Leer mem."}, {"MemClear","Borr. mem."},
+        {"MemAdd","Sum. mem."}, {"MemSubtract","Rest. mem."}, {"MemMultiply","Mult. mem."},
+        {"MemDivide","Div. mem."}, {"+/-","Signo"}, {"= (AS400)","Igual AS400"}, {"+","Más"},
+        {"=","Igual"}, {"[","Corch. I"}, {"]","Corch. D"}, {"{","Llave I"}, {"}","Llave D"},
+        {"/","Barra"}, {"\\","Barra inv."}, {"#","Almohadilla"}, {";","Punto coma"},
+        {"`","Grave"}, {"*","Asterisco"}, {"^","Circunflejo"}, {"%","Porcentaje"},
+        {"<","Menor"}, {">","Mayor"}, {"&","Et"}, {"&&","Doble et"}, {"|","Barra vert."},
+        {"||","Doble barra"}, {"@","Arroba"},
+    };
+    if (language == Language::spanish) {
+        for (const auto& pair : labels) if (pair.first == source) return std::string(pair.second);
+        if (source.substr(0,7) == "Select ") return "Elegir " + std::string(source.substr(7));
+        if (source.substr(0,7) == "Keypad ") return "Num " + ui(language,source.substr(7));
+        if (source.substr(0,9) == "Language ") return "Idioma " + std::string(source.substr(9));
+        if (source.substr(0,14) == "International ") return "Int. " + std::string(source.substr(14));
+    }
+    return std::string(source);
+}
+}

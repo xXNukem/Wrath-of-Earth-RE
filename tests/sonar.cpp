@@ -1,24 +1,38 @@
+#include "test_check.h"
+#include "reference_digest.h"
 #include "player/sonar.h"
 #include "player/player_state.h"
 #include "resources/game_random.h"
 #include "resources/rsc_archive.h"
 #include "render/level_assets.h"
 #include "render/level_renderer.h"
+
 #include <algorithm>
+#include <array>
+#include <cstdint>
+#include <exception>
+#include <filesystem>
 #include <iostream>
+#include <limits>
 
 namespace {
-void require(bool ok,const char* why) { if (!ok) throw std::runtime_error(why); }
+using woe_test::require;
 template<class Read> std::uint64_t digest(Read cell) {
-    std::uint64_t h=0xcbf29ce484222325ULL;
+    woe_test::Digest hash;
     for (unsigned y=0;y<128;++y) for (unsigned x=0;x<128;++x)
-        h=(h^cell(x,y))*0x100000001b3ULL;
-    return h;
+        hash.byte(cell(x, y));
+    return hash.value;
 }
 }
 int main(int argc,char** argv) try {
     using namespace woe;
     if (argc!=2) return 2;
+    Sonar limits;
+    limits.adjust(-9);
+    require(limits.radius() == 8, "Backwards wrap beyond one radius cycle");
+    limits.adjust(1);
+    limits.adjust(std::numeric_limits<int>::max());
+    require(limits.radius() == 8, "Large radius step");
     const std::filesystem::path dir=argv[1];
     auto assets=LevelAssets::load(dir);
     auto& level=assets.level;
@@ -33,6 +47,7 @@ int main(int argc,char** argv) try {
     RscArchive archive(dir/"WOE.RSC");
     const auto bytes=archive.read("N_SETUP.DRV",0xd623,1024);
     std::array<std::uint8_t,1024> table;
+    require(bytes.size() == table.size(), "Incomplete DOS random table");
     std::copy(bytes.begin(),bytes.end(),table.begin());
     GameRandom random(table,0);
     for (unsigned scale=1;scale<=5;++scale) {

@@ -1,13 +1,20 @@
 #include "resources/hud_resources.h"
+#include "resources/dos_data.h"
 #include "resources/rsc_archive.h"
 
 #include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <string>
 
 namespace woe {
 namespace {
+using dos_data::fs_base;
+
 void read_setup_graphics(RscArchive& archive, HudResources& hud) {
     const auto setup = archive.read("N_SETUP.DRV", 0, 0x10000);
     constexpr unsigned glyphs = 0xde63, widths = 0xe1d3;
@@ -20,16 +27,17 @@ void read_setup_graphics(RscArchive& archive, HudResources& hud) {
         std::copy_n(setup.begin() + glyphs + 20*i, 20, glyph.columns.begin());
     }
 
-    const auto word = [&](unsigned pos) { return unsigned(setup[pos]) | (unsigned(setup[pos+1]) << 8); };
     constexpr unsigned cursor_base = 0xb282; // GS destination in N_SETUP:F171h.
     for (unsigned i = 0; i < hud.cursor_regions.size(); ++i) {
         const unsigned pos = 0x536f + 12*i;
-        const auto address = word(pos+8) | (std::uint32_t(word(pos+10)) << 16);
+        const auto address = dos_data::dword(setup, pos + 8);
         if (address < cursor_base || (address-cursor_base) % 256 ||
             (address-cursor_base) / 256 >= hud.cursors.size())
             throw std::runtime_error("Invalid HUD cursor pointer");
         auto& region = hud.cursor_regions[i];
-        region = {word(pos), word(pos+2), word(pos+4), word(pos+6), (address-cursor_base) / 256};
+        region = {dos_data::word(setup, pos), dos_data::word(setup, pos + 2),
+                  dos_data::word(setup, pos + 4), dos_data::word(setup, pos + 6),
+                  (address - cursor_base) / 256};
         if (region.left > region.right || region.top > region.bottom ||
             region.right >= HudScreen::width || region.bottom >= HudScreen::height)
             throw std::runtime_error("Invalid HUD cursor rectangle");
@@ -46,48 +54,57 @@ void read_setup_graphics(RscArchive& archive, HudResources& hud) {
         std::copy_n(setup.begin() + 0x5cdb + 12*i, 12, hud.compass[i].begin());
 }
 
-void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources& hud) {
-    std::ifstream exe(reference_exe, std::ios::binary);
-    exe.seekg(0x14d66); // FS:53A6h, 53ABh and 53BCh.
-    auto read = [&](auto& ramp) {
-        if (!exe.read(reinterpret_cast<char*>(ramp.data()), ramp.size()))
-            throw std::runtime_error("Incomplete WOE.EXE gauge colors");
-    };
-    read(hud.gauge_colors);
-    read(hud.cell_high_colors);
-    read(hud.cell_low_colors);
-    // FS segment in the reference MZ image. Strings contain glyph IDs, FDh
-    // spacing and an FFh terminator. Keep the coordinate templates intact.
-    constexpr unsigned fs = 0xf9c0;
-    exe.seekg(fs+0x181d);
-    for (auto& offset:hud.defeat.frames) {
-        const int lo=exe.get(),hi=exe.get();
-        if (hi<0) throw std::runtime_error("Incomplete DE frame directory");
-        offset=lo+(hi<<8);
-    }
+template<std::size_t N>
+void read_table(std::ifstream& exe, std::array<std::uint8_t, N>& bytes,
+                const char* error = "Incomplete WOE.EXE gauge colors") {
+    if (!exe.read(reinterpret_cast<char*>(bytes.data()), bytes.size()))
+        throw std::runtime_error(error);
+}
+
+std::uint16_t read_offset(std::ifstream& exe, const char* error) {
+    std::array<std::uint8_t, 2> bytes;
+    read_table(exe, bytes, error);
+    return dos_data::word(bytes, 0);
+}
+
+void read_colors(std::ifstream& exe, HudResources& hud) {
+    exe.seekg(fs_base + 0x53a6); // Contiguous gauge ramps at 53A6h, 53ABh and 53BCh.
+    read_table(exe, hud.gauge_colors);
+    read_table(exe, hud.cell_high_colors);
+    read_table(exe, hud.cell_low_colors);
+
+    exe.seekg(fs_base + 0x181d);
+    for (auto& offset : hud.defeat.frames)
+        offset = read_offset(exe, "Incomplete DE frame directory");
     // 0910h and 092Eh install the WO and DE colors in one VGA palette.
     auto* defeatPalette=reinterpret_cast<char*>(&hud.defeat.palette);
-    exe.seekg(fs+0x184f);
-    exe.read(defeatPalette+0x180,0x180);
-    exe.seekg(fs+0x1bdc);
+    exe.seekg(fs_base + 0x184f);
+    if (!exe.read(defeatPalette + 0x180, 0x180)) throw std::runtime_error("Incomplete DE palette");
+    exe.seekg(fs_base + 0x1bdc);
     if (!exe.read(defeatPalette+0x33,0xa0)) throw std::runtime_error("Incomplete DE palette");
-    exe.seekg(fs+0xa1); // DAC uploaded by 4D2Ch before each scroll.
+    exe.seekg(fs_base + 0xa1); // DAC uploaded by 4D2Ch before each scroll.
     if (!exe.read(reinterpret_cast<char*>(hud.scrollPalette.data()),768))
         throw std::runtime_error("Incomplete campaign scroll palette");
     for (unsigned i=0;i<hud.contrastRamps.size();++i) {
-        exe.seekg(fs + 0x1dce + 2*i);
-        const int lo=exe.get(),hi=exe.get();
-        if (lo<0 || hi<0) throw std::runtime_error("Incomplete contrast directory");
-        exe.seekg(fs+lo+(hi<<8));
-        read(hud.contrastRamps[i]);
+        exe.seekg(fs_base + 0x1dce + 2*i);
+        const auto offset = read_offset(exe, "Incomplete contrast directory");
+        exe.seekg(fs_base + offset);
+        read_table(exe, hud.contrastRamps[i]);
     }
+}
+
+void read_active_areas(std::ifstream& exe, HudResources& hud) {
     auto areas=[&](unsigned address, auto& output, unsigned count) {
-        exe.seekg(fs+address);
+        exe.seekg(fs_base + address);
         for (unsigned i=0;i<count;++i) {
             std::array<std::uint8_t,12> record;
-            read(record);
-            const auto word=[&](int n){return unsigned(record[n]) | unsigned(record[n+1])<<8;};
-            output.push_back({word(0),word(2),word(4),word(6),static_cast<HudAction>(word(8)),record[10],record[11]});
+            read_table(exe, record);
+            vortex::input::PointerTrigger trigger;
+            trigger.releaseOnly=record[10]!=0;
+            if (record[11]!=255) trigger.event=record[11];
+            output.push_back({dos_data::word(record, 0), dos_data::word(record, 2),
+                              dos_data::word(record, 4), dos_data::word(record, 6),
+                              static_cast<HudAction>(dos_data::word(record, 8)), trigger});
         }
     };
     areas(0x1d2b,hud.sharedAreas,12);
@@ -95,23 +112,26 @@ void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources&
     areas(0x4eb9,hud.weaponAreas,7);
     areas(0x4f0f,hud.systemAreas,8);
     areas(0x4e4b,hud.mapAreas,9);
+}
+
+// Strings contain glyph IDs, FDh spacing and an FFh terminator.
+// Keep the coordinate templates intact.
+void read_labels(std::ifstream& exe, HudResources& hud) {
     auto label = [&](unsigned address) {
-        exe.seekg(fs+address);
+        exe.seekg(fs_base + address);
         HudResources::Text result;
         for (int i=0; i<128; ++i) {
             const int c=exe.get();
             if (c==255) return result;
-            if (c<0 || (c>=44 && c<252)) throw std::runtime_error("Invalid HUD text resource");
+            if (!dos_data::text_code(c)) throw std::runtime_error("Invalid HUD text resource");
             result.push_back(static_cast<std::uint8_t>(c));
         }
         throw std::runtime_error("Unterminated HUD text resource");
     };
     auto labels=[&](unsigned directory, auto& names) {
         for (unsigned i=0;i<names.size();++i) {
-            exe.seekg(fs+directory+2*i);
-            const int lo=exe.get(),hi=exe.get();
-            if (lo<0 || hi<0) throw std::runtime_error("Incomplete HUD label directory");
-            names[i]=label(lo+(hi<<8));
+            exe.seekg(fs_base + directory+2*i);
+            names[i] = label(read_offset(exe, "Incomplete HUD label directory"));
         }
     };
     labels(0x5011,hud.modeNames);
@@ -135,18 +155,21 @@ void read_gauge_colors(const std::filesystem::path& reference_exe, HudResources&
     unsigned i=0;
     for (auto address : {0x50bc,0x50ae,0x50be,0x50b3,0x50c0,0x50b7})
         hud.mapCommands[i++]=label(address);
-    exe.seekg(fs+0x4d35);
-    read(hud.panelOpen);
-    read(hud.panelClose);
-    exe.seekg(fs+0x57a8);
-    read(hud.panelNext);
-    exe.seekg(fs+0x4d14);
-    read(hud.panelShift);
+}
+
+void read_animation_tables(std::ifstream& exe, HudResources& hud) {
+    exe.seekg(fs_base + 0x4d35);
+    read_table(exe, hud.panelOpen);
+    read_table(exe, hud.panelClose);
+    exe.seekg(fs_base + 0x57a8);
+    read_table(exe, hud.panelNext);
+    exe.seekg(fs_base + 0x4d14);
+    read_table(exe, hud.panelShift);
     for (const auto* table:{&hud.panelOpen,&hud.panelClose,&hud.panelNext})
         for (auto v:*table) if (v>=11) throw std::runtime_error("Invalid HUD panel phase");
     for (auto shift:hud.panelShift) if (shift>8) throw std::runtime_error("Invalid HUD panel height");
-    exe.seekg(fs+0x2ba6);
-    read(hud.blinkFrames);
+    exe.seekg(fs_base + 0x2ba6);
+    read_table(exe, hud.blinkFrames);
     if (std::any_of(hud.blinkFrames.begin(),hud.blinkFrames.end(),[](auto n){return n>=7;}))
         throw std::runtime_error("Invalid HUD portrait sequence");
 }
@@ -179,7 +202,11 @@ HudResources HudResources::load(RscArchive& archive, const std::filesystem::path
 
     hud.bank = HudBank::load(archive);
     read_setup_graphics(archive, hud);
-    read_gauge_colors(reference_exe, hud);
+    std::ifstream exe(reference_exe, std::ios::binary);
+    read_colors(exe, hud);
+    read_active_areas(exe, hud);
+    read_labels(exe, hud);
+    read_animation_tables(exe, hud);
     read_portraits(archive, hud);
     return hud;
 }

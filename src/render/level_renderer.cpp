@@ -1,8 +1,11 @@
 #include "render/level_renderer.h"
-#include "render/walls/wall_pass.h"
+#include "render/walls/primary_walls.h"
 #include "render/planes/horizontal_planes.h"
 #include "render/level_assets.h"
 #include "resources/hud_bank.h"
+#include "resources/texture_library.h"
+#include "world/level_script.h"
+#include <vortex/core/graphics/indexed_blit.h>
 #include "render/panels/level_panels.h"
 #include "render/sprites/level_sprites.h"
 #ifdef WOE_GPU
@@ -10,13 +13,19 @@
 #endif
 #include "render/sprites/sprite_raster.h"
 
-#include <vortex/core/graphics/color.h>
-#include <vortex/render/first_person/planes/grid_planes.h>
 #include <vortex/render/first_person/render_workers.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <memory>
+#include <optional>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 namespace woe {
-using namespace vortex;
+namespace first_person = vortex::first_person;
 struct LevelRenderer::State {
     const LevelAssets& assets;
     LevelSprites level_sprites;
@@ -27,51 +36,112 @@ struct LevelRenderer::State {
     Viewport view;
     VisitedCells visited;
     SonarCells sonarCells;
-    WallTraceScratch wallScratch;
+    TextureSlots patched;
+    std::vector<TexturePatch> mapped;
+    GridResources originalMaterials{assets.level,assets.textures};
+    GridResources editedMaterials{assets.level,patched};
+    std::vector<ColumnRay> rays;
     std::optional<WallTarget> wallTarget;
     SpriteScratch sprite_scratch;
-    first_person::GridPlaneScratch planeScratch;
-    first_person::SpanBatch spans;
-    std::vector<std::uint32_t> samples;
-    std::vector<SecondaryColumn> secondary=std::vector<SecondaryColumn>(view.width());
-    WallFrame geometry{{},std::vector<WallHit>(view.width()),{}};
+    first_person::IndexedGridFrame grid;
+    std::vector<WallHit> geometry;
 #ifdef WOE_GPU
-    std::unique_ptr<GpuScene> gpu;
+    std::unique_ptr<vortex::gpu::IndexedGridScene> gpu;
 #endif
-    ColumnRay trace_pose(CameraPose pose, WallFrame& frame) {
-        assets.level.prepare_lighting();
-        const auto forward = trace_walls(assets.level, assets.camera, assets.slopes, pose, view, workers, visited, secondary, frame, wallScratch);
-        const auto& hit = frame.hits[view.width()/2];
+    first_person::GridTrace projection(CameraPose pose,const Viewport& target,std::vector<WallHit>& hits,vortex::IndexedLighting tables={}) {
+        assets.camera.rays(pose,target,rays);
+        return {wall_profile(target),wall_policy(assets.level,tables),assets.slopes.data(),assets.slopes.size(),
+                rays,visited.data(),visited.size(),hits};
+    }
+
+    void select_target(const std::vector<WallHit>& hits) {
+        const auto& hit=hits[hits.size()/2];
         wallTarget.reset();
         if (hit.kind && static_cast<unsigned>(hit.depth) <= 0x10000) {
+            // Interaction sides and material offsets order the last two faces differently.
             unsigned side;
             switch (hit.face) {
-            case gridMinX: side = 0; break;
-            case gridMaxY: side = 1; break;
-            case gridMinY: side = 2; break;
-            case gridMaxX: side = 3; break;
+            case vortex::gridMinX: side = 0; break;
+            case vortex::gridMaxY: side = 1; break;
+            case vortex::gridMinY: side = 2; break;
+            case vortex::gridMaxX: side = 3; break;
             default: throw std::logic_error("Invalid use face");
             }
             wallTarget = WallTarget{hit.x, hit.y, side};
         }
-        return forward;
     }
 
     State(const LevelAssets& data, unsigned threads, Viewport viewport)
         : assets(data), level_sprites(data.level,data.commonBank->sprites), initial_pose(initial_camera_pose(data.level)),
-          workers(threads), view(viewport) {}
+          workers(threads), view(std::move(viewport)) {}
 
-    const SpriteColumns& objects(CameraPose pose,ColumnRay forward,Shading shading,
-                                 const std::vector<WallHit>& hits,const SpriteBatch* override,std::uint64_t ticks) {
-        panels.useTarget.reset();
-        panels.candidates.clear();
-        panels.centeredPanels.clear();
-        panels.centeredCells.clear();
-        if(override) return sprite_spans(*override,pose,forward,assets.shade_tables,view,shading,hits,sprite_scratch);
-        return panels.prepare(assets,visited,level_sprites.visible(visited,assets.level,assets.items,ticks),pose,forward,view,shading,hits,sprite_scratch);
+    const GridResources& materials() {
+        const auto& edits=assets.level.texture_patches();
+        if (mapped==edits) return mapped.empty() ? originalMaterials : editedMaterials;
+        auto next=assets.textures;
+        auto mapping=edits;
+        for (const auto& patch:edits) {
+            // 7732h copies the 16 strips backwards in both LIB pages.
+            const auto& source=require_texture(assets.textures,patch.source);
+            auto& destination=next.at(patch.destination).value();
+            if (!vortex::blitIndexed(source.indices.data(),64,64,64,
+                    {int(patch.digit/4)*16,int(patch.digit%4)*16,16,16},
+                    destination.indices.data(),64,64,64,{int(patch.y),48-int(patch.x),16,16}))
+                throw std::runtime_error("Invalid scenario texture window");
+        }
+#ifdef WOE_GPU
+        if (gpu) {
+            const auto& previous=mapped.empty() ? assets.textures : patched;
+            std::optional<std::size_t> changed;
+            for (std::size_t i=0;i<next.size();++i) {
+                if (!next[i] || next[i]->indices==previous[i].value().indices) continue;
+                if (changed) {
+                    changed.reset();
+                    break;
+                }
+                changed=i;
+            }
+            replace_materials(*gpu,next,assets.sky,assets.shade_tables,changed);
+        }
+#endif
+        patched=std::move(next);
+        mapped=std::move(mapping);
+        return editedMaterials;
     }
 
-    WallFrame render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks);
+    first_person::IndexedGridView prepare_scene(CameraPose pose,Shading shading,const SpriteBatch* sprites,
+                                               LevelObjects families,std::uint64_t ticks,std::vector<WallHit>& hits,
+                                               const Viewport& target) {
+        const auto& resources=materials();
+        const auto lighting=resources.lighting(assets.shade_tables,shading)
+            .withDepthScale(scene_focal_pixels,target.focal);
+        const auto trace=projection(pose,target,hits,lighting);
+        auto scene=grid_view(resources,assets.planes,assets.sky,pose,target,shading);
+        grid.prepare(workers,scene,trace,GridResources::walls(shading),
+            [&](vortex::sprites::GridObjectView objects)->const SpriteColumns& {
+                // IndexedGridFrame seeds the object camera from the wall profile.
+                // Sprite rejection remains the original DOS policy at every FOV.
+                objects.camera.nearDepth=scene_near_depth;
+                select_target(objects.hits);
+                const auto batch = sprites ? *sprites : level_sprites.visible(
+                    visited, assets.level, assets.items, ticks, shading == Shading::infrared);
+                if (!sprites && families==LevelObjects::all)
+                    return panels.prepare(assets,visited,batch,pose,objects,sprite_scratch);
+                panels={};
+                return sprite_scratch.prepare(objects,actor_batch(batch.bank,batch.objects,pose));
+            });
+        return scene;
+    }
+
+    void render(CameraPose pose,Shading shading,const SpriteBatch* sprites,LevelObjects families,
+                std::uint64_t ticks,std::vector<WallHit>& hits,std::vector<std::uint32_t>& pixels,
+                std::vector<std::uint8_t>* mask=nullptr) {
+        const auto scene=prepare_scene(pose,shading,sprites,families,ticks,hits,view);
+        if (!grid.render(workers,scene,pixels,mask))
+            throw std::logic_error("Invalid indexed scene columns");
+        if (view.tables && !sprites && families==LevelObjects::all)
+            prepare_scene(pose,shading,nullptr,families,ticks,geometry,Viewport{});
+    }
 };
 
 LevelRenderer::LevelRenderer(const LevelAssets& assets, unsigned threads, int scale)
@@ -83,12 +153,9 @@ const SonarCells& LevelRenderer::sonar_visibility(CameraPose pose) {
     auto& s=*state_;
     // A7=01h for traversed space and 80h for directly hit walls. The DOS
     // sonar always samples the original columns, independent of display scale.
-    trace_walls(s.assets.level,s.assets.camera,s.assets.slopes,pose,Viewport{},s.workers,
-                s.visited,s.secondary,s.geometry,s.wallScratch);
-    for (unsigned i=0;i<s.sonarCells.size();++i)
-        s.sonarCells[i]=s.visited[i].load(std::memory_order_relaxed);
-    for (const auto& hit:s.geometry.hits)
-        if (hit.kind) s.sonarCells.set(128*hit.y+hit.x);
+    const auto trace=s.projection(pose,Viewport{},s.geometry);
+    s.grid.walls.trace(s.workers,trace,pose.x,pose.y);
+    trace.publish(s.sonarCells);
     return s.sonarCells;
 }
 
@@ -96,17 +163,29 @@ const std::vector<SightCandidate>& LevelRenderer::sight_candidates() const { ret
 
 std::optional<HudContact> LevelRenderer::hud_contact() const { return state_->panels.contact; }
 
-UseTargets LevelRenderer::use_targets() const { return {door_target(), state_->wallTarget, state_->panels.centeredPanels,0xff,state_->panels.centeredCells}; }
+UseTargets LevelRenderer::use_targets(bool visibleOnly) const {
+    const auto& panels = state_->panels;
+    return {visibleOnly ? panels.visibleDoor : panels.useTarget, state_->wallTarget,
+            visibleOnly ? panels.visiblePanels : panels.centeredPanels, 0xff, panels.centeredCells, {}, panels.speaker};
+}
 
 LevelRenderer::~LevelRenderer() = default;
 
+void LevelRenderer::configure(Viewport view) {
+    const auto& assets=state_->assets;
+    state_->view=assets.camera.calibrate(std::move(view),assets.planes);
+}
+
 void LevelRenderer::prepare_level(const LevelContents& next) {
     auto& s=*state_;
-    LevelSprites sprites(next.level,s.assets.commonBank->sprites);
+    const HudBank& bank = *s.assets.commonBank;
+    LevelSprites sprites(next.level, bank.sprites);
     const auto arrival=next.level.start_pose();
 #ifdef WOE_GPU
-    if (s.gpu) s.gpu->replace_materials(next.textures,next.sky);
+    if (s.gpu) replace_materials(*s.gpu,next.textures,next.sky,s.assets.shade_tables);
 #endif
+    s.patched={};
+    s.mapped.clear();
     s.sprite_scratch={};
     s.panels={};
     s.wallTarget.reset();
@@ -116,7 +195,19 @@ void LevelRenderer::prepare_level(const LevelContents& next) {
 }
 
 WallFrame LevelRenderer::render(std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks) {
-    return state_->render(view.value_or(state_->initial_pose), shading, sprites,families,ticks);
+    WallFrame frame;
+    state_->render(view.value_or(state_->initial_pose),shading,sprites,families,ticks,
+                   frame.hits,frame.pixels,&frame.ceiling_zero);
+    return frame;
+}
+
+void LevelRenderer::prepare_targets(CameraPose pose, Shading shading, std::uint64_t ticks) {
+    state_->prepare_scene(pose,shading,nullptr,LevelObjects::all,ticks,state_->geometry,
+                          state_->view.tables ? Viewport{} : state_->view);
+}
+
+void LevelRenderer::render_into(std::vector<std::uint32_t>& pixels,CameraPose view,Shading shading,std::uint64_t ticks) {
+    state_->render(view,shading,nullptr,LevelObjects::all,ticks,state_->geometry,pixels);
 }
 
 WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
@@ -128,37 +219,20 @@ WallFrame render_level_zero(const std::filesystem::path& directory, unsigned thr
 #ifdef WOE_GPU
 void LevelRenderer::initialize_gpu(SDL_GPUDevice* device) {
     auto& s=*state_;
-    s.gpu=std::make_unique<GpuScene>(device,s.assets.textures,s.assets.planes,s.assets.sky,s.view,s.assets.shade_tables);
+    if (!device) { s.gpu.reset(); return; }
+    auto scene=std::make_unique<vortex::gpu::IndexedGridScene>(device);
+    replace_materials(*scene,s.materials().textures,s.assets.sky,s.assets.shade_tables);
+    s.gpu=std::move(scene);
 }
 
 void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,std::uint64_t ticks) {
     auto& s=*state_;
     if (!s.gpu) throw std::logic_error("GPU scene is uninitialized");
     auto pose=view.value_or(s.initial_pose);
-    auto forward=s.trace_pose(pose,s.geometry);
-    s.gpu->begin();
-    render_horizontal_planes(s.assets.planes,s.assets.level,s.assets.textures,s.assets.sky,pose,forward,s.visited,
-                             s.workers,s.geometry,GpuScene::plane_interval,s.gpu.get(),
-                             shading == Shading::original_static ? &s.assets.shade_tables : nullptr, &s.planeScratch);
-    s.gpu->draw(target,s.assets.level,s.geometry.hits,s.secondary,shading,
-                s.objects(pose,forward,shading,s.geometry.hits,sprites,ticks));
+    const auto scene=s.prepare_scene(pose,shading,sprites,LevelObjects::all,ticks,s.geometry,s.view);
+    if (!s.gpu->render(target,s.grid,s.workers,scene)) throw std::runtime_error(SDL_GetError());
+    // Interaction, targeting and save playback keep the DOS cone even at wide FOV.
+    if (s.view.tables && !sprites) prepare_targets(pose,shading,ticks);
 }
 #endif
-
-WallFrame LevelRenderer::State::render(CameraPose pose, Shading shading, const SpriteBatch* sprites,LevelObjects families,std::uint64_t ticks) {
-    const auto* shades = shading == Shading::original_static ? &assets.shade_tables : nullptr;
-    WallFrame frame{std::vector<std::uint32_t>(view.width()*view.height(),packOpaqueRgb(0,0,0)), std::vector<WallHit>(view.width()),
-                    std::vector<std::uint8_t>(view.width()*view.horizon())};
-    const auto forward=trace_pose(pose,frame);
-    render_horizontal_planes(assets.planes, assets.level, assets.textures, assets.sky, pose, forward, visited, workers, frame, nullptr, nullptr, shades, &planeScratch);
-    compose_secondary(assets.level,assets.textures,assets.planes.colors,secondary,workers,frame,shades,spans,samples);
-    draw_primary_walls(assets.textures, assets.planes, view, shades, workers, frame,spans,samples);
-    std::optional<SpriteBatch> isolated;
-    if(families==LevelObjects::sprites_only && !sprites) { isolated.emplace(level_sprites.visible(visited,assets.level,assets.items,ticks)); sprites=&*isolated; }
-    const auto& columns=objects(pose,forward,shading,frame.hits,sprites,ticks);
-    if(!vortex::sprites::composeIndexedSpriteColumns(columns,assets.planes.colors,workers,spans,
-                                                     view.width(),view.height(),frame.pixels))
-        throw std::logic_error("Invalid object span batch");
-    return frame;
-}
 }

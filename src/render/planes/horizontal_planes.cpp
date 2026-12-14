@@ -1,66 +1,61 @@
-#include <vortex/core/graphics/indexed_material.h>
 #include "render/planes/horizontal_planes.h"
-#include "render/frame.h"
-#include "world/level.h"
-#include "resources/shade_tables.h"
+#include "geometry/viewport.h"
 #include "resources/panorama.h"
-#include <vortex/render/first_person/render_workers.h>
+#include "world/level.h"
+
+#include <cstddef>
+#include <stdexcept>
 
 namespace woe {
-namespace {
-constexpr int rows = scene_height / 2;
-struct PlanePolicy {
-    const Level& level;
-    const TextureSlots& textures;
-    const VisitedCells& visited;
-    const WallFrame& frame;
-    const ShadeTables* shades;
-    const PlaneTables& tables;
-    int scale;
-};
+using vortex::first_person::IndexedGridView;
+using vortex::first_person::RenderWorkers;
 
-vortex::first_person::GridPlaneMaterials cell_materials(void* context, int x, int y, int nativeRow) {
-    const auto& policy=*static_cast<const PlanePolicy*>(context);
-    const auto& colors=policy.tables.colors;
-    if (!policy.visited[y*128+x].load(std::memory_order_relaxed))
-        return {-1,-1,{}, {},{},colors[255]};
-    const auto floor=policy.level.attribute(x,y,1);
-    const auto ceiling=policy.level.attribute(x,y,2);
-    const auto shade=policy.shades ? policy.shades->plane_table(policy.level.scene_light(x,y),nativeRow) : std::nullopt;
-    const auto* lut=shade ? policy.shades->translation(*shade) : nullptr;
-    auto material=[&](unsigned slot,int key) {
-        return vortex::IndexedMaterial{require_texture(policy.textures,slot).indices.data(),64,64,colors.data(),lut,key};
-    };
-    return {floor,ceiling,shade,material(floor,-1),material(ceiling,0),colors[255]};
-}
-bool visible(void* context,int x,int row) {
-    const auto& policy=*static_cast<const PlanePolicy*>(context);
-    const auto& hit=policy.frame.hits[x];
-    return !hit.kind || row>=hit.scale+policy.scale;
-}
+IndexedGridView grid_view(const GridResources& resources,const PlaneTables& tables,const Panorama& sky,
+                          CameraPose pose,const Viewport& view, Shading shading) {
+    constexpr int rows=scene_height/2;
+    const bool infrared = shading == Shading::infrared;
+    const int origin = infrared ? Panorama::infrared_column : (4095-int(pose.heading & 4095))/8;
+    vortex::first_person::GridPlaneView planes{
+        128,128,view.columns,view.rows/2,view.scale,int(pose.x),int(pose.y),0,0,
+        view.focal,64,origin,infrared ? view.columns : 2,true,tables.distances.data()};
+    if (view.tables) {
+        planes.distances=view.tables->distances.data();
+        planes.panoramaRows=&view.tables->skyRows;
+        if (!infrared) {
+            planes.panoramaGroup=1;
+            planes.panoramaColumns=&view.tables->skyColumns;
+            planes.panoramaPeriod=512;
+        }
+    }
+    return {planes,tables.colors,{sky.pixels().data(),Panorama::stride,rows,tables.colors.data()},
+        &resources,[](const void* ctx,int x,int y) {
+            const auto& level=static_cast<const GridResources*>(ctx)->level;
+            return vortex::first_person::GridTiles{level.attribute(x,y,1),level.attribute(x,y,2)};
+        },GridResources::image,{},255};
 }
 
 void render_horizontal_planes(RscArchive& archive, const Level& level, const NormalPalette& palette,
                               const TextureSlots& textures, const Panorama& sky, CameraPose pose, ColumnRay forward,
-                              const VisitedCells& visited, vortex::first_person::RenderWorkers& workers,
-                              WallFrame& frame) {
-    render_horizontal_planes(load_plane_tables(archive,palette),level,textures,sky,pose,forward,visited,workers,frame);
-}
+                              const VisitedCells& visited, RenderWorkers& workers, WallFrame& frame) {
+    const auto width = frame.hits.size();
+    if (width % scene_width || width > scene_width * Viewport::max_scale)
+        throw std::invalid_argument("Invalid plane width");
+    const Viewport viewport(static_cast<int>(width / scene_width));
+    const auto count = width * std::size_t(viewport.height());
+    if (frame.pixels.size() < count ||
+        (!frame.ceiling_zero.empty() && frame.ceiling_zero.size() < count / 2))
+        throw std::invalid_argument("Incomplete plane target");
 
-void render_horizontal_planes(const PlaneTables& tables, const Level& level,
-                              const TextureSlots& textures, const Panorama& sky, CameraPose pose, ColumnRay forward,
-                              const VisitedCells& visited, vortex::first_person::RenderWorkers& workers,
-                              WallFrame& frame, PlaneVisitor visitor, void* context, const ShadeTables* shades,
-                              vortex::first_person::GridPlaneScratch* scratch) {
-    const Viewport view(int(frame.hits.size())/scene_width);
-    PlanePolicy policy{level,textures,visited,frame,shades,tables,view.scale};
-    const vortex::first_person::GridPlaneView grid{128,128,scene_width,rows,view.scale,
-        int(pose.x),int(pose.y),forward.dx,forward.dy,176,64,
-        (4095-int(pose.heading & 4095))/8,2,true,tables.distances.data()};
-    const vortex::first_person::GridPlaneTarget target{frame.pixels.data(),frame.ceiling_zero.data(),
-        {sky.pixels().data(),Panorama::stride,rows,tables.colors.data()}};
-    vortex::first_person::GridPlaneScratch local;
-    vortex::first_person::renderGridPlanes(grid,{&policy,cell_materials,visible},scratch ? *scratch : local,
-        workers,visitor ? nullptr : &target,visitor,context);
+    const auto tables=load_plane_tables(archive,palette);
+    const GridResources resources{level,textures};
+    auto view=grid_view(resources,tables,sky,pose,viewport);
+    view.planes.forwardX=forward.dx;
+    view.planes.forwardY=forward.dy;
+    view.hits=&frame.hits;
+    view.visible=visited.data();
+    view.visibleCount=visited.size();
+    auto* mask = frame.ceiling_zero.empty() ? nullptr : frame.ceiling_zero.data();
+    const vortex::first_person::GridPlaneTarget target{frame.pixels.data(), mask, view.panorama};
+    vortex::first_person::IndexedGridFrame{}.planes(workers,view,&target);
 }
 }

@@ -2,6 +2,8 @@
 #include <vortex/render/first_person/scene_renderer.h>
 
 #include <algorithm>
+#include <cstdint>
+#include <vector>
 
 int main()
 {

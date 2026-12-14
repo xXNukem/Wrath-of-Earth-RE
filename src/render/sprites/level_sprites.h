@@ -4,12 +4,15 @@
 #include "resources/sprites.h"
 #include "render/sprites/sprite_raster.h"
 
+#include <cstdint>
+#include <vector>
+
 namespace woe {
 struct ItemCatalog;
 class LevelSprites {
 public:
     LevelSprites(const Level& level, const std::vector<Sprite>& common);
-    SpriteBatch visible(const VisitedCells& visited, const Level& level, const ItemCatalog& items, std::uint64_t ticks);
+    SpriteBatch visible(const VisitedCells&, const Level&, const ItemCatalog&, std::uint64_t ticks, bool infrared);
 
 private:
     vortex::sprites::Bank bank_;

@@ -1,70 +1,68 @@
 #pragma once
 #include "resources/hud_resources.h"
-#include <vortex/core/graphics/indexed_blit.h>
-#include <vortex/core/graphics/integer_line.h>
-#include <stdexcept>
+#include "localization/font.h"
+#include <vortex/core/graphics/pixel_canvas.h>
+#include <vortex/core/graphics/indexed_text.h>
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+#include <vector>
 
 namespace woe {
-struct HudCanvas {
-    vortex::IndexedRect box;
-    std::vector<std::uint8_t>& pixels;
-    void dot(int x,int y,int color) {
-        if (unsigned(x-box.x)<unsigned(box.width) && unsigned(y-box.y)<unsigned(box.height))
-            pixels[(y-box.y)*box.width+x-box.x]=static_cast<std::uint8_t>(color);
+struct HudCanvas : vortex::IndexedCanvas {
+    using IndexedCanvas::IndexedCanvas;
+    HudCanvas(const IndexedCanvas& view) : IndexedCanvas(view) {}
+
+    static auto textRun(const HudResources& hud,const std::vector<std::uint8_t>& original) {
+        return localization::hud_run(hud,localization::translate(hud.language,original));
     }
-    void image(const std::uint8_t* src,int w,int h,int x,int y,int key) {
-        if (!vortex::blitIndexed(src,w,h,w,{0,0,w,h},pixels.data(),box.width,box.height,box.width,
-                                 {x-box.x,y-box.y,w,h},key))
-            throw std::logic_error("Invalid HUD blit");
-    }
-    void line(int x,int y,int endX,int endY,int color,
-              vortex::VerticalEndpoint end=vortex::VerticalEndpoint::Include) {
-        vortex::visitIntegerLine(x,y,endX,endY,end,[&](int a,int b){dot(a,b,color);});
-    }
-    void piece(const HudPiece& p,int x,int y) {
-        for (const auto& r:p.runs)
-            image(p.indices.data()+r.first_index,1,int(r.length),x+int(r.x),y+int(r.y),-1);
-    }
-    void text(const HudResources& hud,const std::vector<std::uint8_t>& codes,int x,int y,int color=0x31) {
-        const int start=x;
-        for (auto c:codes) {
-            if (c==0xff) break;
-            if (c==0xfe) { x=start; y+=8; continue; }
-            if (x>=304) continue;
-            if (c==0xfd) { x+=4; continue; }
-            if (c==0xfc) {
-                for (int i=0;i<4;++i) line(x+i,y,x+i,y+4,(color+0xd1)&255);
-                x+=5;
-                continue;
+    void text(const HudResources& hud,const std::vector<std::uint8_t>& codes,int x,int y,int color=0x31,int right=304,bool literal=false) {
+        if (codes.empty() || pixels.empty()) return;
+        static const auto inks=[] {
+            std::array<std::array<std::uint8_t,256>,3> result{};
+            for (unsigned i=0;i<256;++i) {
+                result[0][i]=std::uint8_t(i+0x31);
+                result[1][i]=std::uint8_t(i+0x35);
+                result[2][i]=std::uint8_t(i+0x3d);
             }
-            const auto& g=hud.glyphs.at(c);
-            // DOS stores each column contiguously, with keying before ink translation.
-            static const auto inks=[] {
-                std::array<std::array<std::uint8_t,256>,3> result{};
-                for (unsigned i=0;i<256;++i) {
-                    result[0][i]=std::uint8_t(i+0x31);
-                    result[1][i]=std::uint8_t(i+0x35);
-                    result[2][i]=std::uint8_t(i+0x3d);
-                }
-                return result;
-            }();
-            for (unsigned i=0;i<g.width;++i)
-                vortex::blitIndexed(g.columns.data()+5*i,1,5,1,{0,0,1,5},pixels.data(),
-                                    box.width,box.height,box.width,{x+int(i)-box.x,y-box.y,1,5},
-                                    0,{false,false,inks[color==0x3d?2:color==0x35?1:0].data()});
-            x+=g.width+1;
-        }
+            return result;
+        }();
+        const auto ink=inks[color==0x3d?2:color==0x35?1:0].data();
+        const vortex::TextCanvas<std::uint8_t> target{
+            pixels.data(),box.width,box.height,box.width,nullptr,0,ink};
+        vortex::TextLayout layout{x-box.x,y-box.y,8,right-box.x};
+        layout.wrap=vortex::TextWrap::clipStarts;
+        if (literal) {
+            const auto run = localization::hud_run(hud, codes);
+            layout.columnScale = run.fit(right - x);
+            target.draw(run, layout);
+        } else target.draw(textRun(hud,codes),layout);
     }
-    void panel(const HudResources::Panel& p) {
-        const int x=4*p.byteX+4,y=int(p.centerY)-int(p.halfHeight);
-        const int w=p.halfWidthBytes*8,h=p.halfHeight*2;
-        line(x-1,y-1,x-1,y+h,1);
-        line(x+w,y-1,x+w,y+h,1);
-        line(x,y-1,x+w-1,y-1,1);
-        line(x,y+h,x+w-1,y+h,1);
-        if (p.shaded)
-            for (int j=0;j<h;++j)
-                for (int i=j%2;i<w;i+=2) dot(x+i,y+j,10);
+    static vortex::IndexedRect panelBounds(const HudResources::Panel& panel) {
+        return {int(4 * panel.byteX + 3), int(panel.centerY) - int(panel.halfHeight) - 1,
+                int(panel.halfWidthBytes * 8 + 2), int(panel.halfHeight * 2 + 2)};
+    }
+
+    void panel(const HudResources::Panel& panel) {
+        const auto bounds = panelBounds(panel);
+        border(bounds, 1);
+        if (panel.shaded) fill(bounds.x + 1, bounds.y + 1, bounds.width - 2, bounds.height - 2, 10, true);
+    }
+
+    static constexpr vortex::IndexedRect portraitBounds{HudResources::portrait_x, HudResources::portrait_y,
+                                                         HudResources::portrait_size, HudResources::portrait_size};
+
+    void portrait(const HudResources& hud, unsigned bank, int eyes, int mouth) {
+        constexpr int eyeRows = 27;
+        constexpr auto area = portraitBounds;
+        const auto& frames = hud.portraits.at(bank);
+        const auto& upper = frames.at(static_cast<std::size_t>(eyes));
+        const auto& lower = frames.at(static_cast<std::size_t>(mouth));
+        image(upper.data(), area.width, eyeRows, area.x, area.y, -1);
+        image(lower.data() + area.width * eyeRows, area.width, area.height - eyeRows,
+              area.x, area.y + eyeRows, -1);
     }
 };
 
