@@ -7,7 +7,7 @@
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://isocpp.org/)
 [![SDL3](https://img.shields.io/badge/SDL-3-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://www.libsdl.org/)
 [![Vortex Engine](https://img.shields.io/badge/POWERED%20BY-VORTEX%20ENGINE-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://github.com/xXNukem/Vortex-Engine)
-![Status](https://img.shields.io/badge/STATUS-BETA-151515?style=for-the-badge&labelColor=501119&color=fe4457)
+![Status](https://img.shields.io/badge/STATUS-BETA-FFD700?style=for-the-badge&labelColor=333333)
 
 </div>
 
