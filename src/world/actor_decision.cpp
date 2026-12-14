@@ -1,6 +1,8 @@
 #include "world/actor_decision.h"
 #include "world/level.h"
 #include "resources/actor_catalog.h"
+#include "resources/dos_data.h"
+#include "resources/sound.h"
 #include "resources/game_random.h"
 #include <vortex/core/geometry/grid_contact.h>
 
@@ -146,7 +148,12 @@ private:
 
     void profile_roll() {
         // F340h consumes the shared cursor even when its presentation is silent.
-        if (!profile.raw[11] && step.gameplay.next()<=10) step.gameplay.next();
+        unsigned offset = 7;
+        if (!profile.raw[11]) {
+            if (step.gameplay.next() > 10) return;
+            offset += step.gameplay.next() & 2;
+        } else if (!world.timed_actor_sound()) return;
+        world.play_at({dos_data::word(profile.raw, offset), 0x1e}, actor.cell_x(), actor.cell_y(), step.player);
     }
 
     void set_phase_zero(Dispatch state) {
@@ -236,7 +243,9 @@ private:
     void strike() {
         if (!(actor.flags() & 0x20)) {
             decision.attack = ActorAttack::projectileAtPlayer;
-            if (owner) world.projectiles.fire_actor(*owner, actor, step.catalog.projectile(actor.attack_selector()), step.player);
+            const auto selector = actor.attack_selector();
+            if (owner && world.projectiles.fire_actor(*owner, actor, step.catalog.projectile(selector), step.player))
+                world.play_at(Sound::gun(selector & 63), actor.cell_x(), actor.cell_y(), step.player);
             return;
         }
         if (dx < -0xe665 || dx > 0xe666 || dy < -0xe665 || dy > 0xe666) return;

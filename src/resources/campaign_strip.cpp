@@ -9,8 +9,9 @@
 #include <vector>
 
 namespace woe {
-CampaignStrip::CampaignStrip(std::vector<std::uint8_t> bytes,bool scroll,const std::array<Rgb,256>& palette)
-    : bytes_(std::move(bytes)),indices_(width*height),end_(bytes_.size()),scroll_(scroll) {
+CampaignStrip::CampaignStrip(std::vector<std::uint8_t> bytes,bool scroll,const std::array<Rgb,256>& palette,
+                             localization::ScrollRows labels)
+    : bytes_(std::move(bytes)),indices_(width*height),end_(bytes_.size()),scroll_(scroll),labels_(std::move(labels)) {
     if (!scroll_) {
         if (end_<4) throw std::runtime_error("Missing movie repeat offset");
         end_-=4; // All campaign calls request a single pass.
@@ -48,6 +49,10 @@ bool CampaignStrip::next_row() {
         const auto count = word();
         if (!count || x + count > width) throw std::runtime_error("Invalid campaign scroll row");
         for (unsigned i = 0; i < count; ++i) out[x + i] = byte();
+    }
+    if (const auto label = labels_.find(line_++); label != labels_.end()) {
+        if (label->second.size() != width) throw std::runtime_error("Invalid translated row");
+        std::copy_n(label->second.begin(),width,out);
     }
     row_ = (row_ + 1) % height;
     return true;

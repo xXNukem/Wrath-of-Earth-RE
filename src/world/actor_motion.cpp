@@ -1,6 +1,8 @@
 #include "world/actor_decision.h"
 #include "world/level.h"
 #include "resources/dos_data.h"
+#include "resources/instances.h"
+
 #include <vortex/world/actor_motion.h>
 
 #include <algorithm>
@@ -90,6 +92,10 @@ ActorDecision Level::update_actor(unsigned ordinal,const ActorStep& step) {
         }
         actor.raw[17]=0;
         if (!doors.request_for_actor(actor)) break;
+        // 2F79h selects the head's sound at the contacted leaf, including a linked child.
+        const auto key = door_sound(actor.door_link()/PanelInstance::stride, false);
+        const auto cell = actor.contact_cell();
+        play_at({key, 0x15}, cell & 255, cell >> 8, step.player);
         // ED70h falls through to the wait handler, spending this dispatch's PIT ticks.
         decision=decide_actor(actor,*this,step,ordinal);
     }

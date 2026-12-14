@@ -1,5 +1,6 @@
 #include "resources/instances.h"
 #include "resources/dos_data.h"
+#include "resources/game_random.h"
 #include "resources/item_catalog.h"
 
 #include <vortex/core/frame_sequence.h>
@@ -42,6 +43,27 @@ std::vector<Record> read_list(const std::vector<std::uint8_t>& decoded, unsigned
     }
     return records;
 }
+}
+
+unsigned CellSpriteInstance::random_bits() const {
+    if (raw[3] > 8) throw std::runtime_error("Invalid cell sprite random bit count");
+    return raw[3];
+}
+
+unsigned CellSpriteInstance::frame_count() const {
+    if (!animated()) return 1;
+    return random_frame() ? 1u << random_bits() : raw[3];
+}
+
+void CellSpriteInstance::advance_animation(GameRandom& random) {
+    if (!animated()) return;
+    if (random_frame()) {
+        // D8C6h uses the high bits of one gameplay draw, including repeats.
+        const auto shift = 8 - random_bits();
+        raw[6] = static_cast<std::uint8_t>(random.next() >> shift);
+    } else {
+        vortex::SampledFrame<std::uint8_t>{raw[6],true,raw[3]}.advance();
+    }
 }
 
 std::int32_t EntitySpriteInstance::x() const { return coordinate(dos_data::dword(raw, 0)); }

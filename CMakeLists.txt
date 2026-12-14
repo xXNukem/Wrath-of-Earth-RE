@@ -7,12 +7,19 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 
 include(CTest)
 include(cmake/Vortex.cmake)
-find_package(SDL3 CONFIG REQUIRED)
+find_package(SDL3 3.4 CONFIG REQUIRED)
 
 add_library(woe_resources STATIC
+    src/localization/art.cpp
+    src/localization/catalog.cpp
+    src/localization/captions.cpp
+    src/localization/interface.cpp
+    src/resources/menu_art.cpp
     src/resources/defeat_page.cpp
     src/resources/campaign_strip.cpp
     src/resources/rsc_archive.cpp
+    src/resources/sound_bank.cpp
+    src/resources/music.cpp
     src/resources/combat_lighting.cpp
     src/resources/shade_tables.cpp
     src/resources/game_random.cpp
@@ -33,24 +40,30 @@ add_library(woe_resources STATIC
     src/resources/texture_library.cpp
     src/resources/normal_palette.cpp)
 target_include_directories(woe_resources PUBLIC src)
-target_link_libraries(woe_resources PUBLIC Vortex::Core)
+if(MSVC)
+    # The translation catalogue and game-specific font adapters use UTF-8 literals.
+    target_compile_options(woe_resources PUBLIC /utf-8)
+endif()
+target_link_libraries(woe_resources PUBLIC Vortex::Core Vortex::Audio)
 
 add_library(woe_world STATIC src/world/projectiles.cpp src/world/actor_motion.cpp src/world/actor_decision.cpp src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
 target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 
-add_library(woe_camera STATIC src/geometry/camera.cpp)
+add_library(woe_camera STATIC src/geometry/camera.cpp src/geometry/viewport.cpp)
 target_link_libraries(woe_camera PUBLIC woe_world Vortex::CPU)
 
 add_library(woe_player STATIC src/player/projectiles.cpp src/player/sonar.cpp src/player/player_state.cpp src/player/weapon_state.cpp src/player/player_motion.cpp src/player/collision.cpp src/app/hud_session.cpp src/app/campaign_presentation.cpp)
 target_link_libraries(woe_player PUBLIC woe_camera PRIVATE Vortex::Core)
 
 add_library(woe_scene STATIC
+    src/app/video_settings.cpp
     src/render/panels/level_panels.cpp
     src/render/sprites/level_sprites.cpp
     src/render/sprites/sprite_raster.cpp
     src/render/sprites/sprite_preparation.cpp
     src/render/level_assets.cpp
     src/render/hud_instruments.cpp
+    src/render/helmet_art.cpp
     src/render/first_person_weapon.cpp
     src/render/helmet.cpp
     src/render/level_renderer.cpp
@@ -66,9 +79,21 @@ if(TARGET Vortex::GPU)
     target_compile_definitions(woe_scene PUBLIC WOE_GPU)
 endif()
 
-add_executable(WrathOfEarthRE src/app/main.cpp src/app/play_input.cpp)
-target_link_libraries(WrathOfEarthRE PRIVATE woe_scene Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
-if(WIN32 AND TARGET SDL3::SDL3-shared)
+include(cmake/AuthorIntro.cmake)
+add_executable(WrathOfEarthRE src/app/main.cpp src/app/video.cpp src/app/menu.cpp src/app/launch.cpp
+    src/app/preferences.cpp src/app/demo.cpp src/app/save_slot.cpp src/app/campaign.cpp src/app/play_input.cpp src/app/game_audio.cpp)
+target_link_libraries(WrathOfEarthRE PRIVATE woe_author_intro woe_scene Vortex::AudioSDL Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
+if(APPLE)
+    # Keep the CLI target and its working directory contract for the reference tools.
+    set(woe_bundle "$<TARGET_FILE_DIR:WrathOfEarthRE>/WrathOfEarthRE.app/Contents")
+    add_custom_command(TARGET WrathOfEarthRE POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${woe_bundle}/MacOS" "${woe_bundle}/Resources"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist" "${woe_bundle}/Info.plist"
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "$<TARGET_FILE:WrathOfEarthRE>" "${woe_bundle}/MacOS/WrathOfEarthRE"
+        VERBATIM)
+elseif(WIN32 AND TARGET SDL3::SDL3-shared)
     add_custom_command(TARGET WrathOfEarthRE POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             $<TARGET_FILE:SDL3::SDL3-shared> $<TARGET_FILE_DIR:WrathOfEarthRE>
@@ -98,6 +123,8 @@ if(BUILD_TESTING)
     add_test(NAME level_synthetic COMMAND level_test)
 
     find_package(Python3 REQUIRED COMPONENTS Interpreter)
+    add_test(NAME localization_audit COMMAND Python3::Interpreter -B
+        "${PROJECT_SOURCE_DIR}/tests/localization_audit.py")
     add_executable(inventory_test tests/inventory.cpp)
     target_link_libraries(inventory_test PRIVATE woe_resources)
     add_test(NAME inventory_slots COMMAND inventory_test)
@@ -109,6 +136,21 @@ if(BUILD_TESTING)
     add_test(NAME hud_bank_synthetic COMMAND Python3::Interpreter -B
         "${PROJECT_SOURCE_DIR}/tests/hud_bank_synthetic.py" $<TARGET_FILE:hud_resources_test>)
     if(EXISTS "${rsc_original}" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+        add_executable(music_test tests/music.cpp)
+        target_link_libraries(music_test PRIVATE woe_resources)
+        add_test(NAME music_dos COMMAND Python3::Interpreter -B "${PROJECT_SOURCE_DIR}/tests/music.py"
+            $<TARGET_FILE:music_test> "${PROJECT_SOURCE_DIR}")
+
+        add_executable(game_audio_test tests/game_audio.cpp src/app/game_audio.cpp)
+        target_link_libraries(game_audio_test PRIVATE woe_resources Vortex::AudioSDL)
+        set(audio_capture_dir "${PROJECT_SOURCE_DIR}/research/validation/im028a")
+        set(audio_capture_args "")
+        if(EXISTS "${audio_capture_dir}/first.dma")
+            set(audio_capture_args "${audio_capture_dir}")
+        endif()
+        add_test(NAME audio_mix_dos COMMAND game_audio_test "${PROJECT_SOURCE_DIR}/original" mix ${audio_capture_args})
+        add_test(NAME audio_device_sdl COMMAND game_audio_test "${PROJECT_SOURCE_DIR}/original" device)
+
         add_executable(weapon_state_test tests/weapon_state.cpp)
         target_link_libraries(weapon_state_test PRIVATE woe_player)
         add_test(NAME weapon_state_dos COMMAND weapon_state_test "${PROJECT_SOURCE_DIR}/original")
@@ -116,6 +158,9 @@ if(BUILD_TESTING)
         target_link_libraries(player_state_test PRIVATE woe_player)
         add_test(NAME player_state_dos COMMAND player_state_test "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
         if(EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.LIB")
+            add_executable(audio_events_test tests/audio_events.cpp src/app/play_input.cpp src/app/game_audio.cpp)
+            target_link_libraries(audio_events_test PRIVATE woe_scene Vortex::InputSDL Vortex::AudioSDL)
+            add_test(NAME audio_events_dos COMMAND audio_events_test "${PROJECT_SOURCE_DIR}/original")
             add_executable(combat_damage_test tests/combat_damage.cpp)
             target_link_libraries(combat_damage_test PRIVATE woe_player)
             add_test(NAME combat_damage_dos COMMAND combat_damage_test "${PROJECT_SOURCE_DIR}/original")
@@ -179,6 +224,12 @@ if(BUILD_TESTING)
             endif()
             add_executable(level_progression_test tests/level_progression.cpp src/app/play_input.cpp)
             target_link_libraries(level_progression_test PRIVATE woe_scene Vortex::InputSDL)
+            add_executable(cell_animation_test tests/cell_animation.cpp)
+            target_link_libraries(cell_animation_test PRIVATE woe_scene)
+            add_test(NAME cell_animation_dos COMMAND cell_animation_test "${PROJECT_SOURCE_DIR}/original")
+            add_executable(modern_video_test tests/modern_video.cpp src/app/play_input.cpp)
+            target_link_libraries(modern_video_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME modern_video COMMAND modern_video_test "${PROJECT_SOURCE_DIR}/original")
             add_executable(level_transition_lifetime_test tests/level_transition_lifetime.cpp src/app/play_input.cpp)
             target_link_libraries(level_transition_lifetime_test PRIVATE woe_scene Vortex::InputSDL)
             add_executable(campaign_endings_test tests/campaign_endings.cpp src/app/play_input.cpp)
@@ -187,6 +238,8 @@ if(BUILD_TESTING)
             add_test(NAME level_transition_lifetime COMMAND level_transition_lifetime_test "${PROJECT_SOURCE_DIR}/original")
             if(APPLE AND TARGET Vortex::GPU)
                 add_test(NAME campaign_endings_metal COMMAND campaign_endings_test "${PROJECT_SOURCE_DIR}/original" --metal)
+                add_test(NAME cell_animation_metal COMMAND cell_animation_test "${PROJECT_SOURCE_DIR}/original" --metal)
+                add_test(NAME modern_video_metal COMMAND modern_video_test "${PROJECT_SOURCE_DIR}/original" --metal)
                 add_test(NAME level_transition_lifetime_metal COMMAND level_transition_lifetime_test "${PROJECT_SOURCE_DIR}/original" --metal)
             endif()
             set(scanout_refs "${PROJECT_SOURCE_DIR}/research/validation")
@@ -285,6 +338,42 @@ if(BUILD_TESTING)
             target_link_libraries(player_special_motion_test PRIVATE woe_player Vortex::InputSDL)
             add_test(NAME player_special_motion COMMAND player_special_motion_test "${PROJECT_SOURCE_DIR}/original")
         endif()
+        add_executable(script_actions_test tests/script_actions.cpp src/app/play_input.cpp)
+        target_link_libraries(script_actions_test PRIVATE woe_scene Vortex::InputSDL)
+        add_test(NAME script_actions COMMAND script_actions_test "${PROJECT_SOURCE_DIR}/original")
+        if(APPLE AND TARGET Vortex::GPU)
+            add_test(NAME script_actions_metal COMMAND script_actions_test "${PROJECT_SOURCE_DIR}/original" metal)
+        endif()
+        add_executable(author_intro_test tests/author_intro.cpp)
+        target_link_libraries(author_intro_test PRIVATE woe_author_intro)
+        add_test(NAME author_intro COMMAND author_intro_test "${PROJECT_SOURCE_DIR}/original")
+        if(APPLE AND TARGET Vortex::GPU)
+            add_test(NAME author_intro_metal COMMAND author_intro_test "${PROJECT_SOURCE_DIR}/original" "" metal)
+        endif()
+        add_executable(localization_test tests/localization.cpp src/app/preferences.cpp src/app/game_audio.cpp
+            src/app/demo.cpp src/app/play_input.cpp)
+        target_link_libraries(localization_test PRIVATE woe_scene Vortex::InputSDL Vortex::AudioSDL)
+        add_test(NAME localization COMMAND localization_test "${PROJECT_SOURCE_DIR}/original")
+        add_executable(front_end_test tests/front_end.cpp src/app/preferences.cpp src/app/save_slot.cpp
+            src/app/campaign.cpp src/app/play_input.cpp)
+        target_link_libraries(front_end_test PRIVATE woe_scene Vortex::InputSDL)
+        add_test(NAME front_end COMMAND front_end_test "${PROJECT_SOURCE_DIR}/original")
+        add_executable(campaign_flow_test tests/campaign_flow.cpp src/app/campaign.cpp src/app/play_input.cpp)
+        target_link_libraries(campaign_flow_test PRIVATE woe_scene Vortex::InputSDL)
+        add_test(NAME campaign_flow COMMAND campaign_flow_test "${PROJECT_SOURCE_DIR}/original")
+        add_executable(context_test tests/context.cpp src/app/play_input.cpp)
+        target_link_libraries(context_test PRIVATE woe_scene Vortex::InputSDL)
+        add_test(NAME context COMMAND context_test "${PROJECT_SOURCE_DIR}/original")
+        add_executable(bindings_test tests/bindings.cpp src/app/play_input.cpp)
+        target_link_libraries(bindings_test PRIVATE woe_player Vortex::InputSDL)
+        add_test(NAME bindings COMMAND bindings_test "${PROJECT_SOURCE_DIR}/original")
+        add_executable(save_slot_test tests/save_slot.cpp src/app/save_slot.cpp)
+        target_include_directories(save_slot_test PRIVATE src)
+        target_link_libraries(save_slot_test PRIVATE Vortex::InputSDL)
+        add_test(NAME save_slot COMMAND save_slot_test)
+        add_executable(demo_test tests/demo.cpp src/app/demo.cpp src/app/play_input.cpp)
+        target_link_libraries(demo_test PRIVATE woe_scene Vortex::InputSDL)
+        add_test(NAME demo COMMAND demo_test "${PROJECT_SOURCE_DIR}/original")
         add_executable(play_input_test tests/play_input.cpp src/app/play_input.cpp)
         target_link_libraries(play_input_test PRIVATE woe_player Vortex::InputSDL)
         add_test(NAME play_input COMMAND play_input_test "${PROJECT_SOURCE_DIR}/original")
@@ -364,4 +453,9 @@ if(BUILD_TESTING)
     target_link_libraries(scene_frame_test PRIVATE woe_scene)
     add_test(NAME scene_frame COMMAND scene_frame_test)
 
+endif()
+
+option(WOE_RELEASE_DISTRIBUTION "Prepare public distribution packages" OFF)
+if(WOE_RELEASE_DISTRIBUTION)
+    include(cmake/WoeReleaseDistribution.cmake)
 endif()

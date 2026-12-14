@@ -3,6 +3,7 @@
 #include "app/campaign_replay.h"
 #include "play_fixture.h"
 #include "app/play_level.h"
+#include "resources/sound.h"
 #include "world/actor_decision.h"
 #ifdef WOE_GPU
 #include "metal_frames.h"
@@ -239,6 +240,10 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
     if (replay == CampaignReplay::alternate003 && !skip)
         check_page_lifetime(play.assets.archive(), helmet.resources().defeat);
     auto& sim=play.simulation;
+    std::vector<unsigned> music;
+    sim.attach_audio({}, [&](MusicCue cue, unsigned number) {
+        music.push_back(cue == MusicCue::title ? 0xffffu : number);
+    });
     auto& hud = woe_test::attach_hud(play, session, helmet.resources());
     auto& level=play.assets.level;
     std::uint64_t now=0;
@@ -271,6 +276,8 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
             if (gpu) play.scene.render_gpu(gpu->world.colorTarget());
 #endif
         }
+        if (hud.campaign.active() && !sim.game_result() && level.number() != 4)
+            require(music.size() == 1, "Music restarted during outgoing presentation or credits");
         if (hud.campaign.active() && !hud.campaign.resource_name().empty() &&
             (movies.empty() || movies.back()!=hud.campaign.resource_name()))
             movies.push_back(hud.campaign.resource_name());
@@ -329,6 +336,8 @@ void run(const std::filesystem::path& dir,CampaignReplay replay,bool skip,bool m
     for (const auto& name:movies) std::cout<<" "<<name;
     std::cout<<"\n";
     require(steps<18000,"Sequence failed to finish");
+    const unsigned destination = replay == CampaignReplay::exit003 ? 4 : 0xffff;
+    require(music == std::vector<unsigned>{replay_level(replay),destination}, "Campaign music sequence");
     if (replay==CampaignReplay::exit003) {
         require(level.number()==4 && !sim.game_result() && hud.page.screen<0 && portraits==2,"H9 pages and restoration");
         require(movies==std::vector<std::string>{"A3","A4","A9"},"003 movie order");

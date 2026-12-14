@@ -10,6 +10,8 @@
 #include <vector>
 
 namespace woe {
+class GameRandom;
+
 struct CellSpriteInstance {
     static constexpr unsigned node_type = 1;
     std::array<std::uint8_t, 7> raw;
@@ -18,6 +20,13 @@ struct CellSpriteInstance {
     std::uint16_t base() const { return dos_data::word(raw, 4); }
     std::uint8_t group() const { return raw[6]; }
     unsigned image() const { return base() + group(); }
+    // D8A4h. A fixed placement can have a nonzero offset in +6.
+    bool animated() const { return raw[3] > 1; }
+    bool random_frame() const { return animated() && raw[2] > 1; }
+    unsigned frame_count() const;
+    void advance_animation(GameRandom& random);
+private:
+    unsigned random_bits() const;
 };
 
 enum class ActorSequence { idle, walk, attack };

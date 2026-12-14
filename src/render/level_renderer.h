@@ -1,6 +1,7 @@
 #pragma once
 
 #include "world/camera_pose.h"
+#include "geometry/viewport.h"
 #include "render/frame.h"
 #include "player/sonar.h"
 #include "render/hud_state.h"
@@ -29,17 +30,20 @@ public:
     LevelRenderer(const LevelAssets& assets, unsigned threads, int scale=1);
     LevelRenderer(const LevelAssets&&, unsigned, int = 1) = delete;
     ~LevelRenderer();
+    void configure(Viewport);
     void prepare_level(const LevelContents& next);
     std::optional<HudContact> hud_contact() const;
     const SonarCells& sonar_visibility(CameraPose);
     const std::vector<SightCandidate>& sight_candidates() const;
-    UseTargets use_targets() const;
+    UseTargets use_targets(bool visibleOnly = false) const;
     std::optional<std::size_t> door_target() const;
 #ifdef WOE_GPU
     void initialize_gpu(SDL_GPUDevice* device);
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
                     Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr, std::uint64_t ticks = 0);
 #endif
+    // Rebuild query results for a saved presentation without rasterization.
+    void prepare_targets(CameraPose, Shading, std::uint64_t ticks);
     void render_into(std::vector<std::uint32_t>& pixels,CameraPose view,Shading shading,std::uint64_t ticks);
     WallFrame render(std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static,
                      const SpriteBatch* sprites = nullptr, LevelObjects objects = LevelObjects::all, std::uint64_t ticks = 0);

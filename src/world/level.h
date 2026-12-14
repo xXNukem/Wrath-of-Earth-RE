@@ -1,5 +1,6 @@
 #pragma once
 #include "resources/level_data.h"
+#include "resources/sound.h"
 #include "world/projectiles.h"
 #include "world/doors.h"
 #include "world/level_script.h"
@@ -17,6 +18,8 @@
 #include <vector>
 
 namespace woe {
+class ActorCatalog;
+class GameRandom;
 class CombatLighting;
 struct ActorStep;
 struct ActorDecision;
@@ -26,6 +29,17 @@ public:
     using TerrainContact=vortex::GridContact<64,1024>;
     static constexpr vortex::GridFootprint body_footprint{0x6400,0x6800,51};
     static Level load(RscArchive&,unsigned number,std::uint64_t librarySize, std::shared_ptr<ScenarioState> session = {});
+    // The catalog and recipient outlive the level. All calls are synchronous.
+    void bind_sounds(const ActorCatalog& actors, SoundSink sink) {
+        actorCatalog_ = &actors;
+        onSound = std::move(sink);
+    }
+    SoundSink onSound;
+    std::optional<Sound> positional(Sound, unsigned x, unsigned y, CameraPose) const;
+    void play_at(Sound, unsigned x, unsigned y, CameraPose) const;
+    std::uint16_t door_sound(std::size_t panel, bool closing) const;
+    void play_door_closures(CameraPose) const;
+    bool timed_actor_sound() const { return soundTicks_ >= 0x100; }
     LevelDoors doors;
     Projectiles projectiles;
     void bind_lighting(std::shared_ptr<const CombatLighting> lighting) { lighting_=std::move(lighting); projectileLight_.clear(); }
@@ -47,7 +61,9 @@ public:
     bool update_use(unsigned ticks, bool use, const UseTargets& targets, CameraPose pose);
     void bind_inventory(Inventory& inventory,const ItemCatalog& catalog) { items_.emplace(ScriptItems{inventory,catalog}); }
     void item_event(ScriptEvent,unsigned id,CameraPose,UseTargets targets = {});
+    bool can_talk(unsigned ordinal,CameraPose) const;
     std::optional<unsigned> nearby_speaker(CameraPose) const;
+    Interaction preview(ScriptEvent,CameraPose,const UseTargets&);
     bool pickup_hint(CameraPose,const UseTargets&);
     bool update_cell(CameraPose pose);
     std::optional<std::array<unsigned,2>> countdown() const {
@@ -57,14 +73,20 @@ public:
     void place_actor(unsigned ordinal,std::int32_t x,std::int32_t y);
     static constexpr unsigned animation_interval = 60; // IRQ ticks per object cycle.
     void accrue_animation_ticks(std::uint16_t);
-    bool sample_animations(CameraPose); // True when D8DEh advances the common object descriptors.
+    // A session supplies its shared stream. Legacy journals and isolated actor
+    // probes omit the cell pass. True signals the common object step at D8DEh.
+    bool sample_animations(CameraPose, GameRandom* cellRandom = nullptr);
     bool device_ready(unsigned id) const;
     std::optional<CameraPose> sample_launcher();
     ActorDecision update_actor(unsigned ordinal,const ActorStep&);
     void update_actors(const ActorStep&);
     void alert_actors(CameraPose);
     void advance_countdown(unsigned ticks);
+    // The host samples the shared suit/scenario interval. Raw level interaction
+    // tests can request the script event separately from player timers.
+    void sample_scenario(CameraPose pose, const PlayerHitHandler& damage);
     void update_periodic(unsigned ticks, CameraPose pose);
+    const std::vector<TexturePatch>& texture_patches() const;
     std::optional<CameraPose> take_reposition() { return std::exchange(reposition_, {}); }
     bool use_from_pointer(const UseTargets& targets, CameraPose pose);
     void initialize_script(CameraPose pose);
@@ -74,7 +96,10 @@ public:
     bool occupied(std::int64_t x,std::int64_t y) const;
 private:
     friend class LevelScript;
-    void advance_mines();
+    const ActorCatalog* actorCatalog_{};
+    std::uint16_t soundTicks_{};
+    void death_sound(const EntitySpriteInstance&, CameraPose) const;
+    void advance_mines(CameraPose);
     bool damage_actor(unsigned ordinal,std::int8_t power,bool playerShot);
     bool step_actor(unsigned ordinal,const ActorStep&);
     bool occupied(std::int64_t x,std::int64_t y,int radius,int vacatedCell) const;
@@ -85,7 +110,7 @@ private:
     LevelInstances& script_instances() { return instances_; }
     Level(LevelData data, std::shared_ptr<ScenarioState> session) : LevelData(std::move(data)),
         doors(instances().panels), session_(std::move(session)) {}
-    ScriptEffects execute(ScriptEvent event, CameraPose pose, const UseTargets& targets = {});
+    ScriptEffects execute(ScriptEvent event, CameraPose pose, const UseTargets& targets = {}, bool environmentSample = false);
     std::optional<unsigned> lastCell_;
     std::vector<HudCommand> hudCommands_;
     bool publish(ScriptEffects effects);

@@ -20,6 +20,8 @@ ProjectileCatalog read_projectile_catalog(std::istream& executable) {
     constexpr unsigned first=0x38;
     std::array<std::uint8_t,21> guidance,impact,count;
     std::array<std::int8_t,21> powers;
+    std::array<std::uint8_t,42> sounds;
+    read(0x57d7 + first*2, sounds);
     read(0x1ef9,powers);
     read(0x1eba,types);
     read(0x1ecf,lives);
@@ -34,7 +36,7 @@ ProjectileCatalog read_projectile_catalog(std::istream& executable) {
         if (!count[j] || impact[j]+count[j]>HudBank::original_sprite_count || guidance[j]>1)
             throw std::runtime_error("Invalid projectile descriptor");
         definitions[i]={types[i],dos_data::word(lives, 2 * i),
-                        impact[j],count[j],guidance[j]==1,powers[j]};
+                        impact[j],count[j],guidance[j]==1,dos_data::word(sounds, 2*j),powers[j]};
     }
     return definitions;
 }

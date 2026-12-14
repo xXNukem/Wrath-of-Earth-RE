@@ -41,6 +41,10 @@ LevelData LevelData::load(RscArchive& archive, unsigned number, std::uint64_t li
             throw std::runtime_error("Invalid level library reference");
     }
     level.instances_ = decode_instances(level.decoded_);
+    for (const auto& cell : level.instances_.cells) {
+        if (cell.animated() && cell.group() >= cell.frame_count())
+            throw std::runtime_error("Invalid cell sprite initial phase");
+    }
     for (const auto& actor:level.instances_.entities) {
         if (actor.dispatch()<4 || (actor.dispatch()>=8 && actor.dispatch()<=13)) {
             const auto sequence=actor.current_frames();
@@ -96,6 +100,10 @@ std::vector<Sprite> LevelData::sprites() const {
     skip_level_separator(resource_, pos);
     auto table = decode_level_stream(resource_, 0x1000, pos);
     auto images=decode_sprites(bank,table);
+    for (const auto& cell : instances_.cells) {
+        if (cell.image() >= images.size() || cell.base() + cell.frame_count() > images.size())
+            throw std::runtime_error("Cell sequence exceeds the level sprite bank");
+    }
     for (const auto& actor : instances_.entities) {
         for (auto sequence : {ActorSequence::idle, ActorSequence::walk, ActorSequence::attack}) {
             const auto frames=actor.frames(sequence);

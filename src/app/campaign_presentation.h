@@ -2,17 +2,20 @@
 #include "resources/campaign_strip.h"
 #include "resources/defeat_page.h"
 #include "resources/rsc_archive.h"
+#include "resources/sound.h"
 
 #include <vortex/core/graphics/frame_operations.h>
 #include <vortex/core/timeline.h>
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
 #include <vector>
 
 namespace woe {
+struct HudResources;
 namespace presentation_detail {
 // The page and campaign fades each keep their own fractional retrace phase.
 inline bool sample_retrace(vortex::FractionalFrames& phase) {
@@ -25,8 +28,10 @@ class CampaignPresentation {
 public:
     // The HUD session keeps the archive and both immutable resources alive
     // through playback, including deferred scroll and defeat transitions.
-    CampaignPresentation(RscArchive& archive,const std::array<Rgb,256>& palette,const DefeatGraphics& defeat)
-        : archive_(archive),scrollPalette_(palette),defeatGraphics_(defeat) {}
+    CampaignPresentation(RscArchive& archive,const std::array<Rgb,256>& palette,const DefeatGraphics& defeat,
+                         const HudResources* hud = nullptr)
+        : archive_(archive),scrollPalette_(palette),defeatGraphics_(defeat),hud_(hud) {}
+    SoundSink onSound;
     void movie(unsigned name,unsigned ticks);
     void scroll(bool credits);
     void flash();
@@ -34,6 +39,7 @@ public:
     bool frame_pending() const { return playback_.pending(); }
     bool display_paced() const { return paced_; }
     void presented() { playback_.presented(); }
+    void reveal() { fade(Stage::arrival); }
     void fade_out() { fade(Stage::tail); }
     void tick();
     void skip();
@@ -44,12 +50,14 @@ public:
     const std::vector<std::uint32_t>& image();
     const vortex::ChannelTables* transform() const { return transformed_ ? &channels_ : nullptr; }
 private:
-    enum class Stage { idle, lead, brighten, movie, scroll, tail, white, black, blackEndpoint,
+    enum class Stage { idle, arrival, lead, brighten, movie, scroll, tail, white, black, blackEndpoint,
                        exitBlack, defeatIn, defeatFrames, defeatWait, defeatOut };
     vortex::StageSequence<Stage,std::uint64_t> playback_{Stage::idle};
     RscArchive& archive_;
     const std::array<Rgb,256>& scrollPalette_;
     const DefeatGraphics& defeatGraphics_;
+    const HudResources* hud_;
+    unsigned frame_{};
     std::optional<DefeatPage> defeat_;
     std::string name_;
     std::optional<CampaignStrip> strip_;
@@ -63,6 +71,9 @@ private:
     void begin_movie();
     void advance_defeat();
     void finish_fade(Stage stage, std::uint64_t age);
+    std::vector<Sound> movieSounds_;
+    std::size_t soundFrame_{};
+    bool next_frame();
     void advance_strip();
     void fade(Stage);
     void color_step(unsigned step);

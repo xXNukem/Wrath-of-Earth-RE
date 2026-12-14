@@ -75,6 +75,7 @@ void campaign(const char* root) {
         scene.render(p);
         if (i==6) require(session->variables[2]==5 && play.player.health==0xb321,"005 state on arrival");
         level.initialize_script(p);
+        if (i==6) require(!session->variables[2] && session->variables[4]==5,"006 initialization after 005");
         const auto entry=level.take_hud_commands();
         if (i==0 || i==4) {
             const auto page=std::find_if(entry.begin(),entry.end(),[](const auto& cmd){return cmd.op==HudOpcode::screen;});
@@ -126,7 +127,7 @@ void campaign(const char* root) {
             break;
         }
         case 6: {
-            require(!session->variables[2] && session->variables[4]==5,"006 initialization after 005");
+            require(session->variables[2]==1 && session->variables[4]==5,"006 first periodic after 005");
             level.update_cell(center(55,114)); blocked();
             PlaySimulation sim(center(56,114),level,assets.camera,play,assets.items,assets.actors);
             sim.reset(0);

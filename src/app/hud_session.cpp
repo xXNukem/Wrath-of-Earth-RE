@@ -1,4 +1,6 @@
 #include "app/hud_session.h"
+#include "resources/sound.h"
+
 #include <vortex/core/graphics/indexed_blit.h>
 
 #include <algorithm>
@@ -24,7 +26,7 @@ unsigned portrait_bank(unsigned name, const char* error) {
 }
 
 HudSession::HudSession(const HudResources& resources,GameRandom& random,const PlayerState& player,Sonar& sonar,RscArchive& archive)
-    :campaign(archive,resources.scrollPalette,resources.defeat),resources_(resources),random_(random),sonar_(sonar) {
+    :campaign(archive,resources.scrollPalette,resources.defeat,&resources),resources_(resources),random_(random),sonar_(sonar) {
     state.player=&player;
     state.sonar=&sonar;
     state.playback=&playback_;
@@ -77,6 +79,10 @@ void HudSession::execute() {
         auto cmd=std::move(program_.front());
         program_.pop_front();
         switch (cmd.op) {
+        case HudOpcode::effect:
+        case HudOpcode::speech:
+            if (campaign.onSound) campaign.onSound(cmd.sound());
+            break;
         case HudOpcode::useHand: state.useHandFrames=5; break;
         case HudOpcode::movie: campaign.movie(cmd.args[0],cmd.args[1]); break;
         case HudOpcode::whiteFlash: campaign.flash(); break;
@@ -123,6 +129,7 @@ void HudSession::execute() {
 
 void HudSession::begin_conversation(HudCommand& command) {
     change_page(4);
+    if (campaign.onSound) campaign.onSound(command.sound());
     prepare_text(command.glyphs);
     page.drawing.push_back({HudOpcode::text, {}, 0, std::move(command.glyphs)});
     const auto ticks = static_cast<std::uint16_t>(command.duration);
@@ -161,7 +168,13 @@ void HudSession::step_page(bool confirm) {
     if (!change.advanced) return;
     if (change.complete) {
         if (phase==Phase::fadeIn) page.light=25;
-        if (phase==Phase::conversation || (phase==Phase::fadeIn && nextScreen_<0)) change_page(-1);
+        if (phase==Phase::conversation) {
+            // 73DBh restores the original duration and entry phase of the pending message.
+            if (tail_ != head_) begin_message();
+            change_page(-1);
+        } else if (phase==Phase::fadeIn && nextScreen_<0) {
+            change_page(-1);
+        }
         execute();
     } else if (change.entered) {
         change_page(nextScreen_<0?4:nextScreen_);
@@ -203,8 +216,10 @@ void HudSession::step_message(unsigned ticks) {
     if (tail_==head_ || !message_.playing()) return;
     const auto& m=*messages_[tail_];
     const auto stage=message_.stage();
+    const auto frame = message_.frame();
     if (!message_.advance(ticks).advanced) return;
     if (stage==Message::display) {
+        if (m.args[0] && campaign.onSound) campaign.onSound(Sound::speech(m.args[0]));
         state.message=m.glyphs;
         if (m.args[1]) {
             const auto bank = portrait_bank(m.args[1], "Invalid message portrait");
@@ -222,6 +237,8 @@ void HudSession::step_message(unsigned ticks) {
         state.noise.reset();
         if (tail_!=head_) begin_message();
     } else {
+        // The first update advances GS:9BBF from 1 to 2 or from 8 to 9.
+        if (frame == 0 && campaign.onSound) campaign.onSound({sound_key('F','0'), 0xff});
         state.noise.emplace();
         vortex::generateIndexed(state.noise->data(),48,48,48,vortex::PixelOrder::columns,
             [&](int,int){ return (random_.next()&6)+4; });
@@ -276,9 +293,16 @@ void HudSession::move(float dx,float dy) {
     state.cursor=pointer_.move(dx,dy);
 }
 void HudSession::focus_lost() { pointer_.drag(false); heldPan_=HudAction::none; }
-unsigned HudSession::movement_region() const {
+void HudSession::show_cursor(bool visible) {
+    if (visible) state.cursor = pointer_.position();
+    else state.cursor.reset();
+}
+unsigned HudSession::movement_region(bool legacyReplay) const {
     const auto hit=vortex::input::firstRegion(pointer_.position(),resources_.cursor_regions);
-    return hit ? resources_.cursor_regions[*hit].cursor : 8;
+    if (!hit) return 8;
+    // 21D3h stores the one-based ordinal in GS:98DF. Only the renderer
+    // needs the image ID. Pre-MODERN journals used that ID for motion too.
+    return legacyReplay ? resources_.cursor_regions[*hit].cursor : unsigned(*hit);
 }
 
 bool HudSession::select_button(HudAction action) {
@@ -316,7 +340,7 @@ void HudSession::activate_button(HudAction action, unsigned event, CameraPose po
     case HudAction::useItem: if (requestItemUse) requestItemUse(); break;
     case HudAction::pickup: if (requestPickup) requestPickup(); break;
     case HudAction::objectEvent: if (requestObjectScript) requestObjectScript(); break;
-    case HudAction::compact: state.compact = !state.compact; break;
+    case HudAction::compact: compact(); break;
     case HudAction::panLeft: case HudAction::panRight: case HudAction::panUp: case HudAction::panDown:
         heldPan_ = action;
         map_action(action, pose);

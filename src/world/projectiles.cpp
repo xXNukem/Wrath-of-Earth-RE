@@ -2,7 +2,9 @@
 #include "resources/instances.h"
 #include "resources/projectile_catalog.h"
 
+#include <array>
 #include <cstdint>
+#include <stdexcept>
 #include <optional>
 
 namespace woe {
@@ -10,7 +12,17 @@ Projectiles::Launch Projectiles::describe(std::uint32_t x,std::uint32_t y,const 
         vortex::IncrementalLine line,std::optional<unsigned> owner,std::optional<unsigned> target) {
     return {{x,y,def.lifetime,line,def.impactBase,def.impactCount,14,(def.projectileType&128)!=0},
             {{},unsigned(def.projectileType&127),target,owner,
-             owner && *owner!=launcherOwner && def.correctsCourse,def.power}};
+             owner && *owner!=launcherOwner && def.correctsCourse,def.power,def.impactSound}};
+}
+
+bool Projectiles::fire_scripted(CameraPose source,const ProjectileDefinition& definition) {
+    // At 78F8h all 23 calls select one of DD48h's four axial dispatchers.
+    constexpr std::array<int,4> dx{1,0,-1,0}, dy{0,1,0,-1};
+    const auto quadrant=source.heading>>10;
+    if ((source.heading&1023) || quadrant>=4)
+        throw std::runtime_error("Unsupported script projectile heading");
+    return launch(describe(source.x,source.y,definition,
+                           vortex::IncrementalLine(dx[quadrant],dy[quadrant]),launcherOwner,{}));
 }
 
 bool Projectiles::fire_actor(unsigned owner,const EntitySpriteInstance& actor,const ProjectileDefinition& def,CameraPose player) {

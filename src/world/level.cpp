@@ -1,7 +1,11 @@
 #include "world/level.h"
+#include "resources/actor_catalog.h"
 #include "resources/combat_lighting.h"
 #include "resources/dos_data.h"
+#include "resources/game_random.h"
+#include "resources/sound.h"
 
+#include <vortex/core/geometry/grid_contact.h>
 #include <vortex/core/graphics/indexed_light_grid.h>
 #include <vortex/core/rational_time.h>
 #include <vortex/world/actor_motion.h>
@@ -13,6 +17,7 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
 namespace woe {
@@ -45,20 +50,66 @@ Level Level::load(RscArchive& archive,unsigned number,std::uint64_t librarySize,
 // 2D6Bh adds CL to the native byte counters. D860h samples them at the
 // beginning of the next simulation pass, before the next player/actor decisions.
 void Level::accrue_animation_ticks(std::uint16_t elapsed) {
+    if (soundTicks_ >= 0x100) soundTicks_ = 0; // 16EAh, before accumulating this pass.
+    soundTicks_ += elapsed;
     actorCycleTicks_+=static_cast<std::uint8_t>(elapsed);
     doors.groups_.accrue(elapsed);
 }
 
-bool Level::sample_animations(CameraPose player) {
+bool Level::sample_animations(CameraPose player, GameRandom* cellRandom) {
     const bool cycle=vortex::consumeSampleInterval(actorCycleTicks_, animation_interval);
+    // D888h precedes the actor and door passes. File order fixes which
+    // random byte each placement receives, even outside the camera.
+    if (cycle && cellRandom) {
+        for (auto& cell : instances_.cells)
+            if (cell.animated()) cell.advance_animation(*cellRandom);
+    }
     const bool action=doors.sample_phase(player.x>>16,player.y>>16);
     if (cycle || action)
         vortex::advanceSampledFrames(instances_.entities,[&](auto& actor){ return actor.animation_step(cycle,action); });
-    advance_mines();
+    advance_mines(player);
     return cycle;
 }
 
-void Level::advance_mines() {
+// 87EDh samples before each axis and skips the source even when the
+// smaller-X endpoint is the listener. Only the vertical loop adds its end.
+std::optional<Sound> Level::positional(Sound sound, unsigned x, unsigned y, CameraPose player) const {
+    int startX = int(player.x >> 16), startY = int(player.y >> 16);
+    if (!sound.key || x >= 128 || y >= 128 || startX >= 128 || startY >= 128) return {};
+    int endX = int(x), endY = int(y);
+    if (startX > endX || (startX == endX && startY > endY)) {
+        std::swap(startX, endX);
+        std::swap(startY, endY);
+    }
+    unsigned cost = 0;
+    const auto visit = [&](int cx, int cy) {
+        if (cx == int(x) && cy == int(y)) return true;
+        constexpr std::array<unsigned, 11> weights{1,4,20,10,10,1,1,1,10,10,10}; // FS:4BC3
+        const unsigned kind = attribute(cx, cy, 9) >> 4;
+        if (kind >= weights.size()) return false;
+        cost += weights[kind];
+        return cost <= 42;
+    };
+    if (!vortex::traceGridCells(startX, startY, endX, endY, vortex::AxisSample::before, visit))
+        return {};
+    if (startX == endX && !visit(endX, endY)) return {};
+    const unsigned volume = cost <= 1 ? 3 : cost <= 7 ? 2 : cost <= 21 ? 1 : 0;
+    sound.tag = std::uint8_t((sound.tag & 63) | (volume << 6));
+    return sound;
+}
+
+void Level::play_at(Sound sound, unsigned x, unsigned y, CameraPose player) const {
+    if (!onSound) return;
+    if (const auto cue = positional(sound, x, y, player)) onSound(*cue);
+}
+
+void Level::death_sound(const EntitySpriteInstance& actor, CameraPose player) const {
+    if (!onSound || !actorCatalog_) return;
+    const auto& profile = actorCatalog_->profile(number(), actor.base());
+    play_at({dos_data::word(profile.raw, 4), 0x3c}, actor.cell_x(), actor.cell_y(), player);
+}
+
+void Level::advance_mines(CameraPose player) {
     // DB81h follows both animation gates, even when neither clock expired.
     auto& ground = ground_objects();
     for (auto it = ground.begin(); it != ground.end();) {
@@ -84,6 +135,7 @@ void Level::advance_mines() {
             instances_.entities[occupant].raw[0x15] = 0;
         } else if (mine.id() == 0x20 && occupant >= 0) {
             auto& actor = instances_.entities[occupant];
+            death_sound(actor, player);
             actor.raw[15] = 4;
             actor.raw[17] = 0;
         }
@@ -156,8 +208,9 @@ bool Level::publish(ScriptEffects effects) {
     return effects.handledUse;
 }
 
-ScriptEffects Level::execute(ScriptEvent event, CameraPose pose, const UseTargets& targets) {
-    return script_->run(event,targets,pose,*this,doors.panels_,*session_,items_ ? &*items_ : nullptr);
+ScriptEffects Level::execute(ScriptEvent event, CameraPose pose, const UseTargets& targets, bool environmentSample) {
+    return script_->run(event,targets,pose,*this,doors.panels_,*session_,
+                        items_ ? &*items_ : nullptr,environmentSample);
 }
 
 void Level::initialize_script(CameraPose pose) {
@@ -179,7 +232,17 @@ void Level::initialize_script(CameraPose pose) {
 
 bool Level::projectile_hit(const AttackHit& hit,const Projectile& shot,CameraPose player,const PlayerHitHandler& hitPlayer) {
     if (!shot.owner) initialize_script(player);
+    // E13Fh uses the last accepted position before F0ACh can request a warning.
+    const auto impact = [&] {
+        if (shot.impactSound) play_at({shot.impactSound, 0x32}, shot.x >> 16, shot.y >> 16, player);
+    };
+    if (hit.kind == AttackHitKind::player) impact();
     const bool killedActor=report_hit(hit,shot.power,hitPlayer);
+    if (killedActor) {
+        death_sound(actor(*hit.victim), player);
+    } else if (hit.kind != AttackHitKind::player) {
+        impact();
+    }
     if (!shot.owner && !killedActor) {
         UseTargets targets;
         targets.projectileCell=std::array<unsigned,2>{shot.x>>16,shot.y>>16};
@@ -259,6 +322,21 @@ void Level::advance_countdown(unsigned ticks) {
     vortex::countdownDigits(v,509,{60,256},ticks);
 }
 
+const std::vector<TexturePatch>& Level::texture_patches() const {
+    static const std::vector<TexturePatch> empty;
+    return script_ ? script_->patches() : empty;
+}
+
+void Level::sample_scenario(CameraPose pose, const PlayerHitHandler& damage) {
+    if (requestedLevel_) return;
+    if (!damage) throw std::invalid_argument("Scenario sample requires a player damage handler");
+    initialize_script(pose);
+    auto effects=execute(ScriptEvent::periodic,pose,{},true);
+    auto hits=std::move(effects.playerDamage);
+    publish(std::move(effects));
+    for (auto power:hits) damage(power);
+}
+
 void Level::update_periodic(unsigned ticks, CameraPose pose) {
     if (requestedLevel_) return;
     initialize_script(pose);
@@ -280,7 +358,10 @@ bool Level::use_from_pointer(const UseTargets& targets, CameraPose pose) {
 bool Level::interact(const UseTargets& targets,bool keyboard, CameraPose pose) {
     if (targets.door && doors.state(*targets.door) == 0u) {
         // A locked leaf consumes the use, but only an opening starts the gesture.
-        if (doors.use(*targets.door)) hudCommands_.push_back({HudOpcode::useHand});
+        if (doors.use(*targets.door)) {
+            play_at({door_sound(*targets.door, false), 0x16}, pose.x >> 16, pose.y >> 16, pose);
+            hudCommands_.push_back({HudOpcode::useHand});
+        }
         return true;
     }
     if (keyboard && !useWait_.expired()) return false;
@@ -289,16 +370,25 @@ bool Level::interact(const UseTargets& targets,bool keyboard, CameraPose pose) {
     return publish(std::move(effects));
 }
 
+Interaction Level::preview(ScriptEvent event,CameraPose pose,const UseTargets& targets) {
+    if (!script_ || requestedLevel_ || (event==ScriptEvent::use && !useWait_.expired()))
+        return Interaction::none;
+    return script_->preview(event,targets,pose,*this,doors.panels_,*session_,items_ ? &*items_ : nullptr);
+}
+
+bool Level::can_talk(unsigned ordinal,CameraPose pose) const {
+    if (ordinal>=instances().entities.size()) return false;
+    const auto& e=instances().entities[ordinal];
+    return e.dispatch()<=1 && (e.flags()&0xc0)==0x80 &&
+           std::abs(std::int64_t(e.x())-pose.x)<=0x9999 && std::abs(std::int64_t(e.y())-pose.y)<=0x9999;
+}
+
 std::optional<unsigned> Level::nearby_speaker(CameraPose pose) const {
     // E1F8h/E56Ah: the last eligible record in the inclusive 13332h square wins.
     std::optional<unsigned> speaker;
     const auto& entities=instances().entities;
-    for (unsigned i=0;i<entities.size();++i) {
-        const auto& e=entities[i];
-        if (e.dispatch()>1 || (e.flags()&0xc0)!=0x80) continue;
-        if (std::abs(std::int64_t(e.x())-pose.x)<=0x9999 && std::abs(std::int64_t(e.y())-pose.y)<=0x9999)
-            speaker=i;
-    }
+    for (unsigned i=0;i<entities.size();++i)
+        if (can_talk(i,pose)) speaker=i;
     return speaker;
 }
 

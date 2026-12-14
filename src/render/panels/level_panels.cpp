@@ -1,6 +1,8 @@
 #include "render/panels/level_panels.h"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdlib>
 #include <cstdint>
 #include <optional>
 #include <utility>
@@ -28,11 +30,21 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
                                           const vortex::sprites::GridObjectView& view,SpriteScratch &scratch) {
     const auto& records=assets.level.panels();
     useTarget.reset();
+    visiblePanels.clear();
+    visibleDoor.reset();
+    std::int64_t doorDepth = use_depth + 1;
+    speaker.reset();
+    std::pair<int, int> bestSpeaker{scene_width, 0};
     centeredPanels.clear();
     centeredCells.clear();
     contact.reset();
     candidates.clear();
-    const vortex::sprites::IndexedPanelBatch panels{-0xba2f,0xb8ba,0xba2f,records.size(),
+    const auto& camera=view.camera;
+    const bool native=camera.logicalWidth==scene_width && camera.focalPixels==scene_focal_pixels;
+    const auto slope=[&](int column) { return int(std::int64_t(column)*65536/camera.focalPixels); };
+    const int left=native ? 0xba2f : slope(camera.logicalWidth/2);
+    const int right=native ? 0xb8ba : slope(camera.logicalWidth/2-1);
+    const vortex::sprites::IndexedPanelBatch panels{-left,right,left,records.size(),
         [&](std::size_t index)->std::optional<vortex::sprites::IndexedPanel> {
             const auto& record=records[index];
             const unsigned x=record.raw[0],y=record.raw[1];
@@ -44,7 +56,21 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
         },[&](auto index,const auto& segment) {
             if (segment.crossesCenter && segment.firstDepth <= use_depth) {
                 centeredPanels.push_back(index);
-                if (assets.level.doors.state(index)==0u) useTarget=index;
+                const bool closed = assets.level.doors.state(index) == 0u;
+                if (closed) useTarget = index;
+                // The material callback runs before primary wall clipping.
+                // Contextual use needs at least one unobstructed projected column.
+                const auto visible = [&](const auto& column) {
+                    const auto& hit = view.hits.at(column.x);
+                    return !hit.kind || column.depth < hit.depth;
+                };
+                if (std::any_of(segment.columns.begin(),segment.columns.end(),visible)) {
+                    visiblePanels.push_back(index);
+                    if (closed && segment.firstDepth < doorDepth) {
+                        visibleDoor = index;
+                        doorDepth = segment.firstDepth;
+                    }
+                }
             }
             return material(index,records[index],assets);
         },batch.cell_count,[](const auto& item,const auto& other) {
@@ -52,6 +78,14 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
         },[&](const auto& sprite) {
             const auto& object = batch.objects[sprite.placement];
             const int center = sprite.logicalCenter;
+            if (object.entityIndex && center >= 64 && center <= 190 && !sprite.columns.empty() &&
+                assets.level.can_talk(*object.entityIndex, pose)) {
+                const auto score = std::make_pair(std::abs(center - scene_width / 2), int(sprite.depth));
+                if (score < bestSpeaker) {
+                    speaker = *object.entityIndex;
+                    bestSpeaker = score;
+                }
+            }
             if (object.cellIndex && sprite.depth <= use_depth && center >= 64 && center <= 190)
                 centeredCells.push_back(*object.cellIndex);
 
@@ -63,6 +97,8 @@ const SpriteColumns &LevelPanels::prepare(const LevelAssets &assets, const Visit
             if (sprite.depth > SightCandidate::depth_threshold)
                 contact = HudContact{center, sprite.half_size, friendly};
         }};
-    return scratch.prepare(view,actor_batch(batch.bank,batch.objects,pose),&panels);
+    const auto& columns = scratch.prepare(view,actor_batch(batch.bank,batch.objects,pose),&panels);
+    if (visibleDoor && bestSpeaker.second >= doorDepth) speaker.reset();
+    return columns;
 }
 } // namespace woe

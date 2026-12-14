@@ -1,5 +1,7 @@
 #pragma once
 #include "player/instrument_status.h"
+#include "resources/sound.h"
+
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -14,6 +16,7 @@ public:
     explicit PlayerState(const std::filesystem::path& executable, std::uint8_t difficulty=1);
     void update(std::uint16_t ticks, std::uint8_t light, std::uint8_t terrain, GameRandom& random);
 
+    SoundSink onSound;
     unsigned take_hit(std::int8_t power,GameRandom&,Inventory&); // Number of ECM destruction messages.
     bool dead() const { return health==0; }
     const auto& display_flash() const { return displayFlash_; }

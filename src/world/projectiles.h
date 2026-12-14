@@ -47,6 +47,7 @@ struct Projectile : vortex::effects::DirectedProjectile {
     std::optional<unsigned> owner;
     bool guidesToPlayer{};
     std::int8_t power{};
+    std::uint16_t impactSound{};
     unsigned impact_frame() const { return impactFrame(); }
 };
 
@@ -59,6 +60,8 @@ public:
     using Flights::presented;
     using Flights::publish;
     static constexpr unsigned launcherOwner=0xfffffffeu; // DOS owner field for a floor launcher.
+    // 77DCh. The original scripts supply cell centres and cardinal headings.
+    bool fire_scripted(CameraPose,const ProjectileDefinition&);
     void burst(CameraPose,const CameraProjection&,const ProjectileDefinition&);
     bool fire(WeaponState&,PlayerState&,GameRandom&,const CameraProjection&,CameraPose,const WeaponSight&);
     bool fire_actor(unsigned owner,const EntitySpriteInstance&,const ProjectileDefinition&,CameraPose player);

@@ -36,7 +36,7 @@ struct MetalFrames {
     }
     ~MetalFrames() { SDL_ReleaseGPUTransferBuffer(device.get(), transfer); }
 
-    void render_backdrop(woe::LevelRenderer& scene, woe::Viewport view, woe::CameraPose pose) {
+    void render_backdrop(woe::LevelRenderer& scene, const woe::Viewport& view, woe::CameraPose pose) {
         woe_test::require_sdl(world.resize(view.width(), view.height()));
         scene.initialize_gpu(device.get());
         scene.render_gpu(world.colorTarget(), pose);

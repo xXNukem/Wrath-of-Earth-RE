@@ -419,27 +419,45 @@ and host column generator.
 
 ## RSC-007 — SMP resources
 
-Status: UNRESOLVED
+**CONFIRMADO · IM-028A.** El manifiesto y los 309 registros de [WOE.RSC](#rsc-001--directory-structure) coinciden en nombre, posición, tamaño, metadatos y SHA-256 del contenido. [Inventario de las 245 muestras](../reference/im028a-audio.csv) en orden de directorio. Las posiciones son absolutas y decimales. La duración es nominal, en milisegundos antes de completar el último bloque. [Reproducción y evidencias DOS](../systems/audio.md).
 
-The archive contains 124 SMP entries.
+| Familia | Entradas / contenidos distintos | Bytes totales | Bytes por entrada | Duración a 12 658 Hz | Prefijos SCRS |
+|---|---:|---:|---:|---:|---:|
+| SMP | 124 / 104 | 1 783 779 | 142–63 862 | 0,011–5,045 s | 25 |
+| FST | 21 / 20 | 63 085 | 1 508–6 556 | 0,119–0,518 s | 0 |
+| SPC | 100 / 100 | 5 732 567 | 11 499–183 808 | 0,908–14,521 s | 1 |
 
-They are candidates for digital audio samples.
+Sound Blaster consume **todo** el recurso como PCM mono de 8 bits sin signo, silencio 80h. Un byte equivale a una muestra. Para N bytes, duración nominal en DOSBox-X = N / 12 658 segundos y bloques con datos = ⌈N / 400⌉. El host toma N de los bytes leídos. Lee desde el primer byte sin descompresión, cambio de frecuencia ni bucles por muestra. En 99 SMP, 99 SPC y los 21 FST no aparece la estructura siguiente.
 
-GEXTREMIS_ENHANCED_GORE=1 ./build/debug/EXTREMIS-RE "/Users/kurlos/Desktop/In_Extremis/GAME.LAB"E.SMP and GF.SMP both contain the internal identifier G0.SMP
-near the beginning of their payloads.
+### Prefijo de 80 bytes
 
-The header layout, sample encoding, frequency and playback
-semantics remain unknown.
+Campos observados, offsets hexadecimales relativos y enteros little-endian. Las columnas `scrs_name` y `scrs_field_20` del inventario quedan vacías cuando falta el prefijo.
+
+| Offset | Tipo | Contenido en las 26 entradas |
+|---|---|---|
+| 00 | u8 | 01 |
+| 01–0D | 13 bytes | Nombre ASCII hasta el primer NUL. Puede quedar texto detrás, por ejemplo en GX, RD y 08.SPC. |
+| 0E | u16 | 5 |
+| 10 | u32 | N − 80 |
+| 14 / 18 / 1C | tres u32 | (180,0,64) en GW y GZ, (34,0,64) en R1, RA, RB, RF, RG, RH, RJ, RK y ceros en los demás |
+| 20 | u32 | 8 000 en E2, GE, GF. 12 000 en los diez con +14 distinto de cero. 13 000 en E6–E8, EA–EE, GG, GX, R3, RD y 08.SPC |
+| 24–4B | 40 bytes | Ceros |
+| 4C–4F | 4 bytes | ASCII `SCRS` |
+
+**INFERIDO.** +20 parece una frecuencia de origen. **DESCARTADO** como selector de frecuencia de reproducción DOS. La procedencia exacta del prefijo queda **PENDIENTE**.
+
+Los registros 18 y 19 son `GE.SMP` y `GF.SMP`, en 377356 y 381529. Ambos tienen 4 173 bytes idénticos y nombre interno `G0.SMP`. El recurso independiente `G0.SMP` mide 5 792 bytes. `GX.SMP` indica `GW.SMP`. La línea anterior de RSC-007 contenía un comando de otro proyecto insertado en el nombre GE. Se corrigió con los dos registros de directorio y sus extracciones. La identidad de reproducción procede del nombre externo y la familia, incluso cuando coinciden los bytes.
 
 ## RSC-008 — SPC and other proprietary resources
 
-Status: UNRESOLVED
+**CONFIRMADO · IM-028A.** Las 100 SPC son PCM de la vía exclusiva de avisos y diálogos. Las claves son 00–27 en decimal, AA–AN, BA–BV, CA–CD, DA–DK, EA–EC, FA–FD, GA–GE, HA–HD y KA–KE. Solo `08.SPC` (registro 233, 23 258 bytes) tiene prefijo SCRS. Las FST son pasos 00–14 en hexadecimal. Véanse [selección de efectos y música](../systems/audio.md) y [pruebas de integración](../integration/implementation.md#im-028a--audio-original).
 
-The archive contains 100 SPC entries.
+`A0.SND`–`A6.SND`, `A8.SND` y `A9.SND` suman 3 255 bytes. Son 1 085 registros de presentación de tres bytes, sin cabecera. En 4BFEh–4C17h se lee AX (clave de dos caracteres en orden de archivo), DL (etiqueta) y se avanza tres bytes. AX=0 omite la llamada. Solo `A3.SND`, registro 7 desde cero (+15h), contiene una clave distinta de cero, `SH` con FFh. El controlador de música `SND.BIN` es otro recurso, registro 189, 9 548 bytes.
 
-Their purpose and encoding remain unverified.
+**CONFIRMADO en [IM-029A](../systems/music.md).** SND.BIN comienza en 745DB3h y contiene código AdLib, banco FM y seis composiciones. La tabla de cabeceras está en el offset local 1235h.
 
-Additional observations:
+**PENDIENTE.** La semántica individual de las claves sin llamador identificado. Se conservan las observaciones independientes de otros recursos.
+
 
 - C0 through C3 each contain 36864 bytes.
 - F0 through F5 each contain 16128 bytes.
@@ -670,3 +688,50 @@ references. The 17/261 split selects image routines within type 4.
 Reproduce the two list counts by reading consecutive little-endian
 (u32 offset, u16 count) pairs at decoded 29C06h and 29C0Ch. For the
 cell-centred list, 2CD5h + 721 × 7 equals the following offset 408Ch.
+
+### Cell animation
+
+Confirmed on WOE.EXE SHA-256
+`bf7993043dc648024656950845a52249875bd91f72def9b8eb3fbc4c4171b3d8`.
+Addresses below use CS 0866h in the probe, 1042h in Ghidra and file
+offset IP + 0620h. Driver addresses are relative to the loaded driver.
+
+| Byte | Meaning in the cell pass |
+|---|---|
+| +0, +1 | Unsigned cell X, Y. Draw at the centre. |
+| +2 | For animated entries, 0 or 1 selects cyclic advance, 2 or 3 selects random frames. Other distinctions between these values remain unresolved. |
+| +3 | 0 or 1 disables advance. Otherwise cycle length or number of high random bits. |
+| +4, +5 | Little-endian local image base. The [006 script](../systems/scenario-interaction.md) can write this word at 7DBFh without resetting the phase. |
+| +6 | Unsigned image offset. Use the stored value on load, including nonzero offsets in fixed entries. |
+
+The N_NORM reader at 0C91h/0C99h and the D888h update use the same
+descriptor. GS:5EFC2 holds an offset relative to GS:5EFCE, GS:5EFC6
+the word count. In 000 the decoded list starts at 2C8EDh. Normal
+2A11–2A33 and infrared 26B4–26D9 both add +6 to +4. The
+[translation row](../systems/normal-renderer.md) differs.
+
+1585h calls D860h before the live/demo split at 1588h. 2D6Bh adds CL
+to the byte at GS:14633, also in demo playback via 16DDh. A later
+D860h with at least 3Ch advances GS:14632 modulo four and clears
+GS:14633, discarding excess. At the [nominal PIT rate](../systems/player-motion.md)
+60 ticks take 60 × 4659 / 1193182 seconds, approximately 234.28 ms.
+The pass samples a threshold, so the interval can exceed 60 ticks.
+
+D888–D8DC visits **every** seven-byte record in file order before
+items (D8DE) and actors (D903). D8A4 skips +3 ≤ 1. D8B4 increments
++6 and resets it to zero on reaching +3. The other branch, D8C6,
+calls 2D44h once and stores AL shifted right by 8 − byte[+3].
+The gameplay cursor at GS:2575E advances modulo 1024 before reading
+GS:2535E + cursor. Repeated results are valid. The clock is shared,
+each placement retains its own phase. No visibility, distance or
+event test occurs in this loop. Fixed offsets do not imply fixed bases.
+
+To reproduce in DOSBox-X, stop at 14B9h after loading 000 with cursor
+zero. Read count × 7 bytes. Call 2D6Bh with CL = 59, 1, then ten
+increments of 60, sampling D860h and the same table after each call.
+Load 002 via 1453h preserving cursor 66 and repeat with twenty increments
+of 60. The 36 snapshots end at cursor 738. For the separate display
+probe use 14EFh to 155Ah and read the four VGA planes at offset 808h
+of the segment in GS:16A58 (256 bytes per row per plane, 64 used).
+The [native comparison](../integration/modern-001.md#woe-modern-001g)
+specifies the poses, initial random position and limits of this test.

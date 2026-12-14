@@ -5,6 +5,7 @@
 #include "world/actor_decision.h"
 #include "app/campaign_replay.h"
 #include "player/collision.h"
+#include "resources/sound.h"
 #ifdef WOE_GPU
 #include "metal_frames.h"
 #endif
@@ -25,7 +26,8 @@ namespace {
 using namespace woe;
 using woe_test::require;
 
-void mentor_death(const std::filesystem::path& dir,bool metal) {
+void mentor_death(const std::filesystem::path& dir,[[maybe_unused]] bool metal) {
+    std::vector<Sound> heard;
     PlaySession session(dir);
     Helmet helmet(dir,Viewport(1));
 #ifdef WOE_GPU
@@ -33,6 +35,7 @@ void mentor_death(const std::filesystem::path& dir,bool metal) {
     if (metal) gpu.emplace(helmet);
 #endif
     PlayLevel play(dir,0,{},1,1,session,helmet.shared_bank());
+    play.simulation.attach_audio([&](Sound sound) { heard.push_back(sound); });
     auto& world=play.assets.level;
     const auto& mentor=world.actor(0);
     const CameraPose eye{0x588000,0x0b8000,0x400};
@@ -54,6 +57,8 @@ void mentor_death(const std::filesystem::path& dir,bool metal) {
     session.weapons.select(4);
     require(shots.fire(session.weapons,session.player,session.random,play.assets.camera,origin,{}),"BCh launch");
     shots.advance(world,2,origin);
+    require(heard.size()==2 && heard.front().key==sound_key('E','3') &&
+            heard.back().key==sound_key('R','7'), "Surviving impact followed by Mentor death cue");
     require(mentor.vitality()==0 && ground.size()==110 &&
             ground.back().raw==std::array<std::uint8_t,3>{4,88,13},"Immediate Mentor drop");
     const auto cursor=session.random.position(), heading=session.actorHeadingRandom.position();
@@ -367,7 +372,8 @@ void check_actor_frames(PlayLevel& play, PlaySession& session, Projectiles& pool
     level.onAttackHit={};
 }
 
-void verify(const std::filesystem::path& dir,bool metal) {
+void verify(const std::filesystem::path& dir,[[maybe_unused]] bool metal) {
+    std::vector<Sound> heard;
     PlaySession session(dir);
     Helmet helmet(dir,Viewport(1));
 #ifdef WOE_GPU
@@ -380,7 +386,11 @@ void verify(const std::filesystem::path& dir,bool metal) {
     auto& weapons=session.weapons;
     auto& shots=level.projectiles;
     auto& hud = woe_test::attach_hud(play, session, helmet.resources());
+    sim.attach_audio([&](Sound sound) { heard.push_back(sound); });
     check_launches(play, session, hud);
+    require(std::any_of(heard.begin(),heard.end(),[](Sound s) {
+        return s.kind==SoundKind::speech && s.key==sound_key('1','3');
+    }), "Weapon low reserve warning");
     const auto& records = shots.records();
 
     play.change_level(0,nullptr);
@@ -394,7 +404,9 @@ void verify(const std::filesystem::path& dir,bool metal) {
         shots.advance(level,2,sim.pose());
         require(!records.empty(), "Unexpected retirement during first step");
     };
+    heard.clear();
     launch(door_pose);
+    require(heard.size()==1 && heard.front().key==sound_key('E','0'), "Door hit after level change");
     require(records.back().impact && records.back().y==3667968 && records.back().impact_frame()==97,"000 closed leaf 50");
     const CameraPose eye{door_pose.x,door_pose.y-0x20000,door_pose.heading};
     const auto scenePixels=[&] { return play.scene.render(eye).pixels; };

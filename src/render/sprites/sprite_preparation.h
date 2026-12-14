@@ -25,7 +25,7 @@ struct WorldSprite {
 
 using SpriteScratch = vortex::sprites::IndexedActorLayer;
 
-vortex::sprites::IndexedProjection sprite_projection(const CameraPose&, const ColumnRay&, Viewport);
+vortex::sprites::IndexedProjection sprite_projection(const CameraPose&, const ColumnRay&, const Viewport&);
 // The actor reader borrows the level's visible records and bank for one call.
 vortex::sprites::IndexedActorBatch actor_batch(const vortex::sprites::Bank&,
     const std::vector<WorldSprite>&,const CameraPose&);

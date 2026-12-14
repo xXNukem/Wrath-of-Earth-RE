@@ -1,13 +1,18 @@
 #include "render/helmet.h"
 #include "app/campaign_presentation.h"
-#include "render/first_person_weapon.h"
 #include "render/hud_canvas.h"
+#include "render/hud_state.h"
 #include "resources/hud_resources.h"
 #include "resources/rsc_archive.h"
+#include "resources/sound.h"
+#include "localization/catalog.h"
+#include "localization/font.h"
+#include <vortex/core/graphics/indexed_text.h>
+#include <vortex/core/graphics/pixel_canvas.h>
 
 #include <vortex/core/graphics/channel_fade.h>
 #include <vortex/core/graphics/color.h>
-#include <vortex/core/graphics/indexed_blit.h>
+#include <vortex/core/graphics/frame_operations.h>
 
 #include <algorithm>
 #include <array>
@@ -28,7 +33,17 @@ unsigned fadeComponent(unsigned value,unsigned light,bool fadingOut) {
     return fadingOut ? vortex::channelFade<25,63>(value,0,25-light)
                      : vortex::channelFade<25,63>(0,value,light);
 }
-vortex::OverlayLayout layout(Viewport world) {
+}
+
+vortex::OverlayLayout Helmet::layout(const Viewport& world) {
+    if (world.tables) {
+        const int rows=world.canvasRows*world.scale;
+        // Even width keeps the original instrument grid centred. Round out
+        // at fractional MAX so the frame reaches both physical edges.
+        const int columns=2*int(std::ceil(120.*world.width()/rows));
+        return {world.width(),rows,columns,240,240,true,
+                {0,0,world.width(),world.height(),1,world.height()-rows}};
+    }
     // At 1x DOS displays a 2x2 VGA block per sample. From 2x onward the
     // renderer supplies one world sample per output pixel.
     const int scale=std::max(2,world.scale);
@@ -36,15 +51,39 @@ vortex::OverlayLayout layout(Viewport world) {
             HudScreen::height,false,{HudResources::visor_x*scale,HudResources::visor_y*scale,
                                      world.width(),world.height(),scale/world.scale}};
 }
-}
 
-Helmet::Helmet(const std::filesystem::path& directory, Viewport world)
-    : directory_(directory),layout_(layout(world)), layer_(HudScreen::width*HudScreen::height) {
+Helmet::Helmet(const std::filesystem::path& directory, const Viewport& world)
+    : directory_(directory) {
     RscArchive archive(directory / "WOE.RSC");
     resources_=std::make_shared<HudResources>(HudResources::load(archive,directory / "WOE.EXE"));
     const auto& hud=*resources_;
     palette_=vortex::palette::pack(hud.palette.dac,vortex::ChannelEncoding::upperSixBits);
-    prepare_background();
+    configure(world);
+}
+
+void Helmet::language(Language language) {
+    if (resources_->language == language) return;
+    resources_->language = language;
+    instruments_.invalidate_text();
+    page_.reset();
+}
+
+void Helmet::configure(const Viewport& world) {
+    layout_=layout(world);
+    instruments_.configure(layout_.logicalWidth,world.helmetFrame,*resources_);
+    magnification_=world.magnification();
+    layer_.resize(std::size_t(layout_.logicalWidth)*HudScreen::height);
+    background_.assign(layer_.size(),0);
+    instruments_.recolor(palette_,background_,layer_);
+}
+
+const std::vector<std::uint32_t>* Helmet::full_page() {
+    if (!campaignPixels_ && !showingPage_) return nullptr;
+    const auto& pixels=overlay();
+    if (!channels_) return &pixels;
+    pagePixels_.resize(pixels.size());
+    vortex::applyChannelTables(pixels.data(),pagePixels_.data(),pixels.size(),*channels_);
+    return &pagePixels_;
 }
 
 bool Helmet::set_contrast(const HudReadouts& state,NormalPalette& worldPalette,std::array<std::uint32_t,256>& worldColors) {
@@ -65,36 +104,18 @@ bool Helmet::set_contrast(const HudReadouts& state,NormalPalette& worldPalette,s
         },&worldPalette.dac);
         vortex::palette::update(palette_,1,15,vortex::ChannelEncoding::upperSixBits,read);
     }
-    prepare_background();
     instruments_.recolor(palette_,background_,layer_);
     return true;
 }
 
-void Helmet::prepare_background() {
-    const auto& hud=*resources_;
-    const auto& palette=palette_;
-    const auto place=[&](const std::uint8_t* source,int w,int h,int x,int y,
-                         const std::uint32_t* colors,int key) {
-        if (!vortex::composeIndexed({source,w,h,colors,nullptr,key},w,{0,0,w,h},
-                                    layer_.data(),HudScreen::width,HudScreen::height,HudScreen::width,
-                                    {x,y,w,h}))
-            throw std::logic_error("Invalid indexed helmet layer");
-    };
-    place(hud.helmet.indices.data(),HudScreen::width,HudScreen::height,0,0,palette.data(),-1);
-    // Only the aperture exposes the world. H4 also uses FFh outside the visor.
-    const std::array<std::uint32_t,256> clear{};
-    place(hud.visor_open.data(),hud.visor_width,hud.visor_height,hud.visor_x,hud.visor_y,clear.data(),0);
-    VisorPiece{&hud.bank.pieces[hud.frame_piece],hud.frame_x,hud.frame_y}.compose(
-        {0,0,HudScreen::width,HudScreen::height},palette,layer_,HudScreen::width);
-    background_=layer_;
-}
-
 bool Helmet::update(const Level& level,CameraPose pose,ColumnRay direction,unsigned stride,
                     std::uint64_t ticks,const HudReadouts& inputs) {
-    return instruments_.update(*resources_,level,pose,direction,stride,ticks,inputs,palette_,background_,layer_);
+    return instruments_.update(*resources_,level,pose,direction,stride,ticks,inputs,palette_,background_,layer_,magnification_);
 }
 
 void Helmet::present(const HudPage& page,CampaignPresentation* campaign) {
+    subtitled_.clear();
+    showingPage_=false;
     campaignPixels_=nullptr;
     channels_=nullptr;
     if (campaign && (campaign->active() || campaign->has_image())) {
@@ -125,8 +146,11 @@ void Helmet::present(const HudPage& page,CampaignPresentation* campaign) {
     };
     const auto annotate=[&](HudCanvas canvas,const HudCommand& cmd)->vortex::IndexedRect {
         if (cmd.op==HudOpcode::text) {
-            canvas.text(*resources_,cmd.glyphs,20,30);
-            return {20,30,288,HudCanvas::textRun(*resources_,cmd.glyphs).height(8,5)};
+            const bool localized = resources_->language != Language::english;
+            const int left = localized && page.screen==4 ? 42 : 20;
+            const int accent = localized ? 2 : 0;
+            canvas.text(*resources_,cmd.glyphs,left,30);
+            return {left,30-accent,308-left,HudCanvas::textRun(*resources_,cmd.glyphs).height(8,5)+accent};
         }
         const auto& a=cmd.args;
         constexpr unsigned limit = std::numeric_limits<int>::max();
@@ -149,6 +173,47 @@ void Helmet::present(const HudPage& page,CampaignPresentation* campaign) {
     page_.update({screen.indices.data(),screen.indices.size(),320,240},page.generation,
         {page.light,page.fadingOut},{page.portrait ? int(*page.portrait) : -1,page.eyes,page.mouth},
         page.drawing,colors,annotate,portrait);
+}
+
+void Helmet::subtitle(std::uint16_t voice,const LevelData& level,const HudPage& page,const HudReadouts& hud) {
+    subtitled_.clear();
+    if (!voice || campaignPixels_) return;
+    // The original page or radio line already captions the same recording.
+    // After a skip the SPC can continue. Retain the caption until it ends.
+    const auto matches = [voice](const localization::Text& text) {
+        const auto* e = localization::entry(text);
+        return e && e->voice.size()==2 && sound_key(e->voice[0],e->voice[1])==voice;
+    };
+    if (showingPage_) {
+        for (const auto& cmd:page.drawing) if (cmd.op==HudOpcode::text && matches(cmd.glyphs)) return;
+    } else if (matches(hud.message)) return;
+    const auto& codes = captions_.get(resources_->language,voice,level);
+    if (codes.empty()) return;
+    const auto run = localization::hud_run(*resources_,codes);
+    const int width = showingPage_ ? 320 : layout_.logicalWidth;
+    // F3–F6 occupy the lower edge of the visor. Below those panels
+    // columns [108,248) remain free between the gauges and portrait.
+    const bool panel = !showingPage_ && (hud.mode==HudMode::weapons || hud.mode==HudMode::inventory ||
+                                         hud.mode==HudMode::systems || hud.mode==HudMode::automap);
+    const int span = std::min(run.width(),panel ? 136 : 248);
+    const int left = (width-span)/2 + (panel ? 18 : 0);
+    vortex::TextLayout box{left,0,panel ? 7 : 8,left+span,240,vortex::TextWrap::words,5};
+    const auto extent = run.layout(box,[](const auto&,int,int){});
+    if (!extent.fits) return;
+    box.top = panel ? 172 : 160-extent.y;
+    const auto& base = overlay();
+    subtitled_.assign(base.begin(),base.end());
+    vortex::PixelCanvas<std::uint32_t> canvas({0,0,width,240},subtitled_);
+    const int pad = panel ? 2 : 4;
+    canvas.fill(left-pad,box.top-3,span+2*pad,extent.y+11,0x06161aff);
+    static const auto ink=[] {
+        std::array<std::uint32_t,256> colors{};
+        colors.fill(0xe4ffffff);
+        colors[210]=0x8ddfddff;
+        return colors;
+    }();
+    const vortex::TextCanvas<std::uint32_t> target{subtitled_.data(),width,240,width,ink.data()};
+    target.draw(run,box);
 }
 
 const std::vector<std::uint32_t>& Helmet::compose(const std::vector<std::uint32_t>& world) {

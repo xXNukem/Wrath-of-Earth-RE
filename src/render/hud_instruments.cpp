@@ -1,5 +1,8 @@
 #include "render/hud_instruments.h"
 #include "geometry/viewport.h"
+#include "localization/art.h"
+#include "localization/catalog.h"
+#include "localization/font.h"
 #include "player/inventory.h"
 #include "render/first_person_weapon.h"
 #include "render/hud_canvas.h"
@@ -7,6 +10,7 @@
 
 #include <vortex/core/graphics/frame_operations.h>
 #include <vortex/core/graphics/indexed_text.h>
+#include <vortex/core/graphics/indexed_blit.h>
 #include <vortex/core/graphics/integer_line.h>
 #include <vortex/core/math/fixed_point.h>
 
@@ -18,6 +22,8 @@
 #include <iterator>
 #include <optional>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <vector>
 
 namespace woe {
@@ -26,6 +32,36 @@ using Rect=vortex::IndexedRect;
 using Bytes=std::vector<std::uint8_t>;
 
 using Canvas=HudCanvas;
+
+std::string shortcut(const HudResources& hud, const HudShortcuts& hints, HudShortcuts::Key key) {
+    auto name = localization::ui(hud.language, hints.names[key]);
+    if (name == "=" || name == "+") return localization::ui(hud.language, "Plus");
+    if (name == "-") return localization::ui(hud.language, "Minus");
+    std::string_view remaining(name);
+    while (!remaining.empty()) {
+        std::size_t length;
+        if (localization::letter(remaining, length) >= 254)
+            return localization::ui(hud.language, "Key") + " " + std::to_string(hints.codes[key]);
+        remaining.remove_prefix(length);
+    }
+    return name;
+}
+
+bool legend(Canvas canvas, const HudResources& hud, const HudShortcuts& hints, HudShortcuts::Key key,
+            const char* original, const char* verb, const HudResources::Panel& panel, int y) {
+    if (hints.names[key].empty() ||
+        (!hints.modern && hud.language == Language::english && hints.names[key] == original)) return false;
+    const auto box = Canvas::panelBounds(panel);
+    const auto prefix = localization::encode(shortcut(hud, hints, key));
+    const auto label = localization::encode(localization::ui(hud.language, verb));
+    const int width = localization::hud_run(hud, prefix).width();
+    const int end = box.x + box.width - 3;
+    const int x = std::max(box.x + 3, box.x + (box.width - width - 3 - localization::hud_run(hud,label).width())/2);
+    const int split = x + std::min(width, (end - x)/2);
+    canvas.text(hud, prefix, x, y, 0x3d, split, true);
+    canvas.text(hud, label, split + 3, y, 0x31, end, true);
+    return true;
+}
 
 void write_digits(Bytes& label, std::size_t start, unsigned value, unsigned digits) {
     vortex::visitDigits(value, digits, [&](unsigned i, unsigned digit) {
@@ -42,15 +78,28 @@ Bytes decimal(Bytes label, unsigned value, unsigned digits) {
 
 template<class Draw,class Signature>
 void HudInstruments::set(Slot slot,Rect box,int key,const Signature& signature,Draw draw) {
-    layers_.set(slot,box,key,signature,[&](auto& pixels){draw(Canvas{box,pixels});});
+    auto destination=box;
+    destination.x+=inset();
+    if (slot==mode) destination.x=0;
+    if (slot==portrait) destination.x=frameColumn(box.x+box.width/2)-box.width/2;
+    if (slot==cursor) destination.x=cursorColumn(box.x+7,box.y+7)-7;
+    layers_.set(slot,destination,key,signature,[&](auto& pixels){draw(Canvas{box,pixels});});
 }
 
 void HudInstruments::hide(Slot slot) {
     layers_.hide(slot);
 }
 
+void HudInstruments::invalidate_text() {
+    // Preserve portrait timing, panel state and their random streams.
+    for (int slot=mode; slot<portrait; ++slot) hide(Slot(slot));
+    lastMessage_.clear();
+}
+
 void HudInstruments::reset() {
-    layers_.clear();
+    // Keep the configured helmet overlay across level changes.
+    for (int slot=mode;slot<count;++slot) hide(Slot(slot));
+    layers_.setPieces(WeaponPieces{});
     clock_={true,0};
     standalone_={};
     speaker_.reset();
@@ -63,15 +112,16 @@ void HudInstruments::drawMap(const HudResources& h,const Level& level,CameraPose
                              const HudReadouts& state,bool blink) {
     const bool large=state.mode==HudMode::automap;
     const auto& panel=h.panels[large?4:1];
-    const Rect bounds=Canvas::panelBounds(panel);
+    auto bounds=Canvas::panelBounds(panel);
+    bounds.x+=inset();
     const Rect annotations{bounds.x,bounds.y,bounds.width+8,bounds.height+4};
     const auto revision=state.exploredCell ? state.explorationRevision : level.exploration_revision();
     const vortex::GridMapLayers patches{{map,bounds},{marks,annotations},
-        {places,large?Rect{96,28,212,142}:Rect{}},marker,0,
+        {places,large?Rect{96+inset(),28,212,142}:Rect{}},marker,0,
         blink?std::nullopt:std::optional{std::uint8_t(state.alternateMarker?15:14)}};
     (large?fullMap:insetMap).compose(layers_,patches,{bounds.x+1,bounds.y+1},
         {int(pose.x>>16),int(pose.y>>16)},large?state.mapOrigin:std::nullopt,revision,state.mapMarks,
-        [&](Canvas c){c.panel(panel);},
+        [&](Canvas c){Canvas{Canvas::panelBounds(panel),c.pixels}.panel(panel);},
         [&](int x,int y) {
             const auto cell=state.exploredCell ? state.exploredCell(x,y) : level.attribute(x,y,6);
             const int kind=(cell&14)>>1;
@@ -81,10 +131,35 @@ void HudInstruments::drawMap(const HudResources& h,const Level& level,CameraPose
             c.text(h,{std::uint8_t(n)},p.x+p.width+2,p.y,0x3d);
         },[&](Canvas c,const auto& project) {
             if (!legend_) legend_=level.map_legend();
-            c.text(h,legend_->title,96,28,0x3d);
+            const int right = 304+inset();
+            c.text(h,legend_->title,96+inset(),28,0x3d,right);
+            std::vector<Rect> used;
             for (const auto& place:legend_->places) if (const auto p=project({int(place.x),int(place.y)})) {
                 c.fill(p->x,p->y,p->width,p->height,13);
-                c.text(h,place.name,p->x+4,p->y,0x3d);
+                int x = p->x+4, y = p->y;
+                if (h.language != Language::english) {
+                    const int width = Canvas::textRun(h,place.name).width();
+                    const int left = bounds.x+1, end = bounds.x+bounds.width-1;
+                    if (x+width>end) x = std::max(left,p->x-width-1);
+                    x = std::clamp(x,left,std::max(left,end-width));
+                    // Prefer the side of the marker, then the closest free
+                    // baseline within the map. Leave room for diacritics.
+                    const int first = bounds.y+3, last = bounds.y+bounds.height-6;
+                    y = std::clamp(y,first,last);
+                    for (int step=0; step<bounds.height; ++step) {
+                        const int candidate = y + (step%2 ? -1 : 1)*((step+1)/2)*8;
+                        if (candidate<first || candidate>last) continue;
+                        const Rect box{x,candidate-2,width,7};
+                        if (std::any_of(used.begin(),used.end(),[&](Rect prior) {
+                            const auto overlap = vortex::intersectIndexed(box,prior);
+                            return overlap.width>0 && overlap.height>0;
+                        })) continue;
+                        used.push_back(box);
+                        y = candidate;
+                        break;
+                    }
+                }
+                c.text(h,place.name,x,y,0x3d,right);
             }
         });
 }
@@ -111,8 +186,11 @@ void HudInstruments::drawGauges(const HudResources& h,const HudReadouts& state,b
         if (state.controller()!=InstrumentStatus::offline && i==1) color=h.cell_high_colors[height>>1];
         if (state.controller()!=InstrumentStatus::offline && i==2) color=h.cell_low_colors[height>>3];
         if (color==14 && !blink) color=255;
-        set(slot,{h.gauge_x[i],h.gauge_bottom-height+1,4,height},0,{color},[&](Canvas c){
-            c.fill(c.box.x,c.box.y,c.box.width,c.box.height,color);
+        const int left=frameColumn(h.gauge_x[i]);
+        const int width=frameColumn(h.gauge_x[i]+4)-left;
+        const Rect fill{left,h.gauge_bottom-height+1,width,height};
+        layers_.set(slot,fill,0,std::array<int,1>{color},[&](Bytes& pixels){
+            std::fill(pixels.begin(),pixels.end(),std::uint8_t(color));
         });
     }
 }
@@ -125,7 +203,15 @@ void HudInstruments::drawSearch(const HudResources& h,CameraPose pose,unsigned s
     else set(compass,{h.compass_right-w+1,h.compass_bottom-rows+1,w,rows},0,{heading},[&](Canvas c){
         vortex::IndexedTransform strip;
         strip.flipX=strip.flipY=strip.columnMajor=strip.wrapX=true;
-        if (!vortex::blitIndexed(h.compass,{heading-w/2,0,w,rows},c.pixels.data(),w,rows,w,
+        auto compassBank = h.compass;
+        if (h.language == Language::spanish) {
+            // N_SETUP.DRV 5CDBh. Replace only W with O, keeping the
+            // six-row shaded compass alphabet and the tick marks below.
+            constexpr std::uint8_t west[5][6]{
+                {0,3,1,1,1,0},{3,0,0,0,0,1},{3,0,0,0,0,1},{3,0,0,0,0,1},{0,3,1,1,1,0}};
+            for (unsigned x=0;x<5;++x) std::copy_n(west[x],6,compassBank[62+x].begin()+6);
+        }
+        if (!vortex::blitIndexed(compassBank,{heading-w/2,0,w,rows},c.pixels.data(),w,rows,w,
                                  {0,0,w,rows},-1,strip))
             throw std::logic_error("Invalid HUD compass");
     });
@@ -145,8 +231,14 @@ void HudInstruments::drawSearch(const HudResources& h,CameraPose pose,unsigned s
     else hide(contact);
 }
 
+int HudInstruments::project(int column) const {
+    constexpr int middle=scene_width/2;
+    return middle+int(std::lround((column-middle)*magnification_));
+}
+
 void HudInstruments::drawContact(Slot slot,const HudResources& h,HudContact t,int offset,bool identify) {
-    const int k = t.halfSize;
+    const int k = int(std::lround(t.halfSize*magnification_));
+    t.center=project(t.center);
     // The highest label starts at 83-k. The lower edge ends at 90+k.
     if (k <= 2 || k > 81 || unsigned(t.center) >= scene_width ||
         offset < -(90 + k) || offset >= HudScreen::height - (83 - k)) {
@@ -200,7 +292,11 @@ void HudInstruments::drawAutomap(const HudResources& h,CameraPose pose,ColumnRay
     for (unsigned i = 0; i < std::size(commands); ++i) {
         if (active.open(commands[i].panel)) mask |= 1 << (std::size(arrows) + i);
     }
-    set(mapButtons, {31, 63, 63, 103}, 254, {mask}, [&](Canvas canvas) {
+    using Keys = HudShortcuts;
+    const auto& hints = state.shortcuts;
+    const auto& keys = hints.codes;
+    set(mapButtons, {31, 63, 63, 103}, 254,
+        {mask, keys[Keys::clearMarks], keys[Keys::mark], keys[Keys::scan], hints.modern}, [&](Canvas canvas) {
         for (unsigned i = 0; i < std::size(arrows); ++i) {
             if (!(mask & (1 << i))) continue;
             const auto& arrow = arrows[i];
@@ -211,15 +307,28 @@ void HudInstruments::drawAutomap(const HudResources& h,CameraPose pose,ColumnRay
             if (!(mask & (1 << (std::size(arrows) + i)))) continue;
             const auto& command = commands[i];
             canvas.panel(h.panels[command.panel]);
+            constexpr Keys::Key actions[]{Keys::clearMarks, Keys::mark, Keys::scan};
+            constexpr const char* originals[]{"C","M","S"};
+            constexpr const char* verbs[]{"Clear","Mark","Scan"};
+            if (legend(canvas, h, hints, actions[i], originals[i], verbs[i], h.panels[command.panel], command.line))
+                continue;
             canvas.text(h, h.mapCommands[2 * i], 52, command.line, 0x3d);
             canvas.text(h, h.mapCommands[2 * i + 1], command.textX, command.line);
         }
     });
     if (!active.open(61)) {hide(radius);return;}
     const int value=state.sonar?state.sonar->radius():-1;
-    set(radius,Canvas::panelBounds(h.panels[61]),0,{value},[&](Canvas c){
+    const auto box = Canvas::panelBounds(h.panels[61]);
+    set(radius,box,0,{value, keys[Keys::radius], keys[Keys::increase], keys[Keys::decrease], hints.active},[&](Canvas c){
         c.panel(h.panels[61]);
-        auto label=h.radiusLabel;
+        if (hints.active || (!hints.names[Keys::radius].empty() && hints.names[Keys::radius] != "R")) {
+            auto text = hints.active ? shortcut(h,hints,Keys::increase) + " " + shortcut(h,hints,Keys::decrease)
+                                     : shortcut(h,hints,Keys::radius) + " " + localization::ui(h.language,"Radius");
+            if (value >= 0) text += " " + std::to_string(value);
+            c.text(h, localization::encode(text), box.x+3, 39, 0x31, box.x+box.width-3, true);
+            return;
+        }
+        auto label=localization::translate(h.language,h.radiusLabel);
         if (value>=0) label=decimal(label,value,1);
         else label.pop_back();
         c.text(h,label,236,39);
@@ -345,7 +454,7 @@ void HudInstruments::drawSight(const HudResources& h,const HudReadouts& state) {
         if (!sight) return scene_width / 2;
         const int x = multiple && target ? target->column : sight->column;
         if (unsigned(x) >= scene_width) throw std::invalid_argument("Invalid HUD sight column");
-        return x;
+        return std::clamp(project(x),0,scene_width-1);
     };
     for (unsigned i=0;i<4;++i) {
         // The last acquired slot is painted first at A85Ch.
@@ -408,16 +517,20 @@ void HudInstruments::drawInventory(const HudResources& h,const HudReadouts& stat
             c.panel(panel);
             if (id==Inventory::empty) return;
             const auto icon=state.items->items.at(id).iconPiece;
-            if (icon) c.piece(h.bank.pieces.at(*icon),188,29);
+            if (!icon) return;
+            c.piece(h.bank.pieces.at(*icon),188,29);
+            if (*icon==39) localization::security_card(h,c,188,29);
         });
     } else hide(inventoryIcon);
     for (unsigned i=0;i<2;++i) {
         const auto slot=i==0?inventoryDrop:inventoryUse;
         if (!active.open(41+i)) { hide(slot); continue; }
         const auto& panel=h.panels[41+i];
-        set(slot,Canvas::panelBounds(panel),0,{},[&](Canvas c){
+        const auto key = i == 0 ? HudShortcuts::drop : HudShortcuts::use;
+        set(slot,Canvas::panelBounds(panel),0,{state.shortcuts.codes[key], state.shortcuts.modern},[&](Canvas c){
             c.panel(panel);
             const int y=95+14*i;
+            if (legend(c, h, state.shortcuts, key, i ? "U" : "D", i ? "Use" : "Drop", panel, y)) return;
             c.text(h,h.inventoryCommands[2*i],i==0?222:224,y,0x3d);
             c.text(h,h.inventoryCommands[2*i+1],i==0?227:228,y);
         });
@@ -439,11 +552,12 @@ void HudInstruments::drawSystems(const HudResources& h,const HudReadouts& state)
     if (active.open(51) && selected >= h.systemNames.size()) {
         throw std::out_of_range("Invalid HUD system");
     }
-    const auto& base=h.bank.pieces[5];
+    const unsigned diagram = state.female ? 14 : 5;
+    const auto& base=h.bank.pieces[diagram];
     if (active.open(51))
-        set(systemDiagram,{142,37,int(base.width),int(base.height)},254,{int(selected)},[&](Canvas c){
+        set(systemDiagram,{142,37,int(base.width),int(base.height)},254,{int(selected),int(diagram)},[&](Canvas c){
             c.piece(base,142,37);
-            c.piece(h.bank.pieces[6+selected],142,37);
+            c.piece(h.bank.pieces[diagram+1+selected],142,37);
         });
     else hide(systemDiagram);
     if (state.player && active.open(52)) {
@@ -484,13 +598,13 @@ void HudInstruments::drawPortrait(const HudResources& h,const HudReadouts& state
 
 void HudInstruments::repaint(const std::array<std::uint32_t,256>& palette,const std::vector<std::uint32_t>& background,
                              std::vector<std::uint32_t>& layer) {
-    layers_.repaint(320,240,palette,background,layer);
+    layers_.repaint(width_,HudScreen::height,palette,background,layer);
 }
 
 void HudInstruments::drawLabels(const HudResources& h, const HudReadouts& state) {
     set(mode,{0,13,28,5},0,{},[&](Canvas c){c.text(h,h.modeLabel,0,13);});
     if (state.controller()==InstrumentStatus::offline || state.compact) hide(modeName);
-    else set(modeName,{28,10,110,5},0,{int(state.mode)},[&](Canvas c){
+    else set(modeName,{28,8,110,7},0,{int(state.mode)},[&](Canvas c){
         c.text(h,h.modeNames.at(unsigned(state.mode)),28,10);
     });
     if (lastMessage_ != state.message || lastInk_ != state.messageInk) {
@@ -498,7 +612,7 @@ void HudInstruments::drawLabels(const HudResources& h, const HudReadouts& state)
         lastMessage_.clear();
         if (!state.message.empty()) {
             const int extent = Canvas::textRun(h, state.message).height(8, 5);
-            set(message, {28, 2, 280, std::min(178, extent)}, 0, {}, [&](Canvas canvas) {
+            set(message, {28, 0, 280, std::min(180, extent+2)}, 0, {}, [&](Canvas canvas) {
                 canvas.text(h, state.message, 28, 2, int(state.messageInk));
             });
             lastMessage_ = state.message;
@@ -506,13 +620,34 @@ void HudInstruments::drawLabels(const HudResources& h, const HudReadouts& state)
         lastInk_ = state.messageInk;
     }
 
+    const auto& hints = state.shortcuts;
+    if (lastAction_ != hints.action) {
+        hide(prompt);
+        lastAction_ = hints.action;
+    }
+    if (!hints.modern || (!hints.active && hints.action.empty()) ||
+        (!state.message.empty() && Canvas::textRun(h,state.message).lines() > 1)) hide(prompt);
+    else {
+        const auto key = !hints.active ? HudShortcuts::interact :
+                         hints.pinned ? HudShortcuts::toggle : HudShortcuts::hold;
+        // Leave the upper radar arc (118..202) and search inset unobstructed.
+        const int x = state.mode == HudMode::attack ? 206 : 141;
+        constexpr int width = 94;
+        set(prompt, {x,8,width,7}, 0, {hints.codes[key],int(key),x}, [&](Canvas c) {
+            const auto verb = localization::ui(h.language, hints.active ? "HUD active" : hints.action);
+            const auto label = localization::encode(shortcut(h,hints,key) + " - " + verb);
+            const int extent = std::min(width, localization::hud_run(h,label).width() + 4);
+            c.fill(x,8,extent,7,10);
+            c.text(h, label, x+2, 10, 0x3d, x+width-2, true);
+        });
+    }
     if (state.speakerNearby) {
         const auto& piece=h.bank.pieces[61];
         set(talkIcon,{272,134,int(piece.width),int(piece.height)},254,{},[&](Canvas c){c.piece(piece,272,134);});
     } else hide(talkIcon);
     if (state.groundItem && state.items) {
         const auto id=*state.groundItem;
-        set(groundName,{28,17,276,5},0,{id},[&](Canvas c){
+        set(groundName,{28,15,276,7},0,{id},[&](Canvas c){
             c.text(h,state.items->items.at(id).name,28,17);
         });
     } else hide(groundName);
@@ -583,10 +718,13 @@ void HudInstruments::drawCursor(const HudResources& h, const HudReadouts& state)
 bool HudInstruments::update(const HudResources& h,const Level& level,CameraPose pose,ColumnRay direction,
                             unsigned stridePhase,std::uint64_t ticks,const HudReadouts& state,
                             const std::array<std::uint32_t,256>& palette,
-                            const std::vector<std::uint32_t>& background,std::vector<std::uint32_t>& layer) {
+                            const std::vector<std::uint32_t>& background,std::vector<std::uint32_t>& layer,
+                            double magnification) {
+    magnification_=magnification;
     const auto light=state.shades ? level.ambient_light(pose.x>>16,pose.y>>16) : 0;
-    const auto next=first_person_weapon(h,state,light);
-    layers_.setPieces(next,{&h.bank.pieces[h.frame_piece],h.frame_x,h.frame_y});
+    const auto next=first_person_weapon(h,state,light,width_,frame_);
+    const VisorPiece cover{&h.bank.pieces[h.frame_piece],h.frame_x,h.frame_y};
+    layers_.setPieces(next,classic() ? cover : VisorPiece{});
     const bool blink=(ticks&32)!=0; // 61BEh adds four per IRQ to the eight-bit counter.
     const auto sample=clock_.periods(ticks,4,true);
     if (!state.playback) standalone_.advance(h,state,sample.elapsed,level,pose,

@@ -1,6 +1,9 @@
 #include "world/doors.h"
 #include "world/level.h"
+#include "resources/sound.h"
+#include "world/camera_pose.h"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -59,12 +62,18 @@ vortex::Point LevelDoors::displacement(std::size_t index) const {
     return pose(index).value().offset;
 }
 
+bool LevelDoors::permitted(std::size_t index) const {
+    return index<panels_.size() && !(panels_[index].raw[3]&0x80);
+}
+
 bool LevelDoors::start(std::size_t index,vortex::OpeningOrder order) {
-    const bool permitted=index<panels_.size() && !(panels_[index].raw[3]&0x80);
-    return groups_.request(index,permitted,order,[&](const auto& change) {
+    return groups_.request(index,permitted(index),order,[&](const auto& change) {
         if (change.driven) return;
         auto& phase=panels_[change.leaf].raw[8];
-        phase=(phase&0x3f) ? phase&0x3f : 4;
+        // 2EBBh increments even a passive attachment shared by several
+        // controls in 00A. Automatic opening at 2FB1h resumes its travel.
+        if (order == vortex::OpeningOrder::onlyClosed) phase = std::uint8_t(phase+4);
+        else phase = (phase&0x3f) ? phase&0x3f : 4;
     });
 }
 
@@ -117,6 +126,15 @@ void LevelDoors::update(std::uint16_t elapsed, int x, int y) {
     sample_phase(x,y);
 }
 
+std::uint16_t Level::door_sound(std::size_t panel, bool shutting) const {
+    const auto& leaf = panels().at(panel).raw;
+    const unsigned mode = (leaf[3] & 6) >> 1;
+    constexpr std::array<char,3> opening{'O','L','A'}, closing{'C','M','B'};
+    if (mode >= opening.size()) return 0;
+    if (number() == 11) return sound_key('I', shutting ? 'B' : 'A');
+    return sound_key('D', (shutting ? closing : opening)[mode]);
+}
+
 bool LevelDoors::sample_phase(int x,int y) {
     const vortex::OpeningCell player{x,y};
     return groups_.sample([&](int cx,int cy){ return player.near(cx,cy,1); },[&](const auto& change) {
@@ -125,6 +143,17 @@ bool LevelDoors::sample_phase(int x,int y) {
         if (change.pose.passable!=change.wasOpen)
             passageDelta_[leaf[1]*128+leaf[0]]+=change.wasOpen ? 0x30 : -0x30;
     });
+}
+
+// 1862h scans after actor and projectile updates. A linked actor can
+// restore 20h on both leaves in the same pass that DB19h wrote 9Ch.
+void Level::play_door_closures(CameraPose player) const {
+    if (!onSound) return;
+    for (std::size_t i = 0; i < panels().size(); ++i) {
+        const auto& leaf = panels()[i].raw;
+        if (leaf[7] == 0xff && doors.state(i) == 0x9c)
+            play_at({door_sound(i,true),0x14},leaf[0],leaf[1],player);
+    }
 }
 
 std::uint8_t LevelDoors::passage(int x, int y, std::uint8_t stored) const {

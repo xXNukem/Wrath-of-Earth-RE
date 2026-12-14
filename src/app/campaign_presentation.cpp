@@ -1,4 +1,8 @@
 #include "app/campaign_presentation.h"
+#include "resources/sound_bank.h"
+#include "resources/hud_resources.h"
+#include "localization/art.h"
+
 #include <vortex/core/graphics/channel_fade.h>
 #include <vortex/core/graphics/indexed_material.h>
 
@@ -59,6 +63,7 @@ void CampaignPresentation::color_step(unsigned step) {
         switch (playback_.stage()) {
         case Stage::white: value=vortex::channelFade<25,63>(dac,63,step); break;
         case Stage::black: value=vortex::channelFade<25,63>(63,0,step); break;
+        case Stage::arrival:
         case Stage::defeatIn: value=vortex::channelFade<25,63>(0,dac,step); break;
         case Stage::brighten: value=vortex::channelFade<33,63>(0,dac,step); break;
         default: value=vortex::channelFade<25,63>(dac,0,step); break;
@@ -68,11 +73,18 @@ void CampaignPresentation::color_step(unsigned step) {
 }
 
 void CampaignPresentation::begin_content() {
-    strip_.emplace(archive_.read(name_),scrolling_,scrollPalette_);
+    frame_ = 0;
+    localization::ScrollRows labels;
+    if (scrolling_ && hud_ && hud_->language == Language::spanish)
+        labels = localization::scroll(archive_,name_ == "CREDITS.BIN");
+    strip_.emplace(archive_.read(name_),scrolling_,scrollPalette_,std::move(labels));
+    movieSounds_.clear();
+    soundFrame_ = 0;
+    if (onSound && !scrolling_) movieSounds_ = read_movie_sounds(archive_, name_);
     black_=transformed_=skip_=false;
     dirty_=true;
     retraces_={};
-    if (!strip_->next()) { fade(Stage::tail); return; }
+    if (!next_frame()) { fade(Stage::tail); return; }
     if (scrolling_) playback_.start({{Stage::scroll,frameTicks_}},Stage::idle);
     else if (strip_->palette_changed()) fade(Stage::brighten);
     else begin_movie();
@@ -81,8 +93,18 @@ void CampaignPresentation::begin_movie() {
     playback_.start({{Stage::movie, 1, vortex::StageGate::interval, frameTicks_}}, Stage::idle);
 }
 
+bool CampaignPresentation::next_frame() {
+    if (!strip_->next()) return false;
+    ++frame_;
+    if (soundFrame_ < movieSounds_.size()) {
+        const auto cue = movieSounds_[soundFrame_++];
+        if (cue.key && onSound) onSound(cue);
+    }
+    return true;
+}
+
 void CampaignPresentation::advance_strip() {
-    if (skip_ || !strip_->next()) { fade(Stage::tail); return; }
+    if (skip_ || !next_frame()) { fade(Stage::tail); return; }
     playback_.restart();
     dirty_=true;
 }
@@ -143,7 +165,9 @@ void CampaignPresentation::tick() {
 }
 
 void CampaignPresentation::finish_fade(Stage stage, std::uint64_t age) {
-    if (stage == Stage::exitBlack) {
+    if (stage == Stage::arrival) {
+        transformed_ = false;
+    } else if (stage == Stage::exitBlack) {
         defeat_.emplace(archive_,defeatGraphics_);
         black_=false;
         dirty_=true;
@@ -182,7 +206,13 @@ const std::vector<std::uint32_t>& CampaignPresentation::image() {
         const auto& indices=defeat_ ? defeat_->indices : strip_->indices();
         const auto& colors=defeat_ ? defeat_->colors : strip_->colors();
         const int row=defeat_ ? 0 : strip_->first_row();
-        vortex::IndexedMaterial{indices.data(),w,h,colors.data()}.writeScrolled(rgba_.data(),w,row);
+        std::vector<std::uint8_t> localized;
+        if (strip_ && name_ == "A9" && hud_ && hud_->language == Language::spanish) {
+            localized = indices;
+            localization::landing_display(*hud_,frame_,localized);
+        }
+        const auto& page = localized.empty() ? indices : localized;
+        vortex::IndexedMaterial{page.data(),w,h,colors.data()}.writeScrolled(rgba_.data(),w,row);
     }
     dirty_=false;
     return rgba_;

@@ -7,9 +7,9 @@
 
 namespace woe {
 vortex::sprites::IndexedProjection sprite_projection(const CameraPose& pose, const ColumnRay& forward,
-                                                     Viewport view) {
-    return {pose.x, pose.y, forward.dx, forward.dy, scene_width, scene_height, view.scale,
-            scene_focal_pixels, scene_size_numerator, scene_near_depth};
+                                                     const Viewport& view) {
+    return {pose.x, pose.y, forward.dx, forward.dy, view.columns, view.rows, view.scale,
+            view.focal, view.numerator, scene_near_depth};
 }
 
 vortex::sprites::IndexedActorBatch actor_batch(const vortex::sprites::Bank& bank,

@@ -2,6 +2,7 @@
 #include "resources/dos_data.h"
 #include "player/inventory.h"
 #include "resources/game_random.h"
+#include "resources/sound.h"
 
 #include <vortex/core/rational_time.h>
 
@@ -94,20 +95,25 @@ unsigned PlayerState::take_hit(std::int8_t power,GameRandom& random,Inventory& i
 
 void PlayerState::apply_suit_damage(std::uint16_t loss,bool combat,GameRandom& random) {
     auto& shield=condition(SuitSystem::shield);
-    subtract(shield,loss);
+    const auto damage = [&](std::uint16_t& value, unsigned amount, Sound warning) {
+        const auto before = value;
+        subtract(value, amount);
+        if (before >= 0x4000 && value < 0x4000 && onSound) onSound(warning);
+    };
+    damage(shield, loss, Sound::warning('0','9'));
     loss=std::uint16_t(loss*2);
     // F131h tests the remaining shield. Environmental damage enters the retry loop directly.
     if (!combat || random.next()>=((unsigned(shield)>>8)>>(difficulty_&31))) {
         for (int attempt=0;attempt<10;++attempt) {
             const auto slot = (random.next() & 14u) / 2;
             if (slot && systems_[slot]) {
-                subtract(systems_[slot],loss);
+                damage(systems_[slot], loss, Sound::warning('0','8'));
                 break;
             }
         }
     }
     if ((unsigned(random.next())<<8)>=condition(SuitSystem::bioSupport))
-        subtract(health,loss>>2);
+        damage(health, loss >> 2, Sound::warning('1','0'));
 }
 
 bool PlayerState::heal(unsigned gain) {

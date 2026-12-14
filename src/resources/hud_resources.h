@@ -1,5 +1,6 @@
 #pragma once
 
+#include "localization/catalog.h"
 #include "resources/hud_bank.h"
 #include "resources/defeat_page.h"
 #include "resources/hud_screen.h"
@@ -31,6 +32,7 @@ enum class HudAction : unsigned {
 };
 
 struct HudResources {
+    Language language = Language::english;
     static constexpr int visor_x = 32, visor_y = 7, visor_width = 256, visor_height = 164;
     static constexpr int frame_piece = 30, frame_x = 12, frame_y = 2;
     // 9D20h starts at the lower right and reads 47 heading columns right to left.

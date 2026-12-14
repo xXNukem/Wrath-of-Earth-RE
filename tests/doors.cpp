@@ -40,6 +40,34 @@ void synthetic() {
     require(doors.state(0) == 32u, "reopen from current phase");
 }
 
+void shared_passage(const char* root) {
+    auto assets = LevelAssets::load(root,10);
+    auto& level = assets.level;
+    const auto pose = level.start_pose();
+    level.initialize_script(pose);
+    require(level.doors.use(115), "00A head 115");
+    for (unsigned i=0; i<7; ++i) level.doors.update(30,2,24);
+    require(level.attribute(117,27,9) == 0x10, "00A passive opening");
+    const UseTargets target{{},WallTarget{0,23,3},{}};
+    level.use_from_pointer(target,pose);
+    require(level.attribute(0,23,3) == 41 && level.attribute(117,27,9) == 0x50, "00A live A9 lock");
+    level.use_from_pointer(target,pose);
+    require(level.attribute(0,23,3) == 40 && level.attribute(117,27,9) == 0, "00A live A9 unlock");
+}
+
+void shared_panel(const char* root) {
+    auto assets = LevelAssets::load(root,10);
+    auto& doors = assets.level.doors;
+    const auto& panels = doors.panels();
+    require(panels.at(98).next() == 220 && panels.at(99).next() == 220, "00A shared leaf");
+    const auto& panel = panels.at(220).raw;
+    require(panel[0] == 117 && panel[1] == 27 && panel[3] == 0xc8, "00A attachment identity");
+    require(doors.use(98), "00A head 98");
+    for (unsigned i=0; i<7; ++i) doors.update(30,117,27);
+    require(panel[8] == 0x20 && assets.level.attribute(117,27,9) == 0x10, "00A linked travel");
+    require(doors.use(99) && panel[8] == 0x24, "2EBBh must add four to shared phase");
+}
+
 void replay(const char* root) {
     auto assets = LevelAssets::load(root);
     auto& level = assets.level;
@@ -191,6 +219,6 @@ int main(int argc,char** argv) try {
         check_step(assets, {0x219800,0x6c8000,0x1ff}, 0, 0);
         check_step(assets, {0x219800,0x6c8000,0x200}, 0, 0x400);
     }
-    else replay(argv[1]);
+    else { replay(argv[1]); shared_panel(argv[1]); shared_passage(argv[1]); }
     return 0;
 } catch (const std::exception& e) { std::cerr << e.what() << '\n'; return 1; }

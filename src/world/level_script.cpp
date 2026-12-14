@@ -1,5 +1,7 @@
 #include "world/level_script.h"
+#include "resources/actor_catalog.h"
 #include "resources/dos_data.h"
+#include "resources/sound.h"
 #include "world/level.h"
 
 #include <vortex/core/geometry/opening_groups.h>
@@ -58,13 +60,42 @@ public:
               std::vector<PanelInstance>& panels, ScenarioState& session, const ScriptItems* items)
         : script_(script), targets_(targets), pose_(pose), level_(level), panels_(panels), session_(session), items_(items) {}
 
-    ScriptEffects run(ScriptEvent event) {
+    Interaction preview(ScriptEvent event) {
+        evaluate(event,false);
+        if (event==ScriptEvent::pickupHint)
+            return pickupAvailable_ ? Interaction::pickup : Interaction::none;
+        if (event==ScriptEvent::object)
+            return effects_.hud.empty() ? Interaction::none : Interaction::talk;
+        // Level 006 recomputes a puzzle even on an empty use. A write alone
+        // does not imply a target. Conversely, 009 at +34FA has no 05h.
+        if (!matchedTarget_) return Interaction::none;
+        if (effects_.nextLevel || effects_.reposition) return Interaction::use;
+        if (effects_.handledUse || !undo_.empty() || slots_ || patches_) return Interaction::activate;
+        return effects_.hud.empty() ? Interaction::none : Interaction::use;
+    }
+
+    void evaluate(ScriptEvent event, bool environmentSample) {
+        if (environmentSample) {
+            // 1AF2h precedes SI=0. Keep counters in the same undo log.
+            for (unsigned index=256;index<509;++index) {
+                auto& remaining=session_.variables[index];
+                if (remaining) write(remaining,remaining-1);
+            }
+        }
         pc_ = static_cast<unsigned>(event);
         const auto entry = word();
         if (entry) {
             pc_ = entry;
             block(0);
         }
+        if (!environmentSample && !effects_.playerDamage.empty()) throw PendingScriptOperation{};
+    }
+
+    ScriptEffects run(ScriptEvent event, bool environmentSample) {
+        evaluate(event,environmentSample);
+        if (shots_) level_.projectiles=std::move(*shots_);
+        if (patches_) script_.patches_=std::move(*patches_);
+        if (lightChanged_) level_.projectileLight_.clear();
         if (slots_) items_->inventory.get() = *slots_;
         for (const auto& [index, occupant] : occupancyWrites_) level_.occupants_[index] = occupant;
         undo_.clear();
@@ -85,6 +116,10 @@ private:
     ScenarioState& session_;
     const ScriptItems* items_;
     std::optional<Inventory> slots_; // Publish slot edits only when the whole event succeeds.
+    std::optional<Projectiles> shots_;
+    std::optional<std::vector<TexturePatch>> patches_;
+    bool lightChanged_{};
+    bool matchedTarget_{}, pickupAvailable_{};
     ScriptEffects effects_;
     std::size_t pc_{};
     unsigned steps_{};
@@ -164,7 +199,10 @@ private:
         case 0x0b: {
             const auto x = expr(depth+1), y = expr(depth+1), side = expr(depth+1);
             const auto& wall=targets_.wall;
-            return wall && (x&255)==unsigned(wall->x) && (y&255)==unsigned(wall->y) && (side&255)==wall->face;
+            const bool hit=wall && (x&255)==unsigned(wall->x) && (y&255)==unsigned(wall->y) &&
+                           (side&255)==wall->face;
+            matchedTarget_ |= hit;
+            return hit;
         }
         case 0x0c: {
             const auto x = expr(depth+1), y = expr(depth+1);
@@ -195,7 +233,9 @@ private:
         case 0x17: case 0x1a: {
             const auto index=expr(depth+1);
             const auto& hits=op==0x17 ? targets_.centeredPanels : targets_.centeredCells;
-            return std::find(hits.begin(),hits.end(),index)!=hits.end() ? 0xffff : 0;
+            const bool hit=std::find(hits.begin(),hits.end(),index)!=hits.end();
+            matchedTarget_ |= hit;
+            return hit ? 0xffff : 0;
         }
         case 0x18: {
             const auto x=expr(depth+1), y=expr(depth+1);
@@ -225,7 +265,12 @@ private:
                 if ((r[3] & 15) == 8) {
                     const bool diagonal = r[3] & 0x40;
                     const unsigned mask = diagonal ? (r[2]+3) << 4 : 0x20;
-                    write(a9, enabled ? a9 | mask : a9 & (diagonal ? 0x0f : 0xdf));
+                    // 6B40h masks the live byte. In 00A several heads can
+                    // already have displaced the attached panel's A9.
+                    const auto delta = level_.doors.passage(r[0],r[1],0);
+                    const auto live = std::uint8_t(a9 + delta);
+                    const auto value = enabled ? live | mask : live & (diagonal ? 0x0f : 0xdf);
+                    write(a9,std::uint8_t(value - delta));
                 }
             }
             return panels_[id].next();
@@ -236,6 +281,38 @@ private:
             throw std::runtime_error("Cyclic script panel chain");
     }
 
+    void patch_texture() {
+        // Three independent digit windows in 003. Keep only the last committed
+        // digit per window. Renderer contexts reconstruct the visible texture.
+        const TexturePatch patch{expr(0),expr(0),expr(0),expr(0),expr(0)};
+        if (patch.x>48 || patch.y>48 || patch.digit>=10 ||
+            !level_.library_offset(patch.destination) || !level_.library_offset(patch.source))
+            throw std::out_of_range("Script texture digit outside page");
+        if (!patches_) patches_=script_.patches_;
+        const auto match=std::find_if(patches_->begin(),patches_->end(),[&](const auto& item) {
+            return item.destination==patch.destination && item.x==patch.x && item.y==patch.y;
+        });
+        if (match==patches_->end()) patches_->push_back(patch);
+        else *match=patch;
+    }
+
+    void launch() {
+        const auto heading=expr(0), x=expr(0), y=expr(0), selector=expr(0)&63;
+        if (!level_.actorCatalog_) throw PendingScriptOperation{};
+        if (x>=128 || y>=128) throw std::out_of_range("Script projectile outside level");
+        const CameraPose source{(x<<16)+0x8000,(y<<16)+0x8000,std::uint16_t(heading)};
+        if (!shots_) shots_=level_.projectiles;
+        if (!shots_->fire_scripted(source,level_.actorCatalog_->projectile(selector))) return;
+        if (const auto cue=level_.positional(Sound::gun(selector),x,y,pose_))
+            effects_.hud.push_back({HudOpcode::effect,{cue->key,cue->tag}});
+    }
+
+    void set_light(unsigned x,unsigned y,unsigned value) {
+        auto& light=level_.attribute_byte(x,y,0);
+        if (light!=value) lightChanged_=true;
+        write(light,value);
+    }
+
     void rectangle(unsigned op) {
         const auto x1=expr(0),y1=expr(0),x2=expr(0),y2=expr(0),value=expr(0);
         if (std::max({x1,y1,x2,y2})>=128) throw std::out_of_range("Script map rectangle");
@@ -244,6 +321,7 @@ private:
         for (auto y = top; y <= bottom; ++y) {
             for (auto x = left; x <= right; ++x) {
                 if (op==0x2f) write(script_.appearance_[cell(x,y)],value);
+                else if (op==0x10) set_light(x,y,value);
                 else if (op==0x0e) write(level_.attribute_byte(x,y,1),value);
                 else {
                     auto& terrain=level_.attribute_byte(x,y,5);
@@ -314,7 +392,7 @@ private:
             case 0x00: conditional(depth); break;
             case 0x01: select_branch(depth); break;
             case 0x02: case 0x18: relocate_player(op == 0x02); break;
-            case 0x03: {
+            case 0x03: case 0x30: {
                 const auto x = expr(0), y = expr(0), appearance = expr(0);
                 write(script_.appearance_[cell(x,y)], appearance);
                 break;
@@ -359,12 +437,22 @@ private:
                 write(level_.attribute_byte(x,y,1),value);
                 break;
             }
-            case 0x0e: case 0x14: case 0x2f: rectangle(op); break;
+            case 0x0c: case 0x13: {
+                const auto x=expr(0),y=expr(0),value=expr(0);
+                auto& terrain=level_.attribute_byte(x,y,5);
+                write(terrain,op==0x0c ? (terrain&0xf0)|(value&15) : (terrain&15)|(value<<4));
+                break;
+            }
+            case 0x0d: {
+                const auto x=expr(0),y=expr(0),value=expr(0);
+                set_light(x,y,value);
+                break;
+            }
+            case 0x0e: case 0x10: case 0x14: case 0x2f: rectangle(op); break;
             case 0x15: { // The sixth operand indexes the same scenario text directory as 26h.
                 discard(5);
                 const auto text=expr(0);
-                expr(0); // voice resource
-                HudCommand speech{HudOpcode::conversation};
+                HudCommand speech{HudOpcode::conversation, {expr(0)}};
                 read_text(speech,text);
                 effects_.hud.push_back(std::move(speech));
                 break;
@@ -389,9 +477,28 @@ private:
                 }
                 break;
             }
+            case 0x1e: patch_texture(); break;
+            case 0x1f: launch(); break;
             case 0x1c: grant(expr(0)&0x7f); break;
             case 0x28: write(session_.showCountdown,1); break;
-            case 0x2e: write(session_.pickupHint,expr(0)); break;
+            case 0x2e:
+                write(session_.pickupHint,expr(0));
+                pickupAvailable_=session_.pickupHint!=0;
+                break;
+            case 0x31: {
+                const auto index=expr(0),base=expr(0);
+                auto& record=level_.script_instances().cells.at(index).raw;
+                write(record[4],base);
+                write(record[5],base>>8);
+                break;
+            }
+            case 0x34: {
+                const auto index=expr(0);
+                if (!level_.actorCatalog_) throw PendingScriptOperation{};
+                if (index>=ProjectileCatalog{}.size()) throw std::out_of_range("Invalid script damage");
+                effects_.playerDamage.push_back(level_.actorCatalog_->projectile(index).power);
+                break;
+            }
             case 0x32: {
                 const auto id=expr(0),enabled=expr(0);
                 const auto& r=level_.instances().cells.at(id).raw;
@@ -415,8 +522,15 @@ private:
                 if (items_) edit_slots().remove(id,op==0x27);
                 break;
             }
-            case 0x37: expr(0); break; // Audio host.
-            case 0x2c: discard(4); break;
+            case 0x37: hud_command(HudOpcode::speech); break;
+            case 0x2c: {
+                const auto x = expr(0), y = expr(0);
+                const Sound sound{std::uint16_t(expr(0)), std::uint8_t(expr(0))};
+                // Sample A9 here. Publish only after the event commits.
+                if (const auto cue = level_.positional(sound, x, y, pose_))
+                    effects_.hud.push_back({HudOpcode::effect, {cue->key, cue->tag}});
+                break;
+            }
             default:
                 if (op<=0x38) throw PendingScriptOperation{};
                 throw std::runtime_error("Invalid level script action " + std::to_string(op));
@@ -452,10 +566,21 @@ private:
     }
 };
 
-ScriptEffects LevelScript::run(ScriptEvent event, const UseTargets& targets, CameraPose pose,
-                               Level& level, std::vector<PanelInstance>& panels, ScenarioState& session, const ScriptItems* items) {
+Interaction LevelScript::preview(ScriptEvent event,const UseTargets& targets,CameraPose pose,
+                                 Level& level,std::vector<PanelInstance>& panels,ScenarioState& session,
+                                 const ScriptItems* items) {
     try {
-        return Execution(*this,targets,pose,level,panels,session,items).run(event);
+        return Execution(*this,targets,pose,level,panels,session,items).preview(event);
+    } catch (const PendingScriptOperation&) {
+        return Interaction::none;
+    }
+}
+
+ScriptEffects LevelScript::run(ScriptEvent event, const UseTargets& targets, CameraPose pose,
+                               Level& level, std::vector<PanelInstance>& panels, ScenarioState& session,
+                               const ScriptItems* items, bool environmentSample) {
+    try {
+        return Execution(*this,targets,pose,level,panels,session,items).run(event,environmentSample);
     } catch (const PendingScriptOperation&) {
         return {};
     }

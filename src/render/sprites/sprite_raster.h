@@ -22,7 +22,7 @@ struct SpriteBatch {
 using SpriteColumns = vortex::sprites::IndexedSpriteColumns;
 void draw_sprites(const SpriteBatch& batch, const CameraPose& pose, const ColumnRay& forward,
                   const ShadeTables& shades, const std::array<std::uint32_t, 256>& colors,
-                  vortex::first_person::RenderWorkers& workers, Viewport view,
+                  vortex::first_person::RenderWorkers& workers, const Viewport& view,
                   Shading shading, WallFrame& frame, vortex::first_person::SpanBatch* scratch=nullptr,
                   SpriteScratch* sprite_scratch=nullptr);
 }

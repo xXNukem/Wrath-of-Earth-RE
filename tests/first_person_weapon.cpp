@@ -64,6 +64,38 @@ void infrared_input(const std::filesystem::path& dir, Helmet& helmet) {
     }
 }
 
+void check_placement(const HudResources& hud,const HudReadouts& state,unsigned light,
+                     const WeaponPieces& original) {
+    for (int width:{320,384,428,560}) for (bool frame:{true,false}) {
+        const auto pieces=first_person_weapon(hud,state,light,width,frame);
+        for (std::size_t n=0;n<pieces.size();++n) {
+            const auto& p=pieces[n];
+            const auto& source=original[n];
+            require(p.piece==source.piece && p.mirrored==source.mirrored &&
+                    p.translation==source.translation && p.scaleX==1 && p.scaleY==1,
+                    "Weapon art or native aspect changed");
+            if (!p.piece) continue;
+            const auto bounds=p.bounds();
+            if (frame) {
+                require(p.y==source.y,"Framed animation height");
+            } else if (n>=2 || p.piece==&hud.bank.pieces[47]) {
+                require(bounds.y+bounds.height>=240 && bounds.y<240,"Detached wrist");
+                require(bounds.x>=110 && bounds.x+bounds.width<=width-72,"Wrist covers instrument");
+                if (p.piece==&hud.bank.pieces[28])
+                    require(p.y-207==source.y-134,"Lost vertical hand displacement");
+            } else if (!n) {
+                const int recoil=state.weapons->flash_ticks() ? 20 : 0;
+                require(bounds.y>50 && (source.x<160 ? bounds.x==-recoil :
+                        bounds.x+bounds.width==width+recoil),"Detached side mount");
+            }
+        }
+        if (pieces[1].piece) {
+            require(pieces[1].x-pieces[0].x==original[1].x-original[0].x &&
+                    pieces[1].y-pieces[0].y==original[1].y-original[0].y,"Detached flare");
+        }
+    }
+}
+
 void verify(const std::filesystem::path& dir,int scale,bool metal) {
     const Viewport view(scale);
     Helmet helmet(dir,view);
@@ -121,6 +153,7 @@ void verify(const std::filesystem::path& dir,int scale,bool metal) {
         auto raw=empty;
         const auto light=play.assets.level.attribute(pose.x>>16,pose.y>>16,0);
         const auto pieces=first_person_weapon(h,s,light);
+        if (scale==1 && !metal) check_placement(h,s,light,pieces);
         for (const auto& p:pieces) if (p.piece) p.compose({0,0,320,240},indices,raw,320);
         compare_dos(raw,digest,name);
         if (name=="fire 6") {

@@ -44,9 +44,11 @@ public:
     void focus_lost();
     void repeat_pan(CameraPose pose);
     void cycle_mode(int delta);
+    void compact() { state.compact = !state.compact; }
     void contrast(int delta);
     void map_action(HudAction handler,CameraPose);
-    unsigned movement_region() const;
+    void show_cursor(bool visible);
+    unsigned movement_region(bool legacyReplay = false) const;
     bool dragging() const { return pointer_.dragging(); }
     std::function<void()> requestInfrared, requestPickup, requestObjectScript, requestDrop, requestItemUse;
     std::function<void(unsigned)> selectSlot, selectWeapon;

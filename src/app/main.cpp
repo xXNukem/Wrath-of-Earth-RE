@@ -1,106 +1,39 @@
+#include "app/author_intro.h"
+#include "app/video.h"
 #include "app/campaign_replay.h"
+#include "app/game_audio.h"
 #include "app/play_level.h"
-#include "app/test_poses.h"
+#include "app/campaign.h"
+#include "app/demo.h"
+#include "app/launch.h"
+#include "app/menu.h"
+#include "app/preferences.h"
+#include "app/save_slot.h"
 #include "geometry/viewport.h"
+#include "resources/music.h"
+#include "resources/rsc_archive.h"
+#include "resources/sound.h"
+#include "resources/sound_bank.h"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
 #include <vortex/platform/sdl_presentation.h>
-#ifdef WOE_GPU
-#include <vortex/gpu/presenter.h>
-#endif
 
 #include <cstddef>
 #include <exception>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
 int fail(const char* operation) {
     SDL_Log("%s failed: %s", operation, SDL_GetError());
     return 1;
-}
-
-struct LaunchOptions {
-    bool singleFrame = false;
-    bool gpu = false;
-    bool worldOnly = false;
-    woe::CampaignReplay replay = woe::CampaignReplay::none;
-    woe::HudMode mode = woe::HudMode::search;
-    woe::Shading shading = woe::Shading::original_static;
-    unsigned threads = 0;
-    unsigned briefingPage = 0;
-    unsigned startLevel = 0;
-    int scale = 1;
-    std::vector<woe::CameraPose> poses;
-    const char* capture = nullptr; // Borrows argv until the first presentation.
-};
-
-unsigned pose_level(std::string_view name) {
-    if (name == "alien-key") return 10;
-    if (name == "drift-008") return 8;
-    if (name == "subducator") return 5;
-    return 0;
-}
-
-LaunchOptions parse_arguments(int argc, char** argv) {
-    LaunchOptions options;
-    for (int i = 1; i < argc; ++i) {
-        const std::string_view arg(argv[i]);
-        if (arg == "--smoke-test") options.singleFrame = true;
-#ifdef WOE_GPU
-        else if (arg == "--gpu") options.gpu = true;
-#endif
-        else if (arg == "--scale" && i + 1 < argc) {
-            const std::string_view value(argv[++i]);
-            if (value.size() != 1 || value[0] < '1' || value[0] > '5') {
-                throw std::invalid_argument("Expected --scale 1 through 5");
-            }
-            options.scale = value[0] - '0';
-        } else if (arg == "--briefing-page" && i + 1 < argc) {
-            const std::string_view page(argv[++i]);
-            if (page != "1" && page != "2") throw std::invalid_argument("Expected briefing page 1 or 2");
-            options.briefingPage = page[0] - '0';
-        } else if (arg == "--replay" && i + 1 < argc) {
-            options.replay = woe::campaign_replay(argv[++i]);
-        } else if (arg == "--automap") {
-            options.mode = woe::HudMode::automap;
-        } else if (arg == "--world-only") {
-            options.worldOnly = true;
-        } else if (arg == "--unshaded") {
-            options.shading = woe::Shading::unshaded;
-        } else if (arg == "--serial") {
-            options.threads = 1;
-        } else if (arg == "--pose" && i + 1 < argc) {
-            const std::string_view name(argv[++i]);
-            options.poses = woe::test_poses(name);
-            options.startLevel = pose_level(name);
-            if (options.poses.empty() && name != "initial") throw std::invalid_argument("Unknown test pose");
-        } else if (arg == "--capture" && i + 1 < argc) {
-            options.capture = argv[++i];
-        } else {
-            throw std::invalid_argument(
-                "Usage: WrathOfEarthRE [--replay 000-mentor|000-actor-door|000-cards|002-explosions|"
-                "003-exit|003-alt|00B-final|005-impact|005-defeat|005-module|005-weapons|005-salvo|"
-                "009-medipack|009-artifact] [--pose initial|rad-out|subducator|alien-key|drift-008|"
-                "mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] "
-                "[--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] "
-                "[--smoke-test [--briefing-page 1|2]] [--capture file.bmp]");
-        }
-    }
-    if (options.briefingPage && (!options.singleFrame || options.worldOnly || options.startLevel != 0)) {
-        throw std::invalid_argument("--briefing-page requires a HUD smoke test");
-    }
-    if (options.replay != woe::CampaignReplay::none) {
-        if (options.singleFrame || options.worldOnly || !options.poses.empty()) {
-            throw std::invalid_argument("--replay requires live HUD play");
-        }
-        options.startLevel = woe::replay_level(options.replay);
-    }
-    return options;
 }
 
 void seek_briefing(woe::HudSession& hud, unsigned page) {
@@ -127,7 +60,7 @@ bool update_hud(woe::Helmet& helmet, woe::PlayLevel& level, woe::HudReadouts& st
             return false;
         }
         simulation.update_sight(level.scene.sight_candidates());
-        simulation.prepare_item_readouts(level.scene.use_targets());
+        simulation.prepare_item_readouts(level.scene.use_targets(simulation.camera_active()));
     }
     auto& hud = level.hud ? level.hud->state : still;
     hud.contact = level.scene.hud_contact();
@@ -147,129 +80,277 @@ bool update_hud(woe::Helmet& helmet, woe::PlayLevel& level, woe::HudReadouts& st
                          singleFrame ? settledTick : simulation.elapsed_ticks(), hud);
 }
 
-int run(LaunchOptions options) {
+// Finder opens an application bundle outside the source directory. No original
+// files are copied to the bundle. Explicit diagnostic invocations keep their cwd.
+void locate_original() {
+    namespace fs = std::filesystem;
+    if (fs::is_regular_file("original/WOE.RSC")) return;
+    if (const auto* base = SDL_GetBasePath()) {
+        auto path = fs::u8path(base);
+        while (path.has_relative_path()) {
+            if (fs::is_regular_file(path/"original/WOE.RSC")) {
+                fs::current_path(path);
+                return;
+            }
+            path = path.parent_path();
+        }
+    }
+    throw std::runtime_error("Missing original/WOE.RSC in the project directory");
+}
+
+int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesystem::path& directory) {
     using namespace woe;
-    const bool gpu = options.gpu;
-    const Viewport view(options.scale);
-    std::optional<Helmet> helmet;
-    if (!options.worldOnly) helmet.emplace("original",view);
-    const int width=helmet ? helmet->width() : view.width();
-    const int height=helmet ? helmet->height() : view.height();
-    vortex::presentation::Display display;
-    const vortex::presentation::WindowOptions windowOptions{"Wrath of Earth RE",helmet ? 640 : scene_width*3,
-        helmet ? 480 : scene_height*3,SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY};
-    if (!display.open(windowOptions,[&](SDL_Window* window) {
-#ifdef WOE_GPU
-        if (gpu) return vortex::gpu::createPresenter(window,SDL_GPU_SHADERFORMAT_MSL |
-                    SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPU_SHADERFORMAT_DXIL);
-#endif
-        return SDL_CreateRenderer(window,nullptr);
-    })) return fail("Display");
-    auto* renderer=display.renderer();
-    if (!vortex::presentation::logicalCanvas(renderer,width,height))
-        return fail("SDL_SetRenderLogicalPresentation");
-
-    using vortex::presentation::FrameSource;
-    vortex::presentation::FrameTarget output;
-    if (!output.prepare(renderer,width,height,gpu ? FrameSource::Gpu : FrameSource::Static,std::nullopt))
-        return fail("Frame texture");
-
-#ifdef WOE_GPU
-    vortex::presentation::FrameTarget world;
-    std::unique_ptr<vortex::gpu::OverlayPass> overlay;
-    if (gpu && helmet) {
-        if (!world.prepare(renderer,view.width(),view.height(),FrameSource::Gpu))
-            return fail("GPU world texture");
-        overlay=std::make_unique<vortex::gpu::OverlayPass>(vortex::gpu::presenterDevice(renderer));
+#ifdef VORTEX_HAS_FM
+    if (options.audition) {
+        RscArchive archive("original/WOE.RSC");
+        GameAudio audio({});
+        audio.load_music(archive, "original/WOE.EXE", *options.audition);
+        std::string error;
+        if (!audio.open(error)) throw std::runtime_error(error);
+        SDL_Log("Music selector %u. Press Ctrl+C to exit.", *options.audition);
+        SDL_Event event;
+        while (SDL_WaitEvent(&event)) {
+            if (event.type == SDL_EVENT_QUIT) return 0;
+        }
+        return fail("Music audition");
     }
 #endif
+    Video video(options,prefs);
+    std::optional<Helmet> helmet;
+    if (!options.worldOnly) helmet.emplace("original",video.view());
     using vortex::input::SDLInput;
-    SDLInput input(display.window(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
+    SDLInput input(video.window(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
                    SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_LALT,SDL_SCANCODE_RALT,
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
                    SDL_SCANCODE_ESCAPE,SDL_SCANCODE_SPACE},0);
-    PlaySession session("original");
-    auto& poses = options.poses;
-    const auto start = poses.empty() ? std::optional<CameraPose>{} : poses.front();
-    PlayLevel level("original", options.startLevel, start, options.threads, options.scale, session,
-                    helmet ? helmet->shared_bank() : nullptr);
-#ifdef WOE_GPU
-    if (gpu) level.scene.initialize_gpu(vortex::gpu::presenterDevice(renderer));
+    std::optional<GameAudio> audio;
+    RscArchive archive("original/WOE.RSC");
+    if (!options.direct && !author_intro(video.renderer(),input,archive,video.width(),video.height())) return 0;
+    MusicSink music;
+    SoundSink sounds;
+    if (!options.singleFrame) {
+        audio.emplace(options.effects ? SoundBank::load(archive, "original/WOE.EXE")
+                                      : SoundBank{});
+#ifdef VORTEX_HAS_FM
+        if (options.music) {
+            try {
+                audio->load_music(archive, "original/WOE.EXE");
+                music = [&](MusicCue cue, unsigned levelNumber) {
+                    audio->music(cue,levelNumber);
+                    if (cue == MusicCue::volume) prefs.music = (prefs.music+1)%11;
+                };
+            } catch (const std::exception& e) {
+                SDL_Log("Music unavailable: %s", e.what());
+            }
+        }
 #endif
-    if (helmet && (!options.singleFrame || options.briefingPage)) {
-        level.hud.emplace(helmet->resources(),session.random,session.player,level.simulation.sonar,level.assets.archive());
-        level.hud->select(options.mode);
-        level.simulation.attach_hud(*level.hud);
+        std::string error;
+        if (audio->open(error)) {
+            sounds = [&audio](Sound sound) { audio->play(sound); };
+            if (!options.direct) audio->volume(prefs.effects,prefs.music);
+        } else {
+            SDL_Log("Audio unavailable: %s", error.c_str());
+            music = {};
+            audio.reset();
+        }
     }
-    prepare_replay(options.replay,session,level.simulation,level.assets.level,SDL_GetTicksNS());
-    std::size_t waypoint=0;
-    auto previousShading = options.shading;
-    if (options.briefingPage) seek_briefing(*level.hud, options.briefingPage);
-    HudReadouts still;
-    still.player=&session.player;
-    still.weapons=&session.weapons;
-    still.sonar=&level.simulation.sonar;
-    still.mode=options.mode;
-    still.cursor=HudPoint{160,120};
-    if (!options.singleFrame) vortex::presentation::changeSync(renderer,1);
+    std::optional<Menu> menu;
+    const auto makeMenu=[&] {
+        menu.emplace(video.renderer(),input,archive,*helmet,prefs,audio ? &*audio : nullptr,directory);
+    };
+    if (!options.direct) {
+        makeMenu();
+        if ((prefs.intro || options.forceIntro) && !menu->opening(false)) return 0;
+    }
+    auto& poses = options.poses;
+    std::unique_ptr<Campaign> game;
+    std::optional<Demo> demo;
+    auto action = menu ? menu->show(false) : MenuAction::start;
     while (true) {
-        if (!options.singleFrame) {
-            auto& simulation = level.simulation;
-            simulation.set_use_targets(level.scene.use_targets());
-            const auto motionScale=vortex::input::relativeMotionScale(helmet ? renderer : nullptr,width,height,320,240);
-            const auto result = update_play_input(input,simulation,poses.size()>1,motionScale.x,motionScale.y);
-            if (result == InputResult::quit) return 0;
-            if (result == InputResult::capture_failed) return fail("Mouse capture");
-            if (simulation.ready_to_load()) {
-                poses.clear();
-                level.change_level(*level.assets.level.requested_level(),helmet ? &*helmet : nullptr);
-            } else if (result == InputResult::next_pose) {
-                waypoint = (waypoint + 1) % poses.size();
-                simulation.relocate(poses[waypoint], SDL_GetTicksNS());
+        if (action == MenuAction::quit) return 0;
+        if (action == MenuAction::reopen) {
+            menu.reset();
+            bool failed=false;
+            try {
+                video.apply(prefs,input,*helmet,game ? &game->level : nullptr);
+            } catch (const std::exception& e) {
+                SDL_Log("Video: %s",e.what());
+                failed=true;
+            }
+            makeMenu();
+            menu->persist();
+            if (failed) menu->message("DISPLAY ERROR");
+            action=menu->show(bool(game));
+            continue;
+        }
+        if (action == MenuAction::title) {
+            if (music && game && !game->level.simulation.game_result()) music(MusicCue::title,0);
+            if (demo && !menu->guide(game->session)) return 0;
+            game.reset();
+            demo.reset();
+            action = menu->show(false);
+            continue;
+        }
+        if (action == MenuAction::save) {
+            try {
+                auto& slot = game->journal;
+                slot.name = menu->name;
+                slot.level = game->level.assets.level.number();
+                slot.write(menu->slot);
+                action = MenuAction::resume;
+            } catch (const std::exception& e) {
+                SDL_Log("Save: %s",e.what());
+                menu->message("SAVE FAILED");
+                action = menu->show(true);
+                continue;
             }
         }
-        bool paletteChanged=level.assets.apply_palette(*session.lighting,session.player.display_flash());
-        if (level.hud && helmet->set_contrast(level.hud->state,level.assets.palette,level.assets.planes.colors))
-            paletteChanged=true;
-        const auto pose = level.simulation.pose();
-        const auto shading = session.player.infrared_active() && options.shading != Shading::unshaded
-            ? Shading::infrared : options.shading;
-        const bool freeze = !paletteChanged && shading == previousShading &&
-                            (level.simulation.modal() || level.simulation.game_result());
-        const auto request=vortex::OverlayRequest::worldOnly(view.width(),view.height(),freeze);
+        if (action != MenuAction::resume) {
+            const bool loading = action == MenuAction::load;
+            const bool attract = action == MenuAction::demo;
+            if (menu && !loading && !attract) {
+                if (game && music) music(MusicCue::title,0);
+                if (!menu->opening(true)) return 0;
+            }
+            try {
+                auto slot = loading ? SaveSlot::read(menu->slot) : SaveSlot{};
+                const unsigned difficulty = loading ? slot.difficulty : attract ? 1 : prefs.difficulty;
+                const auto start = poses.empty() ? std::optional<CameraPose>{} : poses.front();
+                const int viewScale=video.view().tables ? 1 : video.view().scale;
+                auto next = std::make_unique<Campaign>("original",difficulty,attract ? 2 : options.startLevel,
+                    start,options.threads,viewScale,helmet ? &*helmet : nullptr);
+                auto& simulation = next->level.simulation;
+                if (!loading) simulation.attach_audio(sounds,music);
+                if (helmet && (!options.singleFrame || options.briefingPage))
+                    next->begin_hud(*helmet,options.mode,loading ? slot.female : !attract && prefs.female);
+                if (loading && !next->restore(std::move(slot),[&](unsigned percent) {
+                        return menu->loading(percent);
+                    })) {
+                    action = menu->show(bool(game));
+                    continue;
+                }
+                video.start(next->level,prefs,options.direct);
+                if (attract) demo.emplace(archive);
+                if (loading) simulation.attach_audio(sounds,music);
+                if (helmet) helmet->reset();
+                game = std::move(next);
+                if (menu && !attract) simulation.record(game->journal,SDL_GetTicksNS());
+                prepare_replay(options.replay,game->session,simulation,game->level.assets.level,SDL_GetTicksNS());
+            } catch (const std::exception& e) {
+                if (!loading) throw;
+                SDL_Log("Load: %s",e.what());
+                menu->message("CANNOT LOAD GAME");
+                action = menu->show(bool(game));
+                continue;
+            }
+        }
+        if (menu) input.invalidateContext();
+        const auto& view=video.view();
+        const bool gpu=video.gpu();
+        auto& output=video.output();
+        auto& session = game->session;
+        auto& level = game->level;
+        std::size_t waypoint=0;
+        auto previousShading = options.shading;
+        if (options.briefingPage) seek_briefing(*level.hud, options.briefingPage);
+        HudReadouts still;
+        still.player=&session.player;
+        still.weapons=&session.weapons;
+        still.sonar=&level.simulation.sonar;
+        still.mode=options.mode;
+        still.cursor=HudPoint{160,120};
+        while (true) {
+            if (!options.singleFrame) {
+                auto& simulation = level.simulation;
+                simulation.set_use_targets(level.scene.use_targets());
+                const auto motionScale=video.motion_scale();
+                InputResult result = InputResult::ready;
+                if (demo) {
+                    const auto status = vortex::input::pollWindow(input.windowId(),[&](SDL_Event& e) {
+                        input.handleEvent(e,false);
+                        return e.type != SDL_EVENT_KEY_DOWN && e.type != SDL_EVENT_MOUSE_BUTTON_DOWN;
+                    });
+                    if (status == vortex::input::PumpStatus::quit) return 0;
+                    if (!input.focused()) demo->suspend();
+                    if (status == vortex::input::PumpStatus::stopped ||
+                        (input.focused() && !demo->advance(simulation,SDL_GetTicksNS()))) {
+                        action = MenuAction::title;
+                        break;
+                    }
+                } else {
+                    const float speed = float(prefs.sensitivity)/10.f;
+                    result = update_play_input(input,simulation,poses.size()>1,motionScale.x,
+                                               motionScale.y,menu ? &prefs.active() : nullptr,speed);
+                }
+                if (result == InputResult::menu || result == InputResult::pause) {
+                    action = menu->show(true);
+                    break;
+                }
+                if (result == InputResult::quit) return 0;
+                if (result == InputResult::capture_failed) return fail("Mouse capture");
+                if (audio) audio->pause(!input.focused());
+                if (simulation.ready_to_load()) {
+                    poses.clear();
+                    level.change_level(*level.assets.level.requested_level(),helmet ? &*helmet : nullptr);
+                } else if (result == InputResult::next_pose) {
+                    waypoint = (waypoint + 1) % poses.size();
+                    simulation.relocate(poses[waypoint], SDL_GetTicksNS());
+                }
+            }
+            bool paletteChanged=level.assets.apply_palette(*session.lighting,session.player.display_flash());
+            if (level.hud && helmet->set_contrast(level.hud->state,level.assets.palette,level.assets.planes.colors))
+                paletteChanged=true;
+            const auto pose = level.simulation.pose();
+            const auto shading = session.player.infrared_active() && options.shading != Shading::unshaded
+                ? Shading::infrared : options.shading;
+            const bool freeze = !paletteChanged && shading == previousShading &&
+                                (level.simulation.modal() || level.simulation.game_result());
+            const auto request=vortex::OverlayRequest::worldOnly(view.width(),view.height(),freeze);
 #ifdef WOE_GPU
-        auto* target=gpu ? output.beginGpu() : nullptr;
-        if (gpu && !target) return fail("GPU synchronization");
-        auto* worldTarget=helmet ? world.gpuTexture() : target;
+            auto* target=gpu ? output.beginGpu() : nullptr;
+            if (gpu && !target) return fail("GPU synchronization");
+            auto* worldTarget=helmet ? video.world() : target;
 #endif
-        if (!level.frame.draw(request,[&](auto& pixels) {
-            const auto ticks=level.simulation.item_animation_ticks();
+            if (!level.frame.draw(request,[&](auto& pixels) {
+                const auto ticks=level.simulation.item_animation_ticks();
 #ifdef WOE_GPU
-            if (gpu) {
-                level.scene.render_gpu(worldTarget, pose, shading, nullptr, ticks);
+                if (gpu) {
+                    level.scene.render_gpu(worldTarget, pose, shading, nullptr, ticks);
+                    return true;
+                }
+#endif
+                level.scene.render_into(pixels, pose, shading, ticks);
                 return true;
-            }
-#endif
-            level.scene.render_into(pixels, pose, shading, ticks);
-            return true;
-        })) return fail("World view");
-        previousShading = shading;
-        const bool drewUseHand = helmet && update_hud(*helmet, level, still, pose, options.singleFrame);
-        const auto* upload=&level.frame.world();
+            })) return fail("World view");
+            previousShading = shading;
+            level.simulation.prepare_shortcuts(menu && !demo ? &prefs.active() : nullptr);
+            const bool drewUseHand = helmet && update_hud(*helmet, level, still, pose, options.singleFrame);
+            if (level.hud && audio && prefs.subtitles)
+                helmet->subtitle(audio->current_voice(),level.assets.level,level.hud->page,level.hud->state);
+            const auto* page=view.tables && helmet ? helmet->full_page() : nullptr;
+            if (page) {
+                if (!video.page(*page)) return fail("Full-screen page");
+            } else {
+                const auto* upload=&level.frame.world();
 #ifdef WOE_GPU
-        if (gpu) {
-            if (helmet && !helmet->compose(*overlay,worldTarget,target)) return fail("GPU helmet");
-            upload=nullptr;
-        }
+                if (gpu) {
+                    if (helmet && !helmet->compose(video.overlay(),worldTarget,target)) return fail("GPU helmet");
+                    upload=nullptr;
+                }
 #endif
-        if (!gpu && helmet) upload = &helmet->compose(*upload);
-        if (!output.present(upload, options.capture,std::nullopt)) return fail("Frame presentation");
-        options.capture = nullptr;
-        if (!level.frame.retainedBase()) level.assets.level.projectiles.presented();
-        if (drewUseHand && level.hud) level.hud->presented_use_hand();
-        if (level.hud) level.hud->campaign.presented();
-        const auto result=level.simulation.game_result();
-        if (options.singleFrame || (result && (*result!=2 || !level.hud))) return 0;
+                if (!gpu && helmet) upload = &helmet->compose(*upload);
+                if (!output.present(upload, options.capture,std::nullopt)) return fail("Frame presentation");
+            }
+            options.capture = nullptr;
+            game->published(level.frame.retainedBase(),drewUseHand);
+            if (menu && !demo) game->journal.append({SessionEvent::Kind::frame,0,int(level.frame.retainedBase()),int(drewUseHand)});
+            const auto result=level.simulation.game_result();
+            if (menu && result && !level.simulation.modal()) {
+                action = MenuAction::title;
+                break;
+            }
+            if (options.singleFrame || (result && (*result!=2 || !level.hud))) return 0;
+        }
     }
 }
 }
@@ -277,7 +358,28 @@ int run(LaunchOptions options) {
 int main(int argc, char** argv) {
     int result = 1;
     try {
-        result = SDL_Init(SDL_INIT_VIDEO) ? run(parse_arguments(argc, argv)) : fail("SDL_Init");
+        if (!SDL_Init(SDL_INIT_VIDEO)) return fail("SDL_Init");
+        auto options = woe::parse_arguments(argc, argv);
+        woe::Preferences prefs;
+        std::filesystem::path directory;
+        if (!options.direct) {
+            locate_original();
+            std::unique_ptr<char,decltype(&SDL_free)> path(SDL_GetPrefPath("WoE","WrathOfEarthRE"),SDL_free);
+            if (!path) throw std::runtime_error(SDL_GetError());
+            directory = std::filesystem::u8path(path.get());
+            int count = 0;
+            std::unique_ptr<SDL_Locale*,decltype(&SDL_free)> locales(SDL_GetPreferredLocales(&count),SDL_free);
+            if (locales && count && locales.get()[0]->language &&
+                std::string_view(locales.get()[0]->language) == "es") prefs.select(woe::Language::spanish);
+            prefs.load(directory/"settings.cfg");
+#ifdef WOE_GPU
+            if (options.gpu) { prefs.gpu = true; prefs.automatic=false; }
+#else
+            prefs.gpu = false;
+#endif
+            if (options.explicitScale) prefs.scale = options.scale;
+        }
+        result = run(options,prefs,directory);
     } catch (const std::exception& e) {
         SDL_Log("%s", e.what());
     }

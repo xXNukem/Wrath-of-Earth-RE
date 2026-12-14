@@ -6,6 +6,7 @@
 #include <SDL3/SDL_timer.h>
 #include <vortex/core/graphics/overlay_frame.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <memory>
 #include <optional>
@@ -23,19 +24,24 @@ struct PlayLevel {
               unsigned threads, int scale, PlaySession& session, std::shared_ptr<const HudBank> bank = {})
         : assets(LevelAssets::load(directory, number, session.scenario, std::move(bank),session.lighting)), scene(assets, threads, scale),
           simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera, session, assets.items,assets.actors) {
+        simulation.refreshTargets = [this, &session] {
+            const auto shading = session.player.infrared_active() ? Shading::infrared : Shading::original_static;
+            scene.prepare_targets(simulation.pose(), shading, simulation.item_animation_ticks());
+            return scene.use_targets(true);
+        };
         simulation.sonarVisibility=[this](CameraPose p)->const SonarCells& { return scene.sonar_visibility(p); };
     }
 
     // Keep borrowed Level, camera and sonar addresses stable for the whole game.
     PlayLevel(const PlayLevel&)=delete;
     PlayLevel& operator=(const PlayLevel&)=delete;
-    void change_level(unsigned number, Helmet* helmet) {
+    void change_level(unsigned number, Helmet* helmet, std::optional<std::uint64_t> now = {}) {
         auto next=assets.prepare_level(number);
         scene.prepare_level(next);
         assets.install(std::move(next));
         frame={};
         if (helmet) helmet->reset();
-        simulation.enter_level(SDL_GetTicksNS());
+        simulation.enter_level(now ? *now : SDL_GetTicksNS());
     }
 };
 }

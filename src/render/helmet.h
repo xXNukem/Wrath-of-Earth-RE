@@ -1,6 +1,7 @@
 #pragma once
 
 #include "geometry/viewport.h"
+#include "localization/captions.h"
 #include "render/hud_instruments.h"
 #include "render/hud_page.h"
 
@@ -23,8 +24,14 @@ namespace woe {
 class CampaignPresentation;
 class Helmet {
 public:
-    Helmet(const std::filesystem::path& directory, Viewport world);
-    void reset() { instruments_.reset(); page_.reset(); showingPage_=false; campaignPixels_=nullptr; channels_=nullptr; }
+    Helmet(const std::filesystem::path& directory, const Viewport& world);
+    static vortex::OverlayLayout layout(const Viewport&);
+    void language(Language);
+    void subtitle(std::uint16_t voice,const LevelData&,const HudPage&,const HudReadouts&);
+    void configure(const Viewport&);
+    // Full-screen pages keep their own 4:3 presentation, including fades.
+    const std::vector<std::uint32_t>* full_page();
+    void reset() { subtitled_.clear(); instruments_.reset(); page_.reset(); showingPage_=false; campaignPixels_=nullptr; channels_=nullptr; }
     const HudResources& resources() const { return *resources_; }
     std::shared_ptr<const HudBank> shared_bank() const { return {resources_, &resources_->bank}; }
     // When present, the campaign owns the pixels and channels until composition.
@@ -40,20 +47,24 @@ public:
 #endif
 private:
     std::filesystem::path directory_;
-    void prepare_background();
     unsigned contrastRamp_=1, brightness_=100;
     std::map<int,HudScreen> screens_;
     vortex::IndexedPage<std::pair<unsigned,bool>,std::array<int,3>> page_;
     bool showingPage_{};
     const std::vector<std::uint32_t>* campaignPixels_{};
     const vortex::ChannelTables* channels_{};
+    localization::Captions captions_;
+    std::vector<std::uint32_t> subtitled_;
     const auto& overlay() const {
+        if (!subtitled_.empty()) return subtitled_;
         if (campaignPixels_) return *campaignPixels_;
         return showingPage_ ? page_.pixels() : layer_;
     }
+    double magnification_=1;
+    std::vector<std::uint32_t> pagePixels_;
     vortex::OverlayLayout layout_;
     vortex::OverlayComposer compositor_;
-    std::shared_ptr<const HudResources> resources_;
+    std::shared_ptr<HudResources> resources_;
     std::array<std::uint32_t,256> palette_{};
     HudInstruments instruments_;
     std::vector<std::uint32_t> layer_, background_;

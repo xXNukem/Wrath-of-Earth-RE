@@ -8,6 +8,12 @@
 
 namespace woe {
 class RscArchive;
+std::vector<std::uint8_t> title_page(RscArchive&);
+
+// 4298h, 4318h and 4398h use variants of the same four-plane WO encoding.
+void draw_suits(std::vector<std::uint8_t>& page, const std::vector<std::uint8_t>& data, bool female);
+void draw_difficulty(std::vector<std::uint8_t>& page, const std::vector<std::uint8_t>& data, unsigned choice);
+
 struct DefeatGraphics {
     std::array<std::uint16_t,9> frames;
     std::array<Rgb,256> palette{};
@@ -24,6 +30,5 @@ private:
     // Offsets and palette are a snapshot. The source graphics can expire after construction.
     decltype(DefeatGraphics::frames) frames_;
     std::vector<std::uint8_t> animation_;
-    void draw(const std::vector<std::uint8_t>&,std::size_t offset,std::size_t end,unsigned x,unsigned y);
 };
 }

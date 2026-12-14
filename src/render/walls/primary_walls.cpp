@@ -1,6 +1,8 @@
 #include "render/walls/primary_walls.h"
 #include "world/level.h"
 
+#include <cstdint>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 
@@ -27,10 +29,16 @@ int primary_wall_slot(const Level& level, int kind, unsigned appearance, unsigne
     return level.primary_material(kind, appearance, face_offset(face));
 }
 
-first_person::GridWallProfile wall_profile(Viewport view) {
+first_person::GridWallProfile wall_profile(const Viewport& view) {
     // N_NORM:0020 and N_SETUP:82DB. The negative diagonal band keeps DI
     // even though the DOS corner handler complements AX.
-    return {128, 128, scene_height/2, view.scale, scene_size_numerator, scene_near_depth,
+    // DOS caps the projected height at depth 54B6h. At wider angles a
+    // valid side hit can have much less forward depth than player clearance.
+    // Keep only the minimum divisor for a representable signed-word half-size
+    // in the expanded grid. Physical scaling follows the logical projection.
+    constexpr int firstOverflow=1+std::numeric_limits<std::int16_t>::max();
+    const int minimum=view.tables ? view.numerator/firstOverflow+1 : scene_near_depth;
+    return {128, 128, view.rows/2, view.scale, view.numerator, minimum,
             64, 16, vortex::gridMinX | vortex::gridMaxY, true};
 }
 

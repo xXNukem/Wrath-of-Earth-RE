@@ -3,11 +3,17 @@ include(FetchContent)
 function(woe_add_vortex)
     set(BUILD_TESTING OFF)
     set(VORTEX_ENABLE_SDL3 ON)
+    if(NOT DEFINED VORTEX_ENABLE_FM)
+        set(VORTEX_ENABLE_FM ON)
+    endif()
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG 814797fd66406c80bc830dd9a282bb9d29205ba7
+        GIT_TAG 96736e304489c7b478d3372a9f0dd10977bb9981
     )
     FetchContent_MakeAvailable(vortex)
+    if(VORTEX_ENABLE_FM AND NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/audio/fm.h")
+        message(WARNING "This Vortex revision lacks FM. For music use -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine with IM-029B.")
+    endif()
     foreach(header core/graphics/indexed_lighting.h core/graphics/indexed_runs.h
             core/graphics/indexed_page.h core/graphics/overlay_frame.h core/timeline.h world/player_motion.h render/first_person/sprites/actor_poses.h
             render/first_person/sprites/indexed_actors.h render/first_person/indexed_grid.h

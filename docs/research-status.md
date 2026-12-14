@@ -2,6 +2,28 @@
 
 ## Current milestone
 
+[WOE-MODERN-001G](integration/modern-001.md#woe-modern-001g) restores 616 cyclic placements and 50 random placements. The [DOS cell pass](original/woe-rsc.md#cell-animation) consumes the shared random table even off screen. Timed probes match all records in 000 and 002 and two views of 000. The later [demo trajectory](systems/menus.md) still diverges. Historical replays retain the old random consumption.
+
+[WOE-MODERN-001F](integration/modern-001.md#woe-modern-001f) restores ATTACK-only firing and INVENTORY-only use and drop in MODERN. [DOSBox-X probes](systems/hud.md#permisos-de-los-instrumentos) cover all seven trigger modes and pending sonar in SEARCH and ENERGY SAVING. Historical MODERN journal segments retain their recorded semantics.
+
+[WOE-MODERN-001E](integration/modern-001.md#woe-modern-001e) adds contextual interaction and fixed and temporary HUD control to MODERN. The original CLASSIC paths and previous control journals remain supported. The focused tests use controlled poses and scenario conditions. Owner playtesting remains pending.
+
+[WOE-MODERN-001C](integration/localization.md) adds Spanish and optional subtitles to the native presentation paths. All 372 inventoried game text fields and 100 SPC keys have Spanish coverage. Independent language review and a continuous playthrough in Spanish remain open.
+
+[WOE-MODERN-001B](integration/modern-001.md#woe-modern-001b) corrects the near-wall height limit in expanded views while retaining the DOS sprite cutoff and classic projection. The owner’s visual review of the wall correction is pending.
+
+[WOE-MODERN-001A](integration/modern-001.md#woe-modern-001a) replaces the rejected helmet cutouts with independent instruments and adjusts first-person placement. The owner reported generally satisfactory results and flagged the wall distortion addressed in 001B.
+
+[WOE-MODERN-001](integration/modern-001.md) adds configurable wide views, the optional helmet surround, CLASSIC and MODERN input and the startup credit. [DOS cursor dispatch](systems/hud.md#ordinal-de-movimiento) explains the corrected right-hand turn. The owner reported a satisfactory base test. Artistic and hands-on acceptance of this update remains open. Direct state serialization remains a separate future task.
+
+[WOE-BASE-FINAL-001](integration/base-final.md) integrates [menus, the demonstration and save slots](systems/menus.md), presentations, nine previously missing [scenario actions](systems/scenario-interaction.md) and GPU atlas improvements. IM-026 powered scans and A6 edits were implemented in IM-020D. The eleven exits and final condition have controlled tests. A continuous campaign by ordinary controls, the later demo trajectory and long multi-level save recovery remain open. The owner confirmed in-game music and provisionally accepted the IM-028D corrections. Final acceptance is reserved to the owner.
+
+### Earlier milestones
+
+[IM-029A](systems/music.md) verified the AdLib controller, seven melodic channels, ten programs and [six scores](reference/im029a-music.csv). DOSBox-X confirmed selection for all twelve levels, continuity through presentations, suspension and restart, and simultaneous FM and digital audio. Selector 1 plays in isolation. Its use by the game remains unresolved. [IM-029B](integration/implementation.md#im-029b--reproducción-musical-nativa) plays the six scores using the optional Vortex YM3812 synthesizer. Native traces matched all 494,138 register writes. The DOSBox-X timing measurement supports an average inter-write interval. Exact instruction-level timing, physical hardware timbre and owner listening approval remain open.
+
+[IM-028A](systems/audio.md) identified the four Sound Blaster voices, exclusive SPC path and separate music driver. [IM-028B](integration/implementation.md#im-028b--audio-en-partida) connects gameplay, steps, speech and presentations to Vortex. The production path matched all 4,000 reference bytes across ten DOSBox-X blocks before device conversion. [IM-028C](integration/implementation.md#im-028c--revisión-funcional-del-audio) confirmed that AL continues after skipping the briefing in DOS. It corrected the final DMA block, conversation interruption, pending messages, portrait cues and player impacts. The owner still heard stalls after IM-028C. [IM-028D](integration/implementation.md#im-028d--reproducción-en-tiempo-real) moved the closing sound check after actor and projectile updates. CoreAudio traces reproduced rapid actor restarts on new commands. No uncommanded indefinite DMA replay was observed. Exact actor timing, other audible stalls, untraced callers, PC speaker validation and functional acceptance remain open.
+
 IM-027A verified the [infrared control and power cycle](original/driver-loader.md#im-027a--order-within-a-play-pass) and [driver differences](systems/normal-renderer.md#im-027a--infrared-rendering) in the reference binaries and DOSBox-X. [IM-027B](integration/implementation.md#im-027b--native-infrared-vision) integrated the mode and matched the 20 DOS index captures and three DAC samples on CPU and Metal. Isolated DOS references for secondary paths remain pending.
 
 IM-025 is closed. All 77 WoE tests passed in both Debug and Release, including combat damage, loot, defeat, the 00B victory condition and CPU/Metal lighting. IM-033 covers polish and IM-034 covers optimization. [Final validation and remaining dependencies](systems/combat.md#cierre-de-im-025)
@@ -76,7 +98,7 @@ IM-018 is closed for level-000 scenario interaction. The 000→001 exit provides
 
 IM-017 closed level-000 panels and doors. IM-028 covers door sounds. [Panel validation and remaining graphical limitation](integration/implementation.md#im-017f--level-000-closure)
 
-The [architecture review](integration/implementation.md#arch-001-to-arch-003--current-module-ownership) records module ownership and cross-consumer validation. WoE performance remains scheduled for IM-034.
+The [architecture review](integration/implementation.md#arch-001-to-arch-003--current-module-ownership) records module ownership and cross-consumer validation. The [IM-034 measurements](integration/base-final.md) cover the updated renderer.
 
 [IM-013 closed](integration/implementation.md#im-013f-movement-and-collision-phase-closure) for digital movement and static terrain collision. Debug and Release each passed 21/21 WoE tests, including graphics references and frame-cadence independence.
 
@@ -133,8 +155,9 @@ IM-014B.2 identified the [primary and secondary wall shade lookup](systems/norma
 | Resource extraction | Completed locally | RSC-004 |
 | PCX image identification | Confirmed | RSC-005 |
 | Level resource identification | Confirmed | RSC-006 |
-| SMP audio format | Unresolved | RSC-007 |
-| SPC resource format | Unresolved | RSC-008 |
+| SMP and FST audio | Confirmed unsigned 8-bit mono effects and footsteps. All bytes including SCRS prefixes play at the DSP rate. | [RSC-007](original/woe-rsc.md#rsc-007--smp-resources) |
+| SPC and presentation audio | Confirmed exclusive PCM and separate SND cue records. SND.BIN controls music. | [RSC-008](original/woe-rsc.md#rsc-008--spc-and-other-proprietary-resources) |
+| Music | SND.BIN contains the FM driver, instrument bank and sequences. Register traces cover at least two complete cycles per selector. | [IM-029A](systems/music.md) |
 | LIB surface blocks | 64 × 64 indexed textures and level-slot mapping confirmed | [LIB-004](original/woe-lib.md#lib-004--indexed-surface-textures-re-005-library-investigation) |
 | LIB initial padding | Confirmed | LIB-002 |
 | World geometry | Dimensions, row stride and byte-plane layout confirmed | [RSC-006](original/woe-rsc.md#rsc-006--level-resources-and-spatial-data) |
@@ -142,7 +165,7 @@ IM-014B.2 identified the [primary and secondary wall shade lookup](systems/norma
 | Game scripting | Level 000 use entry, wall predicates and panel actions confirmed | [DOS evidence](systems/scenario-interaction.md) and [IM-018D closure](integration/implementation.md#im-018d--level-000-closure) |
 | Helmet and HUD | Level 000 presentation and interaction validated | [DOS references](systems/hud.md) and [IM-019F closure](integration/implementation.md#im-019f--hud-closure) |
 | Other gameplay systems | Open | [HUD dependencies by milestone](integration/implementation.md#im-019f--hud-closure) |
-| Vortex integration | ARCH-021 CPU and SDL regressions passed. The final Metal run is pending. WoE audio remains pending for IM-028. | [Production paths and checks](integration/implementation.md#current-ownership) · [CPU and GPU rendering](integration/vortex-rendering.md#production-paths-in-arch-021) · [RE-009 design](integration/vortex-rendering.md#re-009-design-record) |
+| Vortex integration | ARCH-021 CPU, Metal and SDL paths tested with [IM-028D audio](integration/implementation.md#im-028d--reproducción-en-tiempo-real). | [Production paths and checks](integration/implementation.md#current-ownership) · [CPU and GPU rendering](integration/vortex-rendering.md#production-paths-in-arch-021) · [RE-009 design](integration/vortex-rendering.md#re-009-design-record) |
 
 ## Completed work
 
@@ -162,14 +185,14 @@ IM-010 implements A6/A8 upper faces and ordered multi-depth CPU composition.
 Two fixed poses have centre-ray source-index and primary occlusion checks.
 See [integration and compatibility results](integration/vortex-rendering.md#im-010-cpu-column-composition).
 
-## Next research objectives
+## RE-009 research objectives at the time
 
 1. Compare a plane-4 class-2 edge with the same location and viewing direction in the original game.
 2. Match a visible upper or floor structure to its contributing cells and records before evaluating further geometry requirements.
 
 Driver internals, controls and configuration research are deferred.
 
-## Current limitations
+## Historical RE-009 limitations
 
 - **SKY-001 resolved in IM-011.** The upper helmet frame covers all three matching framebuffer rows during presentation. The [renderer notes](systems/normal-renderer.md) preserve the verified HUD placement.
 
@@ -247,6 +270,6 @@ and GPU world renderer. Two family-isolated DOS frames matched exactly,
 and all 30 CPU/Metal level comparisons passed. [Validation and remaining
 scope](integration/implementation.md#im-016d--stored-level-instances-in-the-world-view).
 
-IM-016G.2B integrated [physical sprite sampling](integration/implementation.md#im-016g2b-physical-sprite-sampling) at 2×–5×. The shared CPU/Metal preparation retains the original 1× sampler. [IM-016G.3 visual validation is closed](integration/implementation.md#im-016g3-visual-validation-closure). IM-034 carries the pending performance comparison because WoE currently lacks an end-to-end benchmark.
+IM-016G.2B integrated [physical sprite sampling](integration/implementation.md#im-016g2b-physical-sprite-sampling) at 2×–5×. The shared CPU/Metal preparation retains the original 1× sampler. [IM-016G.3 visual validation is closed](integration/implementation.md#im-016g3-visual-validation-closure). The [IM-034 comparison](integration/base-final.md) includes combined frame and component measurements.
 
 ARCH-017 migrated tabulated grid rendering, indexed sprite preparation and prepared GPU passes to Vortex. See the [production ownership and regression references](integration/vortex-rendering.md#prepared-world-rendering-arch-017).

@@ -6,6 +6,7 @@
 #include <cstdint>
 #include <functional>
 #include <optional>
+#include <string>
 #include <vector>
 
 namespace woe {
@@ -27,10 +28,20 @@ struct WeaponSight;
 class ShadeTables;
 struct ItemCatalog;
 
+struct HudShortcuts {
+    enum Key { drop, use, clearMarks, mark, scan, radius, increase, decrease, interact, toggle, hold, count };
+    std::array<int, count> codes{};
+    std::array<std::string, count> names{};
+    bool modern{}, active{}, pinned{};
+    std::string action;
+};
+
 // Read-only presentation inputs. Text is the DOS glyph/control stream.
 // Message identity restarts a portrait even if the speaker is unchanged.
 // The message owner supplies the shared DOS random stream (2D44h).
 struct HudReadouts {
+    HudShortcuts shortcuts;
+    bool female{};
     HudMode mode = HudMode::search;
     const PlayerState* player{};
     const Sonar* sonar{};

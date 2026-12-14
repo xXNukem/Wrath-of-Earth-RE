@@ -40,7 +40,7 @@ El intérprete ejecuta la entrada +12h del recurso de destino una vez. Despacha 
 | IM-024/025 · Entidades y combate | El predicado 1Ch de 00B necesita el estado de las instancias 8–11. La llegada ya ejecuta +12h. |
 | IM-028 · Audio | 2Ch y 37h evalúan sus operandos. La reproducción depende del audio. |
 
-En los once recursos posteriores a 000 también aparecen acciones pendientes 0Bh–0Eh, 10h, 13h–17h, 19h, 1Bh–1Ch, 1Eh–1Fh, 28h, 2Dh–32h y 34h–36h. Siguen pendientes los predicados 0Dh, 11h–12h y 1Ah. Un evento que alcance alguno se revierte. IM-021D incorpora el predicado 1Ch. En 00A hay puertas enlazadas a paneles de otro tipo. Se conservan sus registros y queda pendiente el movimiento conjunto de esas piezas. PlayerState y el generador aleatorio pertenecen a la sesión. En IM-021B el movimiento y el sonar aún se construían por nivel.
+Al terminar IM-021B, en los once recursos posteriores a 000 aparecían acciones pendientes 0Bh–0Eh, 10h, 13h–17h, 19h, 1Bh–1Ch, 1Eh–1Fh, 28h, 2Dh–32h y 34h–36h. En esa etapa quedaban pendientes los predicados 0Dh, 11h–12h y 1Ah. Un evento que alcance alguno se revierte. IM-021D incorpora el predicado 1Ch. En 00A hay puertas enlazadas a paneles de otro tipo. Se conservan sus registros y queda pendiente el movimiento conjunto de esas piezas. PlayerState y el generador aleatorio pertenecen a la sesión. En IM-021B el movimiento y el sonar aún se construían por nivel.
 
 ## IM-021C — Estado y recursos durante la carga
 
@@ -90,16 +90,24 @@ Las diez capturas directas de DOSBox-X fijan la salida visible de 640×480. La p
 
 IM-021 y la segunda fase quedan cerrados. Debug y Release superaron las mismas 57 pruebas de WoE con Metal activado. CPU y Metal reprodujeron los diez fotogramas completos de derrota, las ocho primeras filas del panorama y la franja superior del visor a escalas 1×–5× en la pose inicial. Las 93 referencias y observaciones comprobadas conservaron su SHA-256. Los resultados locales de CTest se encuentran en `build/im021e-debug.xml` y `build/im021e-release.xml`.
 
-IM-021E contrasta las once salidas con sus guiones originales y comprueba la pose y el guion de entrada al cargar cada uno de los doce niveles. En IM-021E se usaron entradas controladas para las rutas que requerían inventario. En IM-022E se verificó la salida de 00A con la llave recogida en partida y una ranura vacía seleccionada. El fundido de salida de 09h está integrado en 003→004 y queda pendiente en las salidas ordinarias. [Prueba de progresión](../../tests/level_progression.cpp) · [Carga en partida](../../src/app/play_input.cpp)
+IM-021E contrasta las once salidas con sus guiones originales y comprueba la pose y el guion de entrada al cargar cada uno de los doce niveles. En IM-021E se usaron entradas controladas para las rutas que requerían inventario. En IM-022E se verificó la salida de 00A con la llave recogida en partida y una ranura vacía seleccionada. IM-032 amplió el fundido de 09h a las salidas ordinarias de la aplicación. [Prueba de progresión](../../tests/level_progression.cpp) · [Carga en partida](../../src/app/play_input.cpp)
 
 Cinco recorridos por los doce niveles verifican la sustitución de recursos CPU/Metal y la conservación del HUD. La sesión conserva salud, ocho sistemas, tres velocidades, exposición, sonar, generador aleatorio y variables hasta que las modifica el guion de entrada. Cada carga reconstruye puertas, objetos, paneles, ocupación y exploración. Según VORTEX-ARCH-001, WoE decide qué conservar, qué cargar y en qué orden presentar los recursos. Vortex gestiona el atlas, los intervalos y la composición compartida. [Prueba de conservación y recarga](../../tests/level_transition_lifetime.cpp)
 
 El usuario validó manualmente los desenlaces de 003, el briefing de 004, el final de 00B, la imagen de derrota y el cielo con casco. Las regresiones gráficas usan las capturas DOS ya verificadas. [Secuencias](../../tests/campaign_endings.cpp) · [Comparación por píxel](../../tests/dos_scanout.py)
 
-| Hito pendiente | Dependencia |
+| Hito pendiente al cerrar IM-021 | Dependencia histórica |
 |---|---|
 | IM-022 | Inventario y recogida. La salida de 00A requiere el objeto 46. |
 | IM-023–025 | Armas y proyectiles (023), enemigos e IA (024), combate, daño y muerte (025). El predicado final de 00B consulta las instancias 8–11. |
 | IM-026–027 | Mecánicas especiales (026) y visión infrarroja (027). |
 | IM-028–030 | Sonido (028), música (029) y regreso al menú tras la derrota (030). |
 | IM-034 | Atribuir el pico RSS del proceso Metal registrado en IM-021C. Alcanzó 1 521 408 KiB en el tercer recorrido y mantuvo ese máximo hasta el quinto. CPU alcanzó 34 768 KiB. |
+
+## IM-032 e IM-033
+
+En partida, [Campaign](../../src/app/campaign.cpp) activa el fundido de salida en 09h y la restitución de la imagen al llegar, salvo el programa específico de 004. [front_end](../../tests/front_end.cpp) comienza ante la salida de 000 en 048000/018000/C00, acciona Espacio, espera el fundido y repite desde disco hasta 001. La misma secuencia desde la pose inicial normal se rechaza por carecer de la solicitud real de transición. El ensayo comprueba el cruce desde una pose controlada.
+
+En 006 la entrada deja V[2] en cero. Después del primer muestreo pasa a uno. La prueba conserva la condición de entrada y comprueba por separado la actualización periódica vista en DOSBox-X. El [inventario de guiones](scenario-interaction.md) y el [cierre integrado](../integration/base-final.md) actualizan las dependencias históricas.
+
+En 00A, las cabeceras 98–115 comparten la hoja 220 en (117,27). 2EBB–2ED1 le suma cuatro al abrir el conjunto. 2FB1 aplica la máscara en la actualización automática. Igualar ambas operaciones perdía fase. La segunda diferencia estaba en 6B40–6B59. El guion en (0,23,3) +0549/+056C bloquea y desbloquea el grupo 115 ya abierto leyendo A9 vivo. [LevelScript::chain](../../src/world/level_script.cpp) conserva el desplazamiento de paso al escribir el valor base y al revertir. [Pruebas de puertas](../../tests/doors.cpp) reproduce las dos anomalías con estados controlados. La secuencia de la hoja es 40h, 10h, 50h y 00h.

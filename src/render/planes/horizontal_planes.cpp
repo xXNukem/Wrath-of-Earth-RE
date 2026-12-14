@@ -11,13 +11,22 @@ using vortex::first_person::IndexedGridView;
 using vortex::first_person::RenderWorkers;
 
 IndexedGridView grid_view(const GridResources& resources,const PlaneTables& tables,const Panorama& sky,
-                          CameraPose pose,Viewport view, Shading shading) {
+                          CameraPose pose,const Viewport& view, Shading shading) {
     constexpr int rows=scene_height/2;
     const bool infrared = shading == Shading::infrared;
     const int origin = infrared ? Panorama::infrared_column : (4095-int(pose.heading & 4095))/8;
-    const vortex::first_person::GridPlaneView planes{
-        128,128,scene_width,rows,view.scale,int(pose.x),int(pose.y),0,0,
-        scene_focal_pixels,64,origin,infrared ? scene_width : 2,true,tables.distances.data()};
+    vortex::first_person::GridPlaneView planes{
+        128,128,view.columns,view.rows/2,view.scale,int(pose.x),int(pose.y),0,0,
+        view.focal,64,origin,infrared ? view.columns : 2,true,tables.distances.data()};
+    if (view.tables) {
+        planes.distances=view.tables->distances.data();
+        planes.panoramaRows=&view.tables->skyRows;
+        if (!infrared) {
+            planes.panoramaGroup=1;
+            planes.panoramaColumns=&view.tables->skyColumns;
+            planes.panoramaPeriod=512;
+        }
+    }
     return {planes,tables.colors,{sky.pixels().data(),Panorama::stride,rows,tables.colors.data()},
         &resources,[](const void* ctx,int x,int y) {
             const auto& level=static_cast<const GridResources*>(ctx)->level;

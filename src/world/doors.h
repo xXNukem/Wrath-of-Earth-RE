@@ -18,6 +18,7 @@ class LevelDoors {
 public:
     LevelDoors() = default;
     explicit LevelDoors(const std::vector<PanelInstance>& panels);
+    bool permitted(std::size_t panel) const;
     bool use(std::size_t panel);
     const auto& panels() const { return panels_; }
     const auto& openings() const { return groups_; }
