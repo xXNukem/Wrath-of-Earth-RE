@@ -7,7 +7,7 @@
 [![C++17](https://img.shields.io/badge/C%2B%2B-17-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://isocpp.org/)
 [![SDL3](https://img.shields.io/badge/SDL-3-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://www.libsdl.org/)
 [![Vortex Engine](https://img.shields.io/badge/POWERED%20BY-VORTEX%20ENGINE-0b140d?style=for-the-badge&labelColor=173b26&color=48de78)](https://github.com/xXNukem/Vortex-Engine)
-![Status](https://img.shields.io/badge/STATUS-PUBLIC%20BETA-151515?style=for-the-badge&labelColor=501119&color=fe4457)
+![Status](https://img.shields.io/badge/STATUS-BETA-151515?style=for-the-badge&labelColor=501119&color=fe4457)
 
 </div>
 
@@ -53,7 +53,7 @@ Both projects are being developed together, with shared engine improvements kept
 
 ## Run the development build
 
-The native build starts with a 7.4-second source port credit, followed by the original presentation and title. It includes the campaign scripts for all twelve levels, a configurable visor, combat, digital effects, speech and [AdLib music](docs/systems/music.md). All eleven exits and the finale have controlled tests. No public release is available yet. A complete unassisted playthrough remains unverified. See the [validation report](docs/integration/base-final.md) before treating this build as a finished release.
+The native build starts with a 7.4-second source port credit, followed by the original presentation and title. It includes the campaign scripts for all twelve levels, a configurable visor, combat, digital effects, speech and [AdLib music](docs/systems/music.md). All eleven exits and the finale have controlled tests. The first public beta is [available now](https://github.com/xXNukem/Wrath-of-Earth-RE/releases/latest). A complete unassisted playthrough remains unverified. See the [validation report](docs/integration/base-final.md) before treating this build as a finished release.
 
 1. Supply your own files from the [reference DOS edition](docs/original/file-inventory.md). Place `WOE.EXE`, `WOE.RSC` and `WOE.LIB` under `original/` in this project. Keep the uppercase names. The executable is read as data. The game leaves the original installation unchanged.
 2. Install a C++17 compiler, CMake 3.21 or newer and SDL 3.4 or newer development files with their CMake package. Use the matching VortexEngine checkout beside this repository. The published FetchContent revision predates the local FM, GPU and projection changes. The first FM build fetches the pinned ymfm sources.
@@ -103,8 +103,7 @@ Choose **Save Game** from pause, select one of six slots, type up to 20 letters,
 
 ## Development approach
 
-
-I use AI tools to help with reverse engineering and to keep the technical documentation clear and well organized.
+AI tools have helped with reverse engineering and writing the technical documentation.
 
 The project will follow the same preservation-oriented principles as *Extremis RE*:
 
