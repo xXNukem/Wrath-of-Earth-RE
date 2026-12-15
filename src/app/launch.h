@@ -12,6 +12,7 @@ namespace woe {
 struct LaunchOptions {
     bool direct = false, explicitScale = false;
     bool singleFrame = false, forceIntro = false;
+    bool diagnoseGpu = false;
     bool gpu = false;
     bool worldOnly = false;
     bool effects = true;
@@ -26,6 +27,9 @@ struct LaunchOptions {
     int scale = 1;
     std::vector<woe::CameraPose> poses;
     const char* capture = nullptr; // Borrows argv until the first presentation.
+
+    // The Windows GPU check skips the menu but exercises normal video setup and fallback.
+    bool reference_video() const { return direct && !diagnoseGpu; }
 };
 
 LaunchOptions parse_arguments(int argc, char** argv);

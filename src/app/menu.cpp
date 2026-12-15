@@ -2,9 +2,11 @@
 
 #include "app/campaign_presentation.h"
 #include "app/demo.h"
+#include "app/diagnostics.h"
 #include "app/game_audio.h"
 #include "app/play_input.h"
 #include "app/save_slot.h"
+#include "app/video.h"
 #include "localization/catalog.h"
 #include "render/helmet.h"
 #include "player/player_motion.h"
@@ -13,6 +15,7 @@
 
 #include <SDL3/SDL.h>
 #include <vortex/core/graphics/frame_operations.h>
+#include <vortex/platform/sdl_presentation.h>
 
 #include <algorithm>
 #include <array>
@@ -64,11 +67,12 @@ PumpStatus playback(vortex::input::SDLInput& input, GameAudio* audio, Handle han
 }
 }
 
-Menu::Menu(SDL_Renderer* renderer, vortex::input::SDLInput& input, RscArchive& archive,
+Menu::Menu(Video& video, vortex::input::SDLInput& input, RscArchive& archive,
            Helmet& helmet, Preferences& settings, GameAudio* audio,
-           std::filesystem::path directory)
-    : renderer_(renderer), input_(input), archive_(archive), helmet_(helmet), resources_(helmet.resources()), settings_(settings),
-      audio_(audio), directory_(std::move(directory)), art_(archive,"original/WOE.EXE",resources_.cursors[6]) {
+           std::filesystem::path directory, std::filesystem::path executable)
+    : video_(video), input_(input), archive_(archive), helmet_(helmet), resources_(helmet.resources()), settings_(settings),
+      audio_(audio), directory_(std::move(directory)), executable_(std::move(executable)),
+      art_(archive,executable_,resources_.cursors[6]) {
     helmet_.language(settings_.language);
 }
 
@@ -80,11 +84,11 @@ void Menu::enter() {
     input_.releaseRelativeMouse();
     input_.invalidateContext();
     SDL_HideCursor();
-    if (!page_.prepareLogical(renderer_,320,240)) throw std::runtime_error(SDL_GetError());
+    if (!video_.page_target().prepareLogical(video_.renderer(),320,240)) throw std::runtime_error(SDL_GetError());
 }
 
 bool Menu::opening(bool newGame) {
-    vortex::presentation::RenderState guard(renderer_);
+    vortex::presentation::RenderState guard(video_.renderer());
     enter();
     skipped_ = false;
     CampaignPresentation movie(archive_,resources_.scrollPalette,resources_.defeat,&resources_);
@@ -103,9 +107,9 @@ bool Menu::opening(bool newGame) {
                 const auto& image = movie.image();
                 if (const auto* table = movie.transform()) {
                     vortex::applyChannelTables(image.data(),pixels.data(),pixels.size(),*table);
-                    present(page_,pixels);
-                } else present(page_,image);
-            } else present(page_,pixels);
+                    present(video_.page_target(),pixels);
+                } else present(video_.page_target(),image);
+            } else present(video_.page_target(),pixels);
             movie.presented();
         });
         if (status == PumpStatus::quit) { quit_=true; return false; }
@@ -116,9 +120,9 @@ bool Menu::opening(bool newGame) {
 }
 
 bool Menu::guide(const PlaySession& session) {
-    vortex::presentation::RenderState guard(renderer_);
+    vortex::presentation::RenderState guard(video_.renderer());
     enter();
-    DemoGuide guide(archive_,resources_,"original/WOE.EXE",session.lighting.get(),&session.random);
+    DemoGuide guide(archive_,resources_,executable_,session.lighting.get(),&session.random);
     if (audio_) {
         audio_->volume(settings_.effects,settings_.music,true);
         guide.onSound = [this](Sound sound) { audio_->play(sound); };
@@ -126,7 +130,7 @@ bool Menu::guide(const PlaySession& session) {
     const auto status = playback(input_,audio_,[&](SDL_Scancode key) {
         guide.key(key);
         return true;
-    },[&] { return guide.tick(); },[&] { present(page_,guide.image()); });
+    },[&] { return guide.tick(); },[&] { present(video_.page_target(),guide.image()); });
     if (status == PumpStatus::quit) quit_=true;
     return !quit_;
 }
@@ -134,6 +138,9 @@ bool Menu::guide(const PlaySession& session) {
 int Menu::choose(const std::vector<std::string>& labels, int initial, MenuPage page, bool capture, bool editing, bool adjust) {
     direction_=1;
     if (quit_) return cancel;
+    // End the modal presentation before any video change can retire its renderer.
+    vortex::presentation::RenderState guard(video_.renderer());
+    enter();
     const int count = int(labels.size());
     const auto bounds = menu_bounds(page,count);
     const int top = bounds.y;
@@ -147,7 +154,7 @@ int Menu::choose(const std::vector<std::string>& labels, int initial, MenuPage p
     };
     bool redraw = true;
     while (!result) {
-        if (redraw) present(page_,art_.draw(labels,row,page,cursorX_,cursorY_));
+        if (redraw) present(video_.page_target(),art_.draw(labels,row,page,cursorX_,cursorY_));
         redraw = false;
         const auto status = vortex::input::pollWindow(input_.windowId(),[&](SDL_Event& e) {
             input_.handleEvent(e,false);
@@ -173,14 +180,14 @@ int Menu::choose(const std::vector<std::string>& labels, int initial, MenuPage p
                             name += "1234567890"[key-SDL_SCANCODE_1];
                         if (key == SDL_SCANCODE_SPACE && !name.empty()) name += ' ';
                     }
-                    present(page_,art_.draw({name+" "},0,page,cursorX_,cursorY_));
+                    present(video_.page_target(),art_.draw({name+" "},0,page,cursorX_,cursorY_));
                 } else if (key == SDL_SCANCODE_UP) row = (row+count-1)%count;
                 else if (key == SDL_SCANCODE_DOWN) row = (row+1)%count;
             } else if (e.type == SDL_EVENT_MOUSE_MOTION || e.type == SDL_EVENT_MOUSE_BUTTON_DOWN) {
                 const bool click = e.type == SDL_EVENT_MOUSE_BUTTON_DOWN;
                 if (capture) {
                     if (click) result = Bindings::mouse(e.button.button);
-                } else if (!editing && SDL_ConvertEventToRenderCoordinates(renderer_,&e)) {
+                } else if (!editing && SDL_ConvertEventToRenderCoordinates(video_.renderer(),&e)) {
                     const float x = click ? e.button.x : e.motion.x;
                     const float y = click ? e.button.y : e.motion.y;
                     cursorX_ = std::clamp(int(x),0,319);
@@ -297,21 +304,22 @@ void Menu::persist() {
     }
 }
 
-void Menu::video() {
+void Menu::video(PlayLevel* level) {
     auto& p=settings_;
-    const auto monitor=vortex::presentation::displayInfo(SDL_GetRenderWindow(renderer_),{640,480});
     constexpr const char* ratios[]={"4:3","16:9","21:9","AUTO"};
     int selected=0;
     for (;;) {
-        const auto modes=p.modes(monitor.desktop,monitor.maximum);
+        const auto monitor = video_.display_info();
+        const auto modes=p.modes(monitor.drawable,monitor.maximum);
         const auto resolution=[&]() -> std::string {
             if (p.scale==1) return tr("ORIGINAL");
-            const auto view=p.projection(monitor.desktop,monitor.maximum);
+            const auto& view = video_.view();
             const auto w=view.tables ? view.width() : 320*p.scale;
             return (p.scale ? "" : tr("MAX "))+std::to_string(w)+"X"+std::to_string(view.canvasRows*view.scale);
         };
         selected=choose({tr("ASPECT  ")+tr(ratios[p.aspect]),tr("SIZE  ")+resolution(),
-            p.automatic ? tr("RENDERER  AUTO") : p.gpu ? tr("RENDERER  VORTEX GPU") : tr("RENDERER  VORTEX CPU"),
+            p.automatic ? tr("RENDERER  AUTO") + (video_.gpu() ? " GPU" : " CPU") :
+                          video_.gpu() ? tr("RENDERER  VORTEX GPU") : tr("RENDERER  VORTEX CPU"),
             p.vsync ? tr("VSYNC  ON") : tr("VSYNC  OFF"),
             p.fov ? tr("FOV  ")+std::to_string(p.fov) : tr("FOV  ORIGINAL"),
             p.helmetFrame ? tr("HELMET FRAME: ON") : tr("HELMET FRAME: OFF"),
@@ -321,7 +329,7 @@ void Menu::video() {
         switch (selected) {
         case 0: {
             p.aspect=cycle(p.aspect,4);
-            const auto available=p.modes(monitor.desktop,monitor.maximum);
+            const auto available=p.modes(monitor.drawable,monitor.maximum);
             if (p.scale && p.scale>available[available.size()-2]) p.scale=available[available.size()-2];
             break;
         }
@@ -349,6 +357,13 @@ void Menu::video() {
         case 5: p.helmetFrame=!p.helmetFrame; break;
         case 6: p.fullscreen=!p.fullscreen; break;
         }
+        try {
+            video_.apply(p, input_, helmet_, level);
+        } catch (const std::exception& e) {
+            notify_error(tr("DISPLAY ERROR") + "\n" + e.what(), video_.window());
+            continue;
+        }
+        persist();
     }
 }
 
@@ -364,9 +379,8 @@ void Menu::language() {
     }
 }
 
-void Menu::options() {
+void Menu::options(PlayLevel* level) {
     auto& p = settings_;
-    const VideoSettings previous=p;
     int selected=0;
     for (;;) {
         selected=choose({tr("CONTROLS"),tr("VIDEO OPTIONS"),tr("MUSIC ")+std::to_string(p.music*10),
@@ -375,7 +389,7 @@ void Menu::options() {
         if (selected<0 || selected==6) break;
         switch (selected) {
         case 0: controls(); break;
-        case 1: video(); break;
+        case 1: video(level); break;
         case 2: p.music=(p.music+11+direction_)%11; break;
         case 3: p.effects=(p.effects+11+direction_)%11; break;
         case 4: p.intro=!p.intro; break;
@@ -383,8 +397,7 @@ void Menu::options() {
         }
         if (audio_) audio_->volume(p.effects,p.music);
     }
-    changedDisplay_=!(p==previous);
-    if (!changedDisplay_) persist();
+    persist();
 }
 
 bool Menu::slots(bool save) {
@@ -403,10 +416,10 @@ bool Menu::slots(bool save) {
 
 bool Menu::loading(unsigned percent) {
     if (!percent || int(percent) != progress_) {
-        vortex::presentation::RenderState guard(renderer_);
+        vortex::presentation::RenderState guard(video_.renderer());
         enter();
         progress_ = int(percent);
-        present(page_,art_.draw({tr("LOADING ")+std::to_string(percent)},0,MenuPage::list,cursorX_,cursorY_));
+        present(video_.page_target(),art_.draw({tr("LOADING ")+std::to_string(percent)},0,MenuPage::list,cursorX_,cursorY_));
     }
     const auto status = vortex::input::pollWindow(input_.windowId(),[&](SDL_Event& e) {
         input_.handleEvent(e,false);
@@ -417,14 +430,11 @@ bool Menu::loading(unsigned percent) {
 }
 
 void Menu::message(const std::string& text) {
-    vortex::presentation::RenderState guard(renderer_);
-    enter();
     choose({tr(text)});
 }
 
-MenuAction Menu::show(bool playing) {
-    vortex::presentation::RenderState guard(renderer_);
-    enter();
+MenuAction Menu::show(PlayLevel* level) {
+    const bool playing = level != nullptr;
     if (audio_) audio_->volume(settings_.effects,settings_.music,true);
     while (!quit_) {
         const int choice = playing ?
@@ -446,11 +456,7 @@ MenuAction Menu::show(bool playing) {
         if (choice == (playing ? 4 : 1)) {
             if (slots(false)) return MenuAction::load;
         } else if (choice == (playing ? 1 : 2)) {
-            options();
-            if (changedDisplay_) {
-                changedDisplay_=false;
-                return MenuAction::reopen;
-            }
+            options(level);
         } else if (!playing && (choice == 3 || choice == timeout)) {
             if (!opening(false)) return MenuAction::quit;
             if (choice == timeout && !skipped_) return MenuAction::demo;

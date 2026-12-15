@@ -1,5 +1,6 @@
 cmake_minimum_required(VERSION 3.21)
-project(WrathOfEarthRE LANGUAGES CXX)
+project(WrathOfEarthRE VERSION 0.1.0 LANGUAGES CXX)
+option(WOE_RELEASE_DISTRIBUTION "Prepare public distribution packages" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -80,11 +81,29 @@ if(TARGET Vortex::GPU)
 endif()
 
 include(cmake/AuthorIntro.cmake)
-add_executable(WrathOfEarthRE src/app/main.cpp src/app/video.cpp src/app/menu.cpp src/app/launch.cpp
-    src/app/preferences.cpp src/app/demo.cpp src/app/save_slot.cpp src/app/campaign.cpp src/app/play_input.cpp src/app/game_audio.cpp)
-target_link_libraries(WrathOfEarthRE PRIVATE woe_author_intro woe_scene Vortex::AudioSDL Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
-if(APPLE)
-    # Keep the CLI target and its working directory contract for the reference tools.
+set(woe_menu_sources src/app/diagnostics.cpp src/app/video.cpp src/app/menu.cpp src/app/preferences.cpp
+    src/app/demo.cpp src/app/save_slot.cpp src/app/play_input.cpp src/app/game_audio.cpp)
+set(woe_app_libraries woe_scene Vortex::AudioSDL Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
+add_executable(WrathOfEarthRE src/app/main.cpp src/app/original_files.cpp src/app/launch.cpp
+    src/app/campaign.cpp ${woe_menu_sources})
+target_link_libraries(WrathOfEarthRE PRIVATE woe_author_intro ${woe_app_libraries})
+find_package(Git QUIET)
+if(Git_FOUND AND EXISTS "${PROJECT_SOURCE_DIR}/.git")
+    execute_process(COMMAND "${GIT_EXECUTABLE}" describe --tags --always --dirty
+        WORKING_DIRECTORY "${PROJECT_SOURCE_DIR}" OUTPUT_VARIABLE woe_revision OUTPUT_STRIP_TRAILING_WHITESPACE)
+endif()
+set_source_files_properties(src/app/diagnostics.cpp PROPERTIES
+    COMPILE_DEFINITIONS "WOE_VERSION=\"${PROJECT_VERSION} ${woe_revision}\"")
+if(WIN32)
+    set_property(SOURCE src/app/diagnostics.cpp APPEND PROPERTY COMPILE_DEFINITIONS
+        "WOE_CONFIGURATION=\"$<CONFIG>\"")
+endif()
+# A Windows cross-build cannot use the build host's source path as a DOS data directory.
+if(NOT WOE_RELEASE_DISTRIBUTION AND NOT (WIN32 AND CMAKE_CROSSCOMPILING))
+    target_compile_definitions(WrathOfEarthRE PRIVATE WOE_DEVELOPMENT_ORIGINAL="${PROJECT_SOURCE_DIR}/original")
+endif()
+if(APPLE AND NOT WOE_RELEASE_DISTRIBUTION)
+    # Keep the development CLI target and a sibling bundle for Finder.
     set(woe_bundle "$<TARGET_FILE_DIR:WrathOfEarthRE>/WrathOfEarthRE.app/Contents")
     add_custom_command(TARGET WrathOfEarthRE POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${woe_bundle}/MacOS" "${woe_bundle}/Resources"
@@ -101,6 +120,15 @@ elseif(WIN32 AND TARGET SDL3::SDL3-shared)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(original_files_test tests/original_files.cpp src/app/original_files.cpp)
+    target_link_libraries(original_files_test PRIVATE woe_resources SDL3::SDL3)
+    add_test(NAME original_files COMMAND original_files_test)
+    if(TARGET Vortex::GPU)
+        add_executable(video_benchmark EXCLUDE_FROM_ALL tests/video_benchmark.cpp
+            src/app/video.cpp src/app/play_input.cpp)
+        target_link_libraries(video_benchmark PRIVATE woe_scene Vortex::InputSDL Vortex::PresentationSDL SDL3::SDL3)
+    endif()
+
     add_executable(rsc_archive_test tests/rsc_archive.cpp)
     target_link_libraries(rsc_archive_test PRIVATE woe_resources)
     add_test(NAME rsc_archive COMMAND rsc_archive_test)
@@ -227,6 +255,24 @@ if(BUILD_TESTING)
             add_executable(cell_animation_test tests/cell_animation.cpp)
             target_link_libraries(cell_animation_test PRIVATE woe_scene)
             add_test(NAME cell_animation_dos COMMAND cell_animation_test "${PROJECT_SOURCE_DIR}/original")
+            add_executable(video_runtime_test tests/video_runtime.cpp ${woe_menu_sources})
+            target_link_libraries(video_runtime_test PRIVATE ${woe_app_libraries})
+            add_test(NAME video_runtime COMMAND video_runtime_test "${PROJECT_SOURCE_DIR}/original"
+                "${PROJECT_BINARY_DIR}/video-runtime" dummy)
+            set_tests_properties(video_runtime PROPERTIES
+                ENVIRONMENT "SDL_VIDEO_DRIVER=dummy;SDL_RENDER_DRIVER=software" TIMEOUT 20)
+            if(WIN32 AND TARGET Vortex::GPU)
+                set_property(TEST video_runtime APPEND PROPERTY ENVIRONMENT "SDL_GPU_DRIVER=unavailable-test-driver")
+                add_test(NAME video_runtime_windows_gpu COMMAND video_runtime_test "${PROJECT_SOURCE_DIR}/original"
+                    "${PROJECT_BINARY_DIR}/video-windows-gpu" native)
+                set_tests_properties(video_runtime_windows_gpu PROPERTIES RUN_SERIAL TRUE TIMEOUT 60 LABELS GPU)
+            endif()
+            if(APPLE AND TARGET Vortex::GPU)
+                add_test(NAME video_runtime_metal COMMAND video_runtime_test "${PROJECT_SOURCE_DIR}/original"
+                    "${PROJECT_BINARY_DIR}/video-metal" native)
+                set_tests_properties(video_runtime_metal PROPERTIES
+                    ENVIRONMENT "SDL_GPU_DRIVER=metal" RUN_SERIAL TRUE TIMEOUT 45)
+            endif()
             add_executable(modern_video_test tests/modern_video.cpp src/app/play_input.cpp)
             target_link_libraries(modern_video_test PRIVATE woe_scene Vortex::InputSDL)
             add_test(NAME modern_video COMMAND modern_video_test "${PROJECT_SOURCE_DIR}/original")
@@ -455,7 +501,6 @@ if(BUILD_TESTING)
 
 endif()
 
-option(WOE_RELEASE_DISTRIBUTION "Prepare public distribution packages" OFF)
 if(WOE_RELEASE_DISTRIBUTION)
     include(cmake/WoeReleaseDistribution.cmake)
 endif()

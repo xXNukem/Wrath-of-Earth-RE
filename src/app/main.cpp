@@ -1,15 +1,18 @@
 #include "app/author_intro.h"
-#include "app/video.h"
-#include "app/campaign_replay.h"
-#include "app/game_audio.h"
-#include "app/play_level.h"
 #include "app/campaign.h"
+#include "app/campaign_replay.h"
 #include "app/demo.h"
+#include "app/diagnostics.h"
+#include "app/game_audio.h"
 #include "app/launch.h"
 #include "app/menu.h"
+#include "app/original_files.h"
+#include "app/play_level.h"
 #include "app/preferences.h"
 #include "app/save_slot.h"
+#include "app/video.h"
 #include "geometry/viewport.h"
+#include "localization/catalog.h"
 #include "resources/music.h"
 #include "resources/rsc_archive.h"
 #include "resources/sound.h"
@@ -26,14 +29,12 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
-#include <string_view>
 #include <utility>
 #include <vector>
 
 namespace {
-int fail(const char* operation) {
-    SDL_Log("%s failed: %s", operation, SDL_GetError());
-    return 1;
+[[noreturn]] void fail(const char* operation) {
+    throw std::runtime_error(std::string(operation) + " - " + SDL_GetError());
 }
 
 void seek_briefing(woe::HudSession& hud, unsigned page) {
@@ -80,31 +81,15 @@ bool update_hud(woe::Helmet& helmet, woe::PlayLevel& level, woe::HudReadouts& st
                          singleFrame ? settledTick : simulation.elapsed_ticks(), hud);
 }
 
-// Finder opens an application bundle outside the source directory. No original
-// files are copied to the bundle. Explicit diagnostic invocations keep their cwd.
-void locate_original() {
-    namespace fs = std::filesystem;
-    if (fs::is_regular_file("original/WOE.RSC")) return;
-    if (const auto* base = SDL_GetBasePath()) {
-        auto path = fs::u8path(base);
-        while (path.has_relative_path()) {
-            if (fs::is_regular_file(path/"original/WOE.RSC")) {
-                fs::current_path(path);
-                return;
-            }
-            path = path.parent_path();
-        }
-    }
-    throw std::runtime_error("Missing original/WOE.RSC in the project directory");
-}
-
-int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesystem::path& directory) {
+int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesystem::path& directory,
+        const std::filesystem::path& original) {
     using namespace woe;
+    const auto executable = original / "WOE.EXE";
+    RscArchive archive(original / "WOE.RSC");
 #ifdef VORTEX_HAS_FM
     if (options.audition) {
-        RscArchive archive("original/WOE.RSC");
         GameAudio audio({});
-        audio.load_music(archive, "original/WOE.EXE", *options.audition);
+        audio.load_music(archive, executable, *options.audition);
         std::string error;
         if (!audio.open(error)) throw std::runtime_error(error);
         SDL_Log("Music selector %u. Press Ctrl+C to exit.", *options.audition);
@@ -112,29 +97,35 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
         while (SDL_WaitEvent(&event)) {
             if (event.type == SDL_EVENT_QUIT) return 0;
         }
-        return fail("Music audition");
+        fail("Music audition");
     }
 #endif
+    const auto warnFallback = [&] {
+        notify_error(prefs.language == Language::spanish
+            ? "No se pudo iniciar el renderizado por GPU. Se usará la CPU. Consulta diagnostics.log."
+            : "GPU rendering could not start. The game will use the CPU. See diagnostics.log.");
+    };
+    const bool requestedGpu = prefs.gpu;
     Video video(options,prefs);
+    if (!options.direct && requestedGpu && !video.gpu()) warnFallback();
     std::optional<Helmet> helmet;
-    if (!options.worldOnly) helmet.emplace("original",video.view());
+    if (!options.worldOnly) helmet.emplace(original,video.view());
     using vortex::input::SDLInput;
     SDLInput input(video.window(),{SDL_SCANCODE_W,SDL_SCANCODE_A,SDL_SCANCODE_S,SDL_SCANCODE_D,
                    SDL_SCANCODE_UP,SDL_SCANCODE_DOWN,SDL_SCANCODE_LALT,SDL_SCANCODE_RALT,
                    SDL_SCANCODE_LEFT,SDL_SCANCODE_RIGHT,SDL_SCANCODE_LSHIFT,SDL_SCANCODE_RSHIFT,
                    SDL_SCANCODE_ESCAPE,SDL_SCANCODE_SPACE},0);
     std::optional<GameAudio> audio;
-    RscArchive archive("original/WOE.RSC");
     if (!options.direct && !author_intro(video.renderer(),input,archive,video.width(),video.height())) return 0;
     MusicSink music;
     SoundSink sounds;
     if (!options.singleFrame) {
-        audio.emplace(options.effects ? SoundBank::load(archive, "original/WOE.EXE")
+        audio.emplace(options.effects ? SoundBank::load(archive, executable)
                                       : SoundBank{});
 #ifdef VORTEX_HAS_FM
         if (options.music) {
             try {
-                audio->load_music(archive, "original/WOE.EXE");
+                audio->load_music(archive, executable);
                 music = [&](MusicCue cue, unsigned levelNumber) {
                     audio->music(cue,levelNumber);
                     if (cue == MusicCue::volume) prefs.music = (prefs.music+1)%11;
@@ -155,40 +146,22 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
         }
     }
     std::optional<Menu> menu;
-    const auto makeMenu=[&] {
-        menu.emplace(video.renderer(),input,archive,*helmet,prefs,audio ? &*audio : nullptr,directory);
-    };
     if (!options.direct) {
-        makeMenu();
+        menu.emplace(video, input, archive, *helmet, prefs, audio ? &*audio : nullptr, directory, executable);
         if ((prefs.intro || options.forceIntro) && !menu->opening(false)) return 0;
     }
     auto& poses = options.poses;
     std::unique_ptr<Campaign> game;
     std::optional<Demo> demo;
-    auto action = menu ? menu->show(false) : MenuAction::start;
+    auto action = menu ? menu->show(nullptr) : MenuAction::start;
     while (true) {
         if (action == MenuAction::quit) return 0;
-        if (action == MenuAction::reopen) {
-            menu.reset();
-            bool failed=false;
-            try {
-                video.apply(prefs,input,*helmet,game ? &game->level : nullptr);
-            } catch (const std::exception& e) {
-                SDL_Log("Video: %s",e.what());
-                failed=true;
-            }
-            makeMenu();
-            menu->persist();
-            if (failed) menu->message("DISPLAY ERROR");
-            action=menu->show(bool(game));
-            continue;
-        }
         if (action == MenuAction::title) {
             if (music && game && !game->level.simulation.game_result()) music(MusicCue::title,0);
             if (demo && !menu->guide(game->session)) return 0;
             game.reset();
             demo.reset();
-            action = menu->show(false);
+            action = menu->show(nullptr);
             continue;
         }
         if (action == MenuAction::save) {
@@ -201,7 +174,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
             } catch (const std::exception& e) {
                 SDL_Log("Save: %s",e.what());
                 menu->message("SAVE FAILED");
-                action = menu->show(true);
+                action = menu->show(&game->level);
                 continue;
             }
         }
@@ -217,7 +190,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 const unsigned difficulty = loading ? slot.difficulty : attract ? 1 : prefs.difficulty;
                 const auto start = poses.empty() ? std::optional<CameraPose>{} : poses.front();
                 const int viewScale=video.view().tables ? 1 : video.view().scale;
-                auto next = std::make_unique<Campaign>("original",difficulty,attract ? 2 : options.startLevel,
+                auto next = std::make_unique<Campaign>(original,difficulty,attract ? 2 : options.startLevel,
                     start,options.threads,viewScale,helmet ? &*helmet : nullptr);
                 auto& simulation = next->level.simulation;
                 if (!loading) simulation.attach_audio(sounds,music);
@@ -226,10 +199,12 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 if (loading && !next->restore(std::move(slot),[&](unsigned percent) {
                         return menu->loading(percent);
                     })) {
-                    action = menu->show(bool(game));
+                    action = menu->show(game ? &game->level : nullptr);
                     continue;
                 }
-                video.start(next->level,prefs,options.direct);
+                const bool gpuSelected = prefs.gpu;
+                video.start(next->level,prefs,options.reference_video());
+                if (!options.direct && gpuSelected && !video.gpu()) warnFallback();
                 if (attract) demo.emplace(archive);
                 if (loading) simulation.attach_audio(sounds,music);
                 if (helmet) helmet->reset();
@@ -240,13 +215,16 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 if (!loading) throw;
                 SDL_Log("Load: %s",e.what());
                 menu->message("CANNOT LOAD GAME");
-                action = menu->show(bool(game));
+                action = menu->show(game ? &game->level : nullptr);
                 continue;
             }
         }
         if (menu) input.invalidateContext();
         const auto& view=video.view();
         const bool gpu=video.gpu();
+#ifdef SDL_PLATFORM_WINDOWS
+        bool reportedFrame = false;
+#endif
         auto& output=video.output();
         auto& session = game->session;
         auto& level = game->level;
@@ -283,11 +261,11 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                                                motionScale.y,menu ? &prefs.active() : nullptr,speed);
                 }
                 if (result == InputResult::menu || result == InputResult::pause) {
-                    action = menu->show(true);
+                    action = menu->show(&game->level);
                     break;
                 }
                 if (result == InputResult::quit) return 0;
-                if (result == InputResult::capture_failed) return fail("Mouse capture");
+                if (result == InputResult::capture_failed) fail("Mouse capture");
                 if (audio) audio->pause(!input.focused());
                 if (simulation.ready_to_load()) {
                     poses.clear();
@@ -295,6 +273,13 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 } else if (result == InputResult::next_pose) {
                     waypoint = (waypoint + 1) % poses.size();
                     simulation.relocate(poses[waypoint], SDL_GetTicksNS());
+                }
+            }
+            if (menu && video.resized()) {
+                try {
+                    video.apply(prefs, input, *helmet, &level);
+                } catch (const std::exception& e) {
+                    notify_error(localization::ui(prefs.language, "DISPLAY ERROR") + "\n" + e.what(), video.window());
                 }
             }
             bool paletteChanged=level.assets.apply_palette(*session.lighting,session.player.display_flash());
@@ -308,7 +293,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
             const auto request=vortex::OverlayRequest::worldOnly(view.width(),view.height(),freeze);
 #ifdef WOE_GPU
             auto* target=gpu ? output.beginGpu() : nullptr;
-            if (gpu && !target) return fail("GPU synchronization");
+            if (gpu && !target) fail("GPU synchronization");
             auto* worldTarget=helmet ? video.world() : target;
 #endif
             if (!level.frame.draw(request,[&](auto& pixels) {
@@ -321,7 +306,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
 #endif
                 level.scene.render_into(pixels, pose, shading, ticks);
                 return true;
-            })) return fail("World view");
+            })) fail("World view");
             previousShading = shading;
             level.simulation.prepare_shortcuts(menu && !demo ? &prefs.active() : nullptr);
             const bool drewUseHand = helmet && update_hud(*helmet, level, still, pose, options.singleFrame);
@@ -329,18 +314,31 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 helmet->subtitle(audio->current_voice(),level.assets.level,level.hud->page,level.hud->state);
             const auto* page=view.tables && helmet ? helmet->full_page() : nullptr;
             if (page) {
-                if (!video.page(*page)) return fail("Full-screen page");
+                if (!video.page(*page)) fail("Full-screen page");
             } else {
                 const auto* upload=&level.frame.world();
 #ifdef WOE_GPU
                 if (gpu) {
-                    if (helmet && !helmet->compose(video.overlay(),worldTarget,target)) return fail("GPU helmet");
+                    if (helmet && !helmet->compose(video.overlay(),worldTarget,target)) fail("GPU helmet");
                     upload=nullptr;
                 }
 #endif
                 if (!gpu && helmet) upload = &helmet->compose(*upload);
-                if (!output.present(upload, options.capture,std::nullopt)) return fail("Frame presentation");
+                if (!output.present(upload, options.capture,std::nullopt)) fail("Frame presentation");
+#ifdef SDL_PLATFORM_WINDOWS
+                if (!reportedFrame && !level.frame.retainedBase()) {
+                    SDL_Log("Video frame scene=%s present=ok internal=%dx%d",
+                            gpu ? "GPU" : "CPU", video.width(), video.height());
+                    reportedFrame = true;
+                }
+#endif
             }
+#ifdef SDL_PLATFORM_WINDOWS
+            if (options.diagnoseGpu) {
+                if (!reportedFrame) throw VideoError("GPU diagnostic did not render a world frame");
+                return video.verify_gpu_frame() ? 0 : 2;
+            }
+#endif
             options.capture = nullptr;
             game->published(level.frame.retainedBase(),drewUseHand);
             if (menu && !demo) game->journal.append({SessionEvent::Kind::frame,0,int(level.frame.retainedBase()),int(drewUseHand)});
@@ -356,33 +354,60 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
 }
 
 int main(int argc, char** argv) {
+    namespace fs = std::filesystem;
+    using namespace woe;
     int result = 1;
+    Preferences prefs;
+    std::optional<Diagnostics> diagnostics;
     try {
-        if (!SDL_Init(SDL_INIT_VIDEO)) return fail("SDL_Init");
-        auto options = woe::parse_arguments(argc, argv);
-        woe::Preferences prefs;
-        std::filesystem::path directory;
-        if (!options.direct) {
-            locate_original();
-            std::unique_ptr<char,decltype(&SDL_free)> path(SDL_GetPrefPath("WoE","WrathOfEarthRE"),SDL_free);
-            if (!path) throw std::runtime_error(SDL_GetError());
-            directory = std::filesystem::u8path(path.get());
-            int count = 0;
-            std::unique_ptr<SDL_Locale*,decltype(&SDL_free)> locales(SDL_GetPreferredLocales(&count),SDL_free);
-            if (locales && count && locales.get()[0]->language &&
-                std::string_view(locales.get()[0]->language) == "es") prefs.select(woe::Language::spanish);
-            prefs.load(directory/"settings.cfg");
-#ifdef WOE_GPU
-            if (options.gpu) { prefs.gpu = true; prefs.automatic=false; }
-#else
-            prefs.gpu = false;
-#endif
+        prefs.select(system_language());
+        std::unique_ptr<char, decltype(&SDL_free)> path(SDL_GetPrefPath("WoE", "WrathOfEarthRE"), SDL_free);
+        const std::string pathError = path ? "" : SDL_GetError();
+        const auto directory = path ? fs::u8path(path.get()) : fs::path{};
+        diagnostics.emplace(directory);
+        auto options = parse_arguments(argc, argv);
+        if (!options.reference_video()) {
+            if (!path) throw std::runtime_error("SDL_GetPrefPath - " + pathError);
+            prefs.load(directory / "settings.cfg");
+            if (options.gpu || options.diagnoseGpu) {
+                prefs.gpu = options.gpu;
+                prefs.automatic = !options.gpu;
+            }
             if (options.explicitScale) prefs.scale = options.scale;
         }
-        result = run(options,prefs,directory);
+
+        const auto* base = SDL_GetBasePath();
+        if (!base) fail("SDL_GetBasePath");
+        fs::path development;
+#ifdef WOE_DEVELOPMENT_ORIGINAL
+        development = fs::u8path(WOE_DEVELOPMENT_ORIGINAL);
+#endif
+        const auto files = locate_original(fs::u8path(base), development);
+        if (files.missing.empty()) {
+            if (options.capture && files.contains(fs::u8path(options.capture)))
+                throw std::invalid_argument("Capture would overwrite an original DOS file");
+            if (!SDL_Init(SDL_INIT_VIDEO)) throw VideoError(std::string("SDL_Init - ") + SDL_GetError());
+            result = run(std::move(options), prefs, directory, files.directory);
+        } else {
+            notify_error(files.instructions(prefs.language));
+        }
+    } catch (const VideoError& e) {
+        const std::string help = prefs.language == Language::spanish
+            ? "No se pudo iniciar el vídeo. Comprueba el controlador gráfico y la instalación de SDL3."
+            : "Video initialization failed. Check your graphics driver and SDL3 installation.";
+        notify_error(help + "\n\n" + e.what());
     } catch (const std::exception& e) {
-        SDL_Log("%s", e.what());
+        const std::string help = prefs.language == Language::spanish
+            ? "El juego no puede continuar. Comprueba los archivos de DOS, las bibliotecas del port y el "
+              "controlador gráfico. Consulta diagnostics.log para más detalles."
+            : "The game cannot continue. Check the DOS files, bundled libraries and graphics driver. "
+              "See diagnostics.log for details.";
+        notify_error(help + "\n\n" + e.what());
+    } catch (...) {
+        notify_error(prefs.language == Language::spanish ? "Error inesperado del juego."
+                                                         : "Unexpected game error.");
     }
+    diagnostics.reset();
     SDL_Quit();
     return result;
 }

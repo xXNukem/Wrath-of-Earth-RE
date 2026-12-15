@@ -1,7 +1,7 @@
 name: Wrath of Earth RE beta packages
 on:
   push:
-    tags: ['v0.1.0-beta.1']
+    tags: ['v0.1.0-beta.2']
 permissions:
   contents: read
 jobs:
@@ -49,7 +49,7 @@ jobs:
         run: |
           .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .\vcpkg\vcpkg.exe install sdl3:x64-windows directx-dxc:x64-windows
+          .\vcpkg\vcpkg.exe install "sdl3[vulkan]:x64-windows" directx-dxc:x64-windows
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Configure
         shell: pwsh
@@ -86,7 +86,7 @@ jobs:
           pattern: WrathOfEarthRE-*
           path: release-assets
           merge-multiple: true
-      - name: Verify archives and publish the prerelease
+      - name: Verify archives and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
@@ -107,4 +107,4 @@ jobs:
                       assert not any(x.lower() in {"original", "research", ".agents", ".codex"} for x in PurePosixPath(n).parts), n
               print("Verified", file)
           PY_VERIFY
-          gh release create "$TAG" release-assets/WrathOfEarthRE-macOS.zip release-assets/WrathOfEarthRE-Windows.zip --verify-tag --title "Wrath of Earth RE $TAG" --notes-file ".github/release-notes/$TAG.md" --prerelease
+          gh release create "$TAG" release-assets/WrathOfEarthRE-macOS.zip release-assets/WrathOfEarthRE-Windows.zip --verify-tag --title "Wrath of Earth RE $TAG" --notes-file ".github/release-notes/$TAG.md" --latest

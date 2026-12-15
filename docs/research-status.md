@@ -2,6 +2,8 @@
 
 ## Current milestone
 
+[WOE-FIX-001–004](integration/issues.md) covers adjacent DOS files, startup diagnostics, physical output aspect and live video settings. [WOE-FIX-003](integration/issues.md#woe-fix-003) confirmed that the Windows beta DLL lacked Vulkan and reproduced a failed automatic selection under Wine. Native Direct3D 12, Vulkan and Auto tests and performance measurements remain open.
+
 [WOE-MODERN-001G](integration/modern-001.md#woe-modern-001g) restores 616 cyclic placements and 50 random placements. The [DOS cell pass](original/woe-rsc.md#cell-animation) consumes the shared random table even off screen. Timed probes match all records in 000 and 002 and two views of 000. The later [demo trajectory](systems/menus.md) still diverges. Historical replays retain the old random consumption.
 
 [WOE-MODERN-001F](integration/modern-001.md#woe-modern-001f) restores ATTACK-only firing and INVENTORY-only use and drop in MODERN. [DOSBox-X probes](systems/hud.md#permisos-de-los-instrumentos) cover all seven trigger modes and pending sonar in SEARCH and ENERGY SAVING. Historical MODERN journal segments retain their recorded semantics.

@@ -51,11 +51,64 @@ See the [build and controls](#run-the-development-build) and [implementation his
 
 Both projects are being developed together, with shared engine improvements kept compatible with *Extremis RE*.
 
+## Install from a package
+
+Extract the entire ZIP into a writable folder. Keep the included libraries with the application. Supply your own **WOE.EXE**, **WOE.RSC** and **WOE.LIB** from the same DOS installation. Keep the uppercase names. The port reads the DOS executable as data.
+
+| Platform | Where to put the three files |
+|---|---|
+| macOS | Beside `WrathOfEarthRE.app` in Finder, outside the bundle |
+| Windows | Beside `WrathOfEarthRE.exe` and `SDL3.dll` |
+
+This checkout also supports an `original/` subfolder in the same location. The first complete, readable set wins. Files from different folders are never mixed. The already published **v0.1.0-beta.1** still needs the `original/` subfolder.
+
+En macOS coloca los tres archivos junto a `WrathOfEarthRE.app`, fuera del paquete. En Windows colócalos junto a `WrathOfEarthRE.exe`. También puedes guardar los tres juntos en la subcarpeta `original/`, obligatoria en la beta publicada v0.1.0-beta.1.
+
+### Startup problems
+
+If files are missing, the dialog lists them and gives the full destination path. Keep the three files together and check read access. If Windows reports a missing DLL before the program starts, extract the full ZIP again. The port can only show a dialog once the operating system loads it.
+
+Each launch appends the checked paths, version, platform and video diagnostics to `diagnostics.log` in the SDL preferences folder. Typical locations are `~/Library/Application Support/WoE/WrathOfEarthRE/` on macOS and `%APPDATA%\WoE\WrathOfEarthRE\` on Windows. If that location is unwritable, check `WrathOfEarthRE.log` in the system temporary directory. Review personal paths before sharing excerpts. For slow rendering, look at the latest `Video level` line. The `scene` field identifies CPU or GPU rendering, while `api` identifies the presentation driver. A CPU scene can still use an accelerated display.
+
+### Windows GPU diagnostics
+
+The Windows diagnostic ZIP includes **Diagnostico-GPU.cmd**. Run it after installing your DOS files. It checks Direct3D 12, Vulkan and Auto in separate processes, using the saved resolution. It does not change your settings. The published v0.1.0-beta.1 DLL only includes Direct3D 12 for SDL_GPU. Keep the new DLL with the diagnostic executable.
+
+En Windows, descomprime el ZIP de diagnóstico en una carpeta nueva. Coloca los tres originales junto a `WrathOfEarthRE.exe` o en `original\`. Cierra el juego y ejecuta **Diagnostico-GPU.cmd**. Cada prueba abre el nivel inicial, dibuja un fotograma y sale. Consulta `%APPDATA%\WoE\WrathOfEarthRE\diagnostics.log`. Las tres ejecuciones se añaden al final del archivo.
+
+Para comprobar cada API por separado, abre PowerShell en la carpeta del port y ejecuta el bloque correspondiente. Para jugar con esa API, quita `--diagnose-gpu` y conserva `--gpu`.
+
+**Direct3D 12**
+
+```powershell
+$env:SDL_GPU_DRIVER = 'direct3d12'
+.\WrathOfEarthRE.exe --diagnose-gpu --gpu
+```
+
+**Vulkan**
+
+```powershell
+$env:SDL_GPU_DRIVER = 'vulkan'
+.\WrathOfEarthRE.exe --diagnose-gpu --gpu
+```
+
+**Auto y consulta del registro**
+
+```powershell
+Remove-Item Env:SDL_GPU_DRIVER -ErrorAction SilentlyContinue
+.\WrathOfEarthRE.exe --diagnose-gpu
+Get-Content "$env:APPDATA\WoE\WrathOfEarthRE\diagnostics.log" -Tail 90
+```
+
+Comprueba `Video requested`, `SDL_GPU initialized`, `shaders=ready`, `Video level` y `Video frame`. El resultado `GPU diagnostic result=ok` requiere escena GPU, presentación y lectura de la textura del mundo con sus dimensiones esperadas. El código de salida del EXE es 0 al completarlo, 2 si se usa CPU o falla la verificación y 1 ante un error de arranque o ejecución. El CMD devuelve 1 si alguna prueba falla. Revisa `device` y `driver` para identificar adaptadores de software. Un resultado positivo acredita la ruta GPU de Vortex y por sí solo no mide la velocidad del hardware.
+
+Para contrastarlo con el menú, inicia el juego con `SDL_GPU_DRIVER` borrado. En una partida abre **Game Options → Video Options** y cambia entre CPU, GPU y Auto. Tras cada cambio reanuda el juego y compara la fila del menú con `Video frame scene=CPU` o `scene=GPU`. La línea `scene=pending` corresponde a una pantalla sin nivel asociado. Revisa las rutas personales antes de compartir el registro.
+
 ## Run the development build
 
 The native build starts with a 7.4-second source port credit, followed by the original presentation and title. It includes the campaign scripts for all twelve levels, a configurable visor, combat, digital effects, speech and [AdLib music](docs/systems/music.md). All eleven exits and the finale have controlled tests. The first public beta is [available now](https://github.com/xXNukem/Wrath-of-Earth-RE/releases/latest). A complete unassisted playthrough remains unverified. See the [validation report](docs/integration/base-final.md) before treating this build as a finished release.
 
-1. Supply your own files from the [reference DOS edition](docs/original/file-inventory.md). Place `WOE.EXE`, `WOE.RSC` and `WOE.LIB` under `original/` in this project. Keep the uppercase names. The executable is read as data. The game leaves the original installation unchanged.
+1. Supply your own files from the [reference DOS edition](docs/original/file-inventory.md). Place the three files under `original/` in this project before configuring CMake to enable the data-dependent tests. Development builds also search this folder after both locations above, from any working directory.
 2. Install a C++17 compiler, CMake 3.21 or newer and SDL 3.4 or newer development files with their CMake package. A matching local VortexEngine checkout can optionally be used for development. The pinned FetchContent revision includes the FM, GPU and projection improvements. The first FM build fetches the pinned ymfm sources.
 3. From this project root on the development Mac, run the following commands.
 
@@ -67,7 +120,7 @@ cmake --build build/modern/release --parallel
 SDL_GPU_DRIVER=metal SDL_AUDIO_DRIVER=coreaudio ./build/modern/release/WrathOfEarthRE --gpu --intro
 ```
 
-For subsequent launches on macOS, double-click `WrathOfEarthRE.app` in the same build directory. Keep it inside the project tree with access to SDL3. It contains no game data. For CPU rendering omit `--gpu` and choose CPU in Game Options. A CPU-only build can use `-DVORTEX_ENABLE_GPU=OFF`. To omit synthesis use `-DVORTEX_ENABLE_FM=OFF`. The runtime switches `--no-effects` and `--no-music` disable the corresponding sources. Smoke tests, named poses, replay inputs and music auditions are separate diagnostic paths.
+For subsequent launches on macOS, double-click `WrathOfEarthRE.app` in the same build directory. Keep SDL3 available to the development application. It contains no game data. For CPU rendering omit `--gpu` and choose CPU in Game Options. A CPU-only build can use `-DVORTEX_ENABLE_GPU=OFF`. To omit synthesis use `-DVORTEX_ENABLE_FM=OFF`. The runtime switches `--no-effects` and `--no-music` disable the corresponding sources. Smoke tests, named poses, replay inputs and music auditions are separate diagnostic paths.
 
 ## Language and subtitles
 
@@ -97,7 +150,7 @@ Use the arrows and Enter or Space, or point and click. A key or click skips the 
 
 **Tab** toggles HUD interaction. Hold the right button for temporary access. Use the left button in either case. With Tab active the right button also operates the instruments. The world keeps running while movement, turning and firing are suspended. F1–F7 still select the panel. K toggles compact view. In weapons, inventory and systems, use the arrows or number keys. In inventory, Enter and U also use the item and D also drops it. In automap, arrows pan, Home centres, M marks, C clears, X scans and plus/minus adjust the radius. See the [complete control table](docs/integration/modern-001.md#woe-modern-001e).
 
-**Game Options → Video Options** offers 4:3, 16:9, 21:9 and Auto, original size, integer multiples that fit the display and MAX, Auto/CPU/GPU, VSync, field of view, Helmet Frame and fullscreen. Use left and right or Enter. FOV refers to the original visor width. Select ORIGINAL to restore its lens. For the DOS reference use 4:3, ORIGINAL size and FOV, CLASSIC controls and Helmet Frame ON. On wider screens ON extends the helmet artwork to both edges. OFF removes the surround and lower console, leaving the instruments over the full scene. Hands and weapons keep their proportions in both modes. Leave Game Options to apply changes, then resume. **Quit Game** returns to the title. **Quit to DOS** closes the application.
+**Game Options → Video Options** offers 4:3, 16:9, 21:9 and Auto, original size, integer multiples that fit the display and MAX, Auto/CPU/GPU, VSync, field of view, Helmet Frame and fullscreen. Use left and right or Enter. FOV refers to the original visor width. Select ORIGINAL to restore its lens. For the DOS reference use 4:3, ORIGINAL size and FOV, CLASSIC controls and Helmet Frame ON. On wider screens ON extends the helmet artwork to both edges. OFF removes the surround and lower console, leaving the instruments over the full scene. Hands and weapons keep their proportions in both modes. Changes apply and save from the current row. A failed change restores the previous settings. Resume to see changes to the world and instruments. Auto aspect follows the window or fullscreen pixel area within the supported 4:3 to 4:1 range. Fixed ratios can leave borders. Menus and original full-screen pages retain their 4:3 artwork. MAX uses the largest display mode and can render more pixels than the window shows. Try a smaller internal size to reduce that workload. **Quit Game** returns to the title. **Quit to DOS** closes the application.
 
 Choose **Save Game** from pause, select one of six slots, type up to 20 letters, digits or spaces and confirm with Enter. **Load Game** works from pause or the title. Escape can cancel reconstruction. Longer runs take longer to restore. The [native journal](docs/systems/menus.md) depends on the same simulation and original data. It does not import DOS saves. Settings and slots use the SDL preferences directory for WoE / WrathOfEarthRE, typically `~/Library/Application Support/WoE/WrathOfEarthRE/` on macOS.
 

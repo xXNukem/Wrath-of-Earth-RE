@@ -18,6 +18,7 @@ decisions must be distinguished from original behaviour.
 
 | Document | Subject |
 |---|---|
+| [WOE-FIX-001–004](integration/issues.md) | Distribution, diagnostics, aspect, GPU and live video settings |
 | [WOE-MODERN-001G](integration/modern-001.md#woe-modern-001g) | [Cell animation](original/woe-rsc.md#cell-animation), level inventory, timed DOS comparisons and historical replay |
 | [WOE-MODERN-001F](integration/modern-001.md#woe-modern-001f) | Instrument permissions, DOS trigger probes, transitions and replay rules |
 | [WOE-MODERN-001E](integration/modern-001.md#woe-modern-001e) | Contextual interaction, seven HUD modes, bindings and replay compatibility |

@@ -31,8 +31,12 @@ LaunchOptions parse_arguments(int argc, char** argv) {
             options.audition = unsigned(track.front() - '0');
         }
 #endif
-#ifdef WOE_GPU
         else if (arg == "--gpu") options.gpu = true;
+#ifdef _WIN32
+        else if (arg == "--diagnose-gpu") {
+            options.diagnoseGpu = true;
+            options.singleFrame = true;
+        }
 #endif
         else if (arg == "--scale" && i + 1 < argc) {
             const std::string_view value(argv[++i]);
@@ -71,12 +75,17 @@ LaunchOptions parse_arguments(int argc, char** argv) {
                 "mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] "
                 "[--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] "
                 "[--intro] [--no-music] [--no-effects] "
+#ifdef _WIN32
+                "[--diagnose-gpu] "
+#endif
 #ifdef VORTEX_HAS_FM
                 "[--music-only 0..5] "
 #endif
                 "[--smoke-test [--briefing-page 1|2]] [--capture file.bmp]");
         }
     }
+    if (options.diagnoseGpu && argc != (options.gpu ? 3 : 2))
+        throw std::invalid_argument("Usage: WrathOfEarthRE --diagnose-gpu [--gpu]");
     if (options.audition && (!options.music || options.singleFrame))
         throw std::invalid_argument("Music audition requires real-time music playback");
     if (options.briefingPage && (!options.singleFrame || options.worldOnly || options.startLevel != 0)) {

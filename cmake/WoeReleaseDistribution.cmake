@@ -10,7 +10,7 @@ if(APPLE)
         MACOSX_BUNDLE_BUNDLE_NAME "Wrath of Earth RE"
         MACOSX_BUNDLE_GUI_IDENTIFIER "com.xxnukem.wrathofearthre"
         MACOSX_BUNDLE_ICON_FILE "WrathOfEarthRE.icns"
-        MACOSX_BUNDLE_SHORT_VERSION_STRING "0.1.0"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
         MACOSX_BUNDLE_BUNDLE_VERSION "1")
     set_source_files_properties("${_woe_icons}/WrathOfEarthRE.icns"
         PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
@@ -28,6 +28,9 @@ install(TARGETS WrathOfEarthRE
 if(APPLE)
     install(CODE "include(BundleUtilities)\nfixup_bundle(\"\${CMAKE_INSTALL_PREFIX}/WrathOfEarthRE.app\" \"\" \"$<TARGET_FILE_DIR:SDL3::SDL3>\")\nexecute_process(COMMAND codesign --force --deep --sign - \"\${CMAKE_INSTALL_PREFIX}/WrathOfEarthRE.app\" RESULT_VARIABLE _signed)\nif(NOT _signed EQUAL 0)\nmessage(FATAL_ERROR \"Could not sign application bundle\")\nendif()" COMPONENT WoeRelease)
 elseif(WIN32)
+    configure_file("${PROJECT_SOURCE_DIR}/packaging/Diagnostico-GPU.cmd"
+        "${CMAKE_CURRENT_BINARY_DIR}/Diagnostico-GPU.cmd" @ONLY NEWLINE_STYLE WIN32)
+    install(FILES "${CMAKE_CURRENT_BINARY_DIR}/Diagnostico-GPU.cmd" DESTINATION . COMPONENT WoeRelease)
     if(TARGET SDL3::SDL3-shared)
         install(FILES "$<TARGET_FILE:SDL3::SDL3-shared>" DESTINATION . COMPONENT WoeRelease)
     else()
