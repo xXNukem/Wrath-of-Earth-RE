@@ -47,6 +47,7 @@ void preferences(const Path& file) {
     std::ifstream input(file);
     std::string line, legacy;
     while (std::getline(input,line) && line!="es 0") legacy+=line+"\n";
+    input.close();
     legacy[3]='2';
     std::ofstream(file)<<legacy;
     require(q.load(file) && q.language==Language::spanish && q.subtitles,"WOE2 locale migration");

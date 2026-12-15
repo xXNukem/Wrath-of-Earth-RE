@@ -30,6 +30,9 @@ public:
     void apply(VideoSettings&,vortex::input::SDLInput&,Helmet&,PlayLevel*);
     void start(PlayLevel&,VideoSettings&,bool strict);
     bool resized() const;
+    // SDL-owned names, valid until the renderer changes.
+    struct Driver { const char* api; const char* device; const char* shader; };
+    Driver driver() const;
     vortex::presentation::DisplayInfo display_info() const;
     SDL_Renderer* renderer() const { return display_.renderer(); }
     SDL_Window* window() const { return display_.window(); }

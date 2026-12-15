@@ -24,12 +24,19 @@ struct SpriteBatch;
 enum class LevelObjects { all, sprites_only };
 
 struct SightCandidate;
+// Durations on the calling thread, including waits. On GPU renderMs
+// includes plane preparation and command submission, not device execution.
+struct SceneTiming {
+    double prepareMs{}, renderMs{}, targetsMs{};
+};
+
 class LevelRenderer {
 public:
     // The caller keeps assets alive for the lifetime of the renderer.
     LevelRenderer(const LevelAssets& assets, unsigned threads, int scale=1);
     LevelRenderer(const LevelAssets&&, unsigned, int = 1) = delete;
     ~LevelRenderer();
+    unsigned threads() const;
     void configure(Viewport);
     void prepare_level(const LevelContents& next);
     std::optional<HudContact> hud_contact() const;
@@ -39,12 +46,15 @@ public:
     std::optional<std::size_t> door_target() const;
 #ifdef WOE_GPU
     void initialize_gpu(SDL_GPUDevice* device);
+    // queries preserves the simulation pose when the expanded view interpolates.
     void render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view = std::nullopt,
-                    Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr, std::uint64_t ticks = 0);
+                    Shading shading = Shading::original_static, const SpriteBatch* sprites = nullptr, std::uint64_t ticks = 0,
+                    SceneTiming* timing = nullptr, std::optional<CameraPose> queries = {});
 #endif
     // Rebuild query results for a saved presentation without rasterization.
     void prepare_targets(CameraPose, Shading, std::uint64_t ticks);
-    void render_into(std::vector<std::uint32_t>& pixels,CameraPose view,Shading shading,std::uint64_t ticks);
+    void render_into(std::vector<std::uint32_t>& pixels,CameraPose view,Shading shading,std::uint64_t ticks,
+                     SceneTiming* timing = nullptr, std::optional<CameraPose> queries = {});
     WallFrame render(std::optional<CameraPose> view = std::nullopt, Shading shading = Shading::original_static,
                      const SpriteBatch* sprites = nullptr, LevelObjects objects = LevelObjects::all, std::uint64_t ticks = 0);
 

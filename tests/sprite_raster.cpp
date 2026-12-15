@@ -159,14 +159,14 @@ void compare_actor_animation(woe::LevelAssets& assets,woe::LevelRenderer& scene,
 }
 
 #ifdef WOE_GPU
-void compare_metal(const std::filesystem::path& directory, int scale) {
+void compare_gpu(const std::filesystem::path& directory, int scale) {
     using woe_test::require_sdl;
-    const woe::Viewport view(scale);
+    const auto view=scale ? woe::Viewport(scale) : woe::Viewport::expanded(3444,1440,6,100,false);
     std::unique_ptr<SDL_Window,decltype(&SDL_DestroyWindow)> window(
         SDL_CreateWindow("Sprite comparison",view.width(),view.height(),SDL_WINDOW_HIDDEN),SDL_DestroyWindow);
     require_sdl(bool(window));
     std::unique_ptr<SDL_Renderer,decltype(&SDL_DestroyRenderer)> presenter(
-        vortex::gpu::createPresenter(window.get(),SDL_GPU_SHADERFORMAT_MSL),SDL_DestroyRenderer);
+        vortex::gpu::createPresenter(window.get(),SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_SPIRV),SDL_DestroyRenderer);
     require_sdl(bool(presenter));
     std::unique_ptr<SDL_Texture,decltype(&SDL_DestroyTexture)> texture(SDL_CreateTexture(presenter.get(),
         SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_TARGET,view.width(),view.height()),SDL_DestroyTexture);
@@ -175,7 +175,8 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
         SDL_PROP_TEXTURE_GPU_TEXTURE_POINTER,nullptr));
     require_sdl(target);
     auto assets = woe::LevelAssets::load(directory);
-    woe::LevelRenderer scene(assets,2,scale);
+    woe::LevelRenderer scene(assets,2,scale ? scale : 1);
+    scene.configure(view);
     scene.initialize_gpu(vortex::gpu::presenterDevice(presenter.get()));
     auto pose=woe::initial_camera_pose(assets.level);
     pose.heading=0;
@@ -210,10 +211,10 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
         require_sdl(bool(pixels));
         require(pixels->w == view.width() && pixels->h == view.height() &&
               expected.size() == woe_test::frame_pixel_count(view.width(), view.height()),
-              "CPU/Metal frame dimensions");
+              "CPU/GPU frame dimensions");
         for (int y=0;y<view.height();++y) {
             const auto* row=reinterpret_cast<const Uint32*>(static_cast<const Uint8*>(pixels->pixels)+y*pixels->pitch);
-            require(std::equal(row,row+view.width(),expected.begin()+y*view.width()),"CPU/Metal RGBA mismatch");
+            require(std::equal(row,row+view.width(),expected.begin()+y*view.width()),"CPU/GPU RGBA mismatch");
         }
         require_sdl(SDL_SetRenderTarget(presenter.get(),nullptr));
         return expected;
@@ -221,6 +222,13 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
     for (auto shading : {woe::Shading::original_static, woe::Shading::unshaded})
         compare(pose, shading, &batch);
 
+    if (!scale) {
+        for (int angle : {0,319,1024,2391,4095}) {
+            pose.heading=std::uint16_t(angle);
+            compare(pose,woe::Shading::original_static,nullptr);
+        }
+        return;
+    }
     // Reuse the same resident scene through both full opening and closing cycles.
     auto compare_phase = [&](woe::CameraPose camera, int) {
         for (auto shading : {woe::Shading::original_static, woe::Shading::unshaded})
@@ -264,9 +272,9 @@ void compare_metal(const std::filesystem::path& directory, int scale) {
 
 int main(int argc, char** argv) try {
 #ifdef WOE_GPU
-    if (argc==3 && std::string(argv[2])=="--metal") {
+    if (argc==3 && (std::string(argv[2])=="--metal" || std::string(argv[2])=="--gpu")) {
         TestVideo video(true);
-        for (int scale = 1; scale <= 5; ++scale) compare_metal(std::filesystem::path(argv[1]).parent_path(),scale);
+        for (int scale = 0; scale <= 5; ++scale) compare_gpu(std::filesystem::path(argv[1]).parent_path(),scale);
         return 0;
     }
 #endif

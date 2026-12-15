@@ -11,6 +11,7 @@
 #include "app/preferences.h"
 #include "app/save_slot.h"
 #include "app/video.h"
+#include "app/video_profile.h"
 #include "geometry/viewport.h"
 #include "localization/catalog.h"
 #include "resources/music.h"
@@ -25,6 +26,7 @@
 #include <cstddef>
 #include <exception>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -150,6 +152,14 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
         menu.emplace(video, input, archive, *helmet, prefs, audio ? &*audio : nullptr, directory, executable);
         if ((prefs.intro || options.forceIntro) && !menu->opening(false)) return 0;
     }
+    std::ofstream metrics;
+    if (options.profileVideo) {
+        metrics.open(directory/"performance.csv",std::ios::app);
+        if (!metrics) throw std::runtime_error("Cannot open performance.csv");
+        if (metrics.tellp()==0) metrics << "endNS,api,scene,threads,panel,ticks,x,y,heading,viewX,viewY,viewHeading,"
+                   "frameMs,inputSimMs,flushMs,prepareMs,renderMs,targetsMs,hudMs,presentPathMs,swapMs\n";
+    }
+    bool panel=false;
     auto& poses = options.poses;
     std::unique_ptr<Campaign> game;
     std::optional<Demo> demo;
@@ -220,6 +230,8 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
             }
         }
         if (menu) input.invalidateContext();
+        VideoProfile profile(options.profileVideo ? &metrics : nullptr);
+        profile.visible=panel && !demo;
         const auto& view=video.view();
         const bool gpu=video.gpu();
 #ifdef SDL_PLATFORM_WINDOWS
@@ -238,6 +250,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
         still.mode=options.mode;
         still.cursor=HudPoint{160,120};
         while (true) {
+            profile.begin(level.simulation.elapsed_ticks());
             if (!options.singleFrame) {
                 auto& simulation = level.simulation;
                 simulation.set_use_targets(level.scene.use_targets());
@@ -258,7 +271,8 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 } else {
                     const float speed = float(prefs.sensitivity)/10.f;
                     result = update_play_input(input,simulation,poses.size()>1,motionScale.x,
-                                               motionScale.y,menu ? &prefs.active() : nullptr,speed);
+                                               motionScale.y,menu ? &prefs.active() : nullptr,speed,menu ? &profile.visible : nullptr);
+                    panel=profile.visible;
                 }
                 if (result == InputResult::menu || result == InputResult::pause) {
                     action = menu->show(&game->level);
@@ -286,27 +300,32 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
             if (level.hud && helmet->set_contrast(level.hud->state,level.assets.palette,level.assets.planes.colors))
                 paletteChanged=true;
             const auto pose = level.simulation.pose();
+            const auto camera = menu && !demo && prefs.modern && view.tables
+                ? level.simulation.visual_pose() : pose;
             const auto shading = session.player.infrared_active() && options.shading != Shading::unshaded
                 ? Shading::infrared : options.shading;
             const bool freeze = !paletteChanged && shading == previousShading &&
                                 (level.simulation.modal() || level.simulation.game_result());
+            profile.before_world();
             const auto request=vortex::OverlayRequest::worldOnly(view.width(),view.height(),freeze);
 #ifdef WOE_GPU
             auto* target=gpu ? output.beginGpu() : nullptr;
             if (gpu && !target) fail("GPU synchronization");
             auto* worldTarget=helmet ? video.world() : target;
 #endif
+            profile.after_sync();
             if (!level.frame.draw(request,[&](auto& pixels) {
                 const auto ticks=level.simulation.item_animation_ticks();
 #ifdef WOE_GPU
                 if (gpu) {
-                    level.scene.render_gpu(worldTarget, pose, shading, nullptr, ticks);
+                    level.scene.render_gpu(worldTarget, camera, shading, nullptr, ticks, profile.timing(), pose);
                     return true;
                 }
 #endif
-                level.scene.render_into(pixels, pose, shading, ticks);
+                level.scene.render_into(pixels, camera, shading, ticks, profile.timing(), pose);
                 return true;
             })) fail("World view");
+            profile.before_hud();
             previousShading = shading;
             level.simulation.prepare_shortcuts(menu && !demo ? &prefs.active() : nullptr);
             const bool drewUseHand = helmet && update_hud(*helmet, level, still, pose, options.singleFrame);
@@ -314,6 +333,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 helmet->subtitle(audio->current_voice(),level.assets.level,level.hud->page,level.hud->state);
             const auto* page=view.tables && helmet ? helmet->full_page() : nullptr;
             if (page) {
+                profile.before_present();
                 if (!video.page(*page)) fail("Full-screen page");
             } else {
                 const auto* upload=&level.frame.world();
@@ -324,7 +344,12 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 }
 #endif
                 if (!gpu && helmet) upload = &helmet->compose(*upload);
-                if (!output.present(upload, options.capture,std::nullopt)) fail("Frame presentation");
+                profile.before_present();
+                if (profile.active() && !options.capture) {
+                    if (!vortex::presentation::presentFrame(video.renderer(),[&] {
+                        return output.queue(upload) && (!profile.visible || profile.draw(video));
+                    },std::nullopt,[&](bool,Uint64 ns) { profile.presented(ns); })) fail("Profile presentation");
+                } else if (!output.present(upload, options.capture,std::nullopt)) fail("Frame presentation");
 #ifdef SDL_PLATFORM_WINDOWS
                 if (!reportedFrame && !level.frame.retainedBase()) {
                     SDL_Log("Video frame scene=%s present=ok internal=%dx%d",
@@ -342,6 +367,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
             options.capture = nullptr;
             game->published(level.frame.retainedBase(),drewUseHand);
             if (menu && !demo) game->journal.append({SessionEvent::Kind::frame,0,int(level.frame.retainedBase()),int(drewUseHand)});
+            if (profile.timing()) profile.finish(video,level.scene.threads(),level.simulation.elapsed_ticks(),pose,camera);
             const auto result=level.simulation.game_result();
             if (menu && result && !level.simulation.modal()) {
                 action = MenuAction::title;
@@ -363,11 +389,18 @@ int main(int argc, char** argv) {
         prefs.select(system_language());
         std::unique_ptr<char, decltype(&SDL_free)> path(SDL_GetPrefPath("WoE", "WrathOfEarthRE"), SDL_free);
         const std::string pathError = path ? "" : SDL_GetError();
-        const auto directory = path ? fs::u8path(path.get()) : fs::path{};
+        auto directory = path ? fs::u8path(path.get()) : fs::path{};
+#ifdef WOE_DEVELOPMENT_ORIGINAL
+        // Isolate automated live sessions, including save slots and diagnostics.
+        if (const auto* root = SDL_getenv("WOE_PREF_PATH"); root && *root) {
+            directory = fs::absolute(fs::u8path(root));
+            fs::create_directories(directory);
+        }
+#endif
         diagnostics.emplace(directory);
         auto options = parse_arguments(argc, argv);
         if (!options.reference_video()) {
-            if (!path) throw std::runtime_error("SDL_GetPrefPath - " + pathError);
+            if (directory.empty()) throw std::runtime_error("SDL_GetPrefPath - " + pathError);
             prefs.load(directory / "settings.cfg");
             if (options.gpu || options.diagnoseGpu) {
                 prefs.gpu = options.gpu;

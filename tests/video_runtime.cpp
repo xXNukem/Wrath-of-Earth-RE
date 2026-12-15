@@ -4,6 +4,7 @@
 #include "app/play_level.h"
 #include "app/preferences.h"
 #include "app/video.h"
+#include "app/video_profile.h"
 #include "play_fixture.h"
 #include "resources/rsc_archive.h"
 #include "test_check.h"
@@ -43,6 +44,39 @@ void viewport(woe::Video& video, double aspect) {
             "Incorrect presentation rectangle");
 }
 
+void profile_panel(woe::Video& video) {
+    woe::VideoProfile profile(nullptr);
+    profile.begin(0);
+    require(!profile.timing(),"Profile active by default");
+    profile.visible=true;
+    profile.begin(0);
+    profile.before_world();
+    profile.after_sync();
+    profile.before_hud();
+    profile.before_present();
+    SDL_Delay(510); // Let the half-second sampling window close.
+    profile.finish(video,2,128,{},{});
+    auto* renderer=video.renderer();
+    SDL_FRect rect{},after{};
+    check(SDL_GetRenderLogicalPresentationRect(renderer,&rect));
+    check(SDL_SetRenderDrawColor(renderer,0,0,0,255) && SDL_RenderClear(renderer) && profile.draw(video));
+    check(SDL_GetRenderLogicalPresentationRect(renderer,&after));
+    require(rect.x==after.x && rect.y==after.y && rect.w==after.w && rect.h==after.h,"Panel changed viewport");
+    const auto frame=vortex::presentation::readFrame(renderer,SDL_PIXELFORMAT_RGBA32,nullptr);
+    check(bool(frame));
+    // At the initial 640x480 output each line has its own nine-pixel band.
+    if (frame->w==640 && frame->h==480) {
+        for (int line=0;line<6;++line) {
+            int ink=0;
+            for (int y=9+9*line;y<17+9*line;++y) {
+                const auto* row=static_cast<const Uint8*>(frame->pixels)+y*frame->pitch;
+                for (int x=9;x<404;++x) if (row[x*4+1]>180) ++ink;
+            }
+            require(ink>20,"Empty diagnostic line");
+        }
+    }
+}
+
 void draw(woe::Video& video, woe::PlayLevel& level, woe::Helmet& helmet) {
     require(video.width() == helmet.width() && video.height() == helmet.height(), "Stale HUD size");
 #ifdef WOE_GPU
@@ -61,6 +95,10 @@ void draw(woe::Video& video, woe::PlayLevel& level, woe::Helmet& helmet) {
 
 void send_menu_keys(woe::Menu& menu, woe::PlayLevel& level, woe::Video& video,
                     const std::vector<SDL_Scancode>& keys) {
+    if (SDL_GetKeyboardFocus() != video.window()) {
+        check(SDL_RaiseWindow(video.window()) && SDL_SyncWindow(video.window()));
+        SDL_PumpEvents();
+    }
     require(SDL_GetKeyboardFocus() == video.window(), "Menu test needs keyboard focus");
     SDL_FlushEvent(SDL_EVENT_MOUSE_MOTION);
     for (const auto key : keys) {
@@ -101,6 +139,7 @@ void exercise(const fs::path& data, const fs::path& prefs, bool native) {
     hud.select(woe::HudMode::automap);
     const auto pose = level.simulation.pose();
     video.start(level, settings, false);
+    profile_panel(video);
     const auto apply = [&] {
         video.apply(settings, input, helmet, &level);
         require(input.windowId() == SDL_GetWindowID(video.window()), "Input still targets old window");
@@ -121,6 +160,7 @@ void exercise(const fs::path& data, const fs::path& prefs, bool native) {
                 settings.gpu && video.gpu(), "Menu did not activate GPU");
         draw(video, level, helmet);
         require(video.verify_gpu_frame(), "GPU menu frame failed");
+        profile_panel(video);
     } else {
         require(!video.verify_gpu_frame(), "CPU scene passed the GPU check");
     }
