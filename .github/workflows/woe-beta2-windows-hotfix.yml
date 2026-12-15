@@ -1,0 +1,186 @@
+name: Refresh beta 2 Windows package at 427bb07
+on:
+  push:
+    branches: ['hotfix/beta-2-windows-427bb07']
+permissions:
+  contents: read
+concurrency: woe-windows-483893852
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: 427bb0794cab7134cf73c8581d9d7ede48ce2cc8
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: microsoft/vcpkg
+          ref: fe091f932f6acbd44973fea03b0e0169208067fe
+          persist-credentials: false
+          path: vcpkg
+      - name: Install SDL3 and DXC
+        shell: pwsh
+        run: |
+          .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\vcpkg\vcpkg.exe install "sdl3[vulkan]:x64-windows" directx-dxc:x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure
+        shell: pwsh
+        run: >-
+          cmake -S . -B build/package -G "Visual Studio 17 2022" -A x64
+          -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake"
+          -DBUILD_TESTING=OFF -DWOE_RELEASE_DISTRIBUTION=ON
+          -DVORTEX_ENABLE_GPU=ON -DVORTEX_ENABLE_FM=ON -DVORTEX_BUILD_GPU_DEMO=OFF
+          -DVORTEX_DXC="${{ github.workspace }}/vcpkg/installed/x64-windows/tools/directx-dxc/dxc.exe"
+      - name: Build and package
+        shell: pwsh
+        run: |
+          cmake --build build/package --config Release --target WrathOfEarthRE --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install build/package --config Release --component WoeRelease --prefix "$PWD/dist"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse HEAD) -ne '427bb0794cab7134cf73c8581d9d7ede48ce2cc8') { throw 'Wrong port revision' }
+          if ((git -C build/package/_deps/vortex-src rev-parse HEAD) -ne 'ff82b85eeefd87801625bf3c86aae8f30bf57dd7') { throw 'Wrong Vortex revision' }
+          python packaging/verify_release.py dist build/package windows "$PWD/vcpkg/installed/x64-windows"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path 'dist/*' -DestinationPath WrathOfEarthRE-Windows.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: WrathOfEarthRE-Windows
+          path: WrathOfEarthRE-Windows.zip
+          if-no-files-found: error
+  replace-windows:
+    needs: windows
+    if: github.repository == 'xXNukem/Wrath-of-Earth-RE'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: WrathOfEarthRE-Windows
+      - name: Verify the candidate and swap only the Windows asset
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: python
+        run: |
+          """Replace only the initial Windows asset of Wrath of Earth RE beta 2."""
+          import hashlib
+          import json
+          from pathlib import Path
+          import subprocess
+          import tempfile
+          import zipfile
+
+          REPO = 'xXNukem/Wrath-of-Earth-RE'
+          TAG = 'v0.1.0-beta.2'
+          WIN = 'WrathOfEarthRE-Windows.zip'
+          MAC = 'WrathOfEarthRE-macOS.zip'
+          STAGE = 'WrathOfEarthRE-Windows-427bb07.zip'
+          BACKUP = 'WrathOfEarthRE-Windows-previous-887172053.zip'
+          ORIGINAL = (887172053, 'sha256:77cb432d958338e76c97219a5d388cf1d078a3f7dc471aa792e16b348d787b4f')
+          APPLE = (887172058, 'sha256:9f65bad1161cfbf6443b747aab3d5fdca0adccb121cfff9bd02f258496b5a14b')
+
+
+          def check(ok, message):
+              if not ok:
+                  raise RuntimeError(message)
+
+
+          def digest(data):
+              return 'sha256:' + hashlib.sha256(data).hexdigest()
+
+
+          def inspect_zip(path):
+              with zipfile.ZipFile(path) as archive:
+                  files = archive.namelist()
+                  check(archive.testzip() is None and len(files) == len(set(files)), 'Invalid ZIP')
+                  check({'WrathOfEarthRE.exe', 'SDL3.dll', 'Diagnostico-GPU.cmd', 'licenses/SDL3.txt',
+                         'licenses/Vortex-Engine.txt', 'licenses/ymfm.txt', 'README.md'} <= set(files), 'Missing files')
+                  for filename in files:
+                      parts = filename.lower().replace(chr(92), '/').split('/')
+                      check(len(parts) == 1 or (parts[0] == 'licenses' and len(parts) == 2), 'Unexpected path')
+                      check(parts[-1] in {'wrathofearthre.exe', 'sdl3.dll', 'diagnostico-gpu.cmd',
+                            'readme.md', 'license', 'notice', 'wrathofearthre.png', 'sdl3.txt', 'ymfm.txt',
+                            'vortex-engine.txt', ''}, 'Unexpected file ' + filename)
+                  exe = archive.read('WrathOfEarthRE.exe')
+                  check(exe[:2] == b'MZ' and b'--profile-video' in exe and b'427bb07' in exe, 'Optimized build required')
+                  offset = int.from_bytes(exe[60:64], 'little')
+                  check(exe[offset:offset+6] == b'PE\x00\x00\x64\x86', 'Expected Windows x64')
+              return digest(path.read_bytes())
+
+
+          def api(route, *args):
+              return subprocess.check_output(['gh', 'api', 'repos/' + REPO + '/' + route, *args])
+
+
+          def assets():
+              r = json.loads(api('releases/tags/' + TAG))
+              check(r['id'] == 483893852 and r['tag_name'] == TAG and not r['draft'] and not r.get('immutable'),
+                    'Release changed')
+              check(json.loads(api('git/ref/tags/' + TAG))['object']['sha'] == '78cb6034221c23a1f5d68a7b7f57ed3c8bbc0afe',
+                    'Tag changed')
+              result = {a['name']: (a['id'], a['digest']) for a in r['assets'] if a['state'] == 'uploaded'}
+              check(result.get(MAC) == APPLE, 'macOS package changed')
+              return result
+
+
+          def rename(asset, name):
+              return json.loads(api('releases/assets/' + str(asset[0]), '--method', 'PATCH', '-f', 'name=' + name))
+
+
+          def download(asset):
+              data = api('releases/assets/' + str(asset[0]), '-H', 'Accept: application/octet-stream')
+              check(digest(data) == asset[1], 'Release asset hash mismatch')
+              return data
+
+
+          def publish():
+              target = Path(WIN)
+              new_hash = inspect_zip(target)
+              print('Validated 427bb07 for Windows:', new_hash, flush=True)
+              state = assets()
+              check(state.get(WIN) == ORIGINAL and STAGE not in state and BACKUP not in state,
+                    'Original Windows asset changed, no replacement attempted')
+              previous = download(ORIGINAL)
+              with tempfile.TemporaryDirectory() as tmp:
+                  staged = Path(tmp) / STAGE
+                  staged.write_bytes(target.read_bytes())
+                  subprocess.run(['gh', 'release', 'upload', TAG, str(staged), '--repo', REPO], check=True)
+              stage = assets().get(STAGE)
+              check(stage and stage[1] == new_hash, 'Upload verification failed')
+              try:
+                  download(stage)
+                  state = assets()
+                  check(state.get(WIN) == ORIGINAL and state.get(STAGE) == stage, 'Assets changed during upload')
+                  rename(ORIGINAL, BACKUP)
+                  rename(stage, WIN)
+                  state = assets()
+                  check(state.get(WIN) == stage and state.get(BACKUP) == ORIGINAL, 'Rename failed')
+                  download(stage)
+              except Exception:
+                  # Restore the previous public name even if a PATCH completed before a network error.
+                  state = assets()
+                  if state.get(BACKUP) == ORIGINAL:
+                      if state.get(WIN) == stage:
+                          rename(stage, STAGE)
+                      if WIN not in assets():
+                          rename(ORIGINAL, WIN)
+                  state = assets()
+                  if state.get(WIN) == ORIGINAL and state.get(STAGE) == stage:
+                      api('releases/assets/' + str(stage[0]), '--method', 'DELETE')
+                  raise
+              check(digest(previous) == ORIGINAL[1], 'Incorrect previous package')
+              api('releases/assets/' + str(ORIGINAL[0]), '--method', 'DELETE')
+              final = assets()
+              check(final.get(WIN) == stage and BACKUP not in final and STAGE not in final, 'Verify final assets')
+              print(WIN, stage, 'macOS unchanged', final[MAC])
+
+
+          if __name__ == '__main__':
+              publish()
