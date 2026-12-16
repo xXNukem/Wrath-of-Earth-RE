@@ -12,9 +12,9 @@
 
 namespace woe {
 Campaign::Campaign(const std::filesystem::path& directory, unsigned difficulty, unsigned number,
-                   std::optional<CameraPose> start, unsigned threads, int scale, Helmet* helmet)
+                   std::optional<CameraPose> start, unsigned threads, int scale, Helmet* helmet,const vortex::world::Trial* trial)
     : session(directory,std::uint8_t(difficulty)),
-      level(directory,number,start,threads,scale,session,helmet ? helmet->shared_bank() : nullptr) {
+      level(directory,number,start,threads,scale,session,helmet ? helmet->shared_bank() : nullptr,trial) {
     journal.difficulty = difficulty;
 }
 

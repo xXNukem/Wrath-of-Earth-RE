@@ -15,7 +15,7 @@ struct Campaign {
     PlayLevel level;
 
     Campaign(const std::filesystem::path&, unsigned difficulty, unsigned number,
-             std::optional<CameraPose>, unsigned threads, int scale, Helmet*);
+             std::optional<CameraPose>, unsigned threads, int scale, Helmet*,const vortex::world::Trial* trial=nullptr);
     void begin_hud(Helmet&, HudMode, bool female);
     // Cancelling the progress callback discards this candidate.
     bool restore(SaveSlot, const std::function<bool(unsigned)>& progress = {});

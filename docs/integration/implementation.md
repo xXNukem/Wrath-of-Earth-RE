@@ -1193,3 +1193,7 @@ LevelAssets still owns loading and scenario initialization. The provider publish
 `LevelRenderer::State::materials` translates the native digit windows. Core `IndexedPatches` stages immutable-source copies, tracks mappings, identifies single-slot updates and commits after successful publication. Existing `replace_materials` owns resident scene updates. Clear the staging state on level replacement. CPU selection and GPU creation both call the same material path.
 
 `GameAudio::produce` uses `BlockStream` with two slots and 128 quantization steps. Speech completion, deferred voices, gains and cue order stay in the host. A suppressed refill preserves that slot. `author_art.cpp` uses PresentationSDL for surface scaling, generated pixel traversal, texture filtering, blending and ownership. The original type design, image source and animation remain local. See the audio device, author intro, panel, scene and runtime video tests.
+
+### External editing host
+
+Build `woe_source` with the canonical Vortex checkout and use `woe_source-Release.cmake` from the Release build directory in a matching host. Supply the original resource directory at runtime. The provider publishes the native facing convention, panorama crop, secondary strip heights and per-side exposure, along with panel obstruction, sprite poses and the original cell channels. Exposure follows entry from an uncovered neighbor. The game retains the projection tables, lighting rules, animation and panel behavior.

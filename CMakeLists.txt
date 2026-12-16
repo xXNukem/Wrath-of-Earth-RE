@@ -47,7 +47,7 @@ if(MSVC)
 endif()
 target_link_libraries(woe_resources PUBLIC Vortex::Core Vortex::Audio)
 
-add_library(woe_world STATIC src/world/projectiles.cpp src/world/actor_motion.cpp src/world/actor_decision.cpp src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
+add_library(woe_world STATIC src/world/trial.cpp src/world/projectiles.cpp src/world/actor_motion.cpp src/world/actor_decision.cpp src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
 target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 
 add_library(woe_camera STATIC src/geometry/camera.cpp src/geometry/viewport.cpp)
@@ -85,6 +85,9 @@ set(woe_menu_sources src/app/diagnostics.cpp src/app/video.cpp src/app/menu.cpp 
     src/app/demo.cpp src/app/save_slot.cpp src/app/play_input.cpp src/app/game_audio.cpp)
 set(woe_app_libraries woe_scene Vortex::AudioSDL Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
 vortex_add_level_provider(woe_source src/integration/level_source.cpp woe_scene)
+target_compile_definitions(woe_source PRIVATE VORTEX_GAME_EXECUTABLE="$<TARGET_FILE:WrathOfEarthRE>")
+vortex_export_level_provider(woe_source "Wrath of Earth" DIRECTORY
+    woe_scene woe_player woe_camera woe_world woe_resources Vortex::CPU Vortex::Audio)
 vortex_add_level_inspector(woe_levels woe_source)
 
 add_executable(WrathOfEarthRE src/app/main.cpp src/app/video_profile.cpp src/app/original_files.cpp src/app/launch.cpp

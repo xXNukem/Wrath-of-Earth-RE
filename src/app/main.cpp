@@ -84,7 +84,7 @@ bool update_hud(woe::Helmet& helmet, woe::PlayLevel& level, woe::HudReadouts& st
 }
 
 int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesystem::path& directory,
-        const std::filesystem::path& original) {
+        const std::filesystem::path& original,const vortex::world::TrialSession* trial=nullptr) {
     using namespace woe;
     const auto executable = original / "WOE.EXE";
     RscArchive archive(original / "WOE.RSC");
@@ -201,7 +201,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 const auto start = poses.empty() ? std::optional<CameraPose>{} : poses.front();
                 const int viewScale=video.view().tables ? 1 : video.view().scale;
                 auto next = std::make_unique<Campaign>(original,difficulty,attract ? 2 : options.startLevel,
-                    start,options.threads,viewScale,helmet ? &*helmet : nullptr);
+                    start,options.threads,viewScale,helmet ? &*helmet : nullptr,trial?&trial->input:nullptr);
                 auto& simulation = next->level.simulation;
                 if (!loading) simulation.attach_audio(sounds,music);
                 if (helmet && (!options.singleFrame || options.briefingPage))
@@ -249,7 +249,17 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
         still.sonar=&level.simulation.sonar;
         still.mode=options.mode;
         still.cursor=HudPoint{160,120};
+        bool announced=false;
         while (true) {
+            if (trial) {
+                bool suspended=false;
+                if (!trial->running([&]{
+                    suspended=true;
+                    SDL_PumpEvents();
+                    SDL_Delay(12);
+                })) return 0;
+                if (suspended) level.simulation.reset(SDL_GetTicksNS());
+            }
             profile.begin(level.simulation.elapsed_ticks());
             if (!options.singleFrame) {
                 auto& simulation = level.simulation;
@@ -275,6 +285,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                     panel=profile.visible;
                 }
                 if (result == InputResult::menu || result == InputResult::pause) {
+                    if (!menu) return 0;
                     action = menu->show(&game->level);
                     break;
                 }
@@ -364,6 +375,7 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 return video.verify_gpu_frame() ? 0 : 2;
             }
 #endif
+            if (trial && !announced) { trial->presented(); announced=true; }
             options.capture = nullptr;
             game->published(level.frame.retainedBase(),drewUseHand);
             if (menu && !demo) game->journal.append({SessionEvent::Kind::frame,0,int(level.frame.retainedBase()),int(drewUseHand)});
@@ -385,6 +397,20 @@ int main(int argc, char** argv) {
     int result = 1;
     Preferences prefs;
     std::optional<Diagnostics> diagnostics;
+    if (argc==3 && std::string(argv[1])=="--vortex-play") {
+        try {
+            vortex::world::TrialSession trial(fs::u8path(argv[2]));
+            LaunchOptions options;
+            options.direct=true;
+            options.startLevel=unsigned(trial.input.ordinal);
+            const auto image=(trial.directory/"frame.bmp").u8string();
+            if (trial.capture) { options.singleFrame=true; options.capture=image.c_str(); }
+            if (!SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
+            result=run(options,prefs,trial.directory,trial.input.resources,&trial);
+        } catch (const std::exception& e) { SDL_Log("Play failed: %s",e.what()); }
+        SDL_Quit();
+        return result;
+    }
     try {
         prefs.select(system_language());
         std::unique_ptr<char, decltype(&SDL_free)> path(SDL_GetPrefPath("WoE", "WrathOfEarthRE"), SDL_free);

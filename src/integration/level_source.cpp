@@ -1,4 +1,6 @@
 #include "render/level_assets.h"
+#include "integration/play_trial.h"
+#include "geometry/viewport.h"
 #include "render/panels/level_panels.h"
 #include "render/walls/primary_walls.h"
 #include "resources/hud_bank.h"
@@ -36,7 +38,7 @@ struct Tiles {
         constexpr int width = woe::Panorama::stride;
         const auto& sky = assets.sky.pixels();
         const int rows = static_cast<int>(sky.size() / width);
-        level.addMaterial("Panorama",
+        level.presentation.panorama = level.addMaterial("Panorama",
             vortex::expandIndexedTexture(sky.data(), width, rows, 1, width, width, rows, palette),
             {{"leadRows", woe::Panorama::lead_rows}, {"period", 512}});
         planes.fill(w::none);
@@ -89,6 +91,7 @@ struct Tiles {
 void grid(w::Level& level, const woe::LevelAssets& assets, Tiles& tiles, const Palette& palette) {
     auto& grid = level.grid;
     grid.width = grid.height = 128;
+    grid.secondaryHeights = vortex::VerticalRange{1, 1 + 16. / 64};
     grid.cells.resize(grid.width * grid.height);
     for (unsigned i = 0; i < 10; ++i)
         grid.channels.push_back({"A" + std::to_string(i), std::vector<std::uint8_t>(grid.cells.size())});
@@ -113,6 +116,11 @@ void grid(w::Level& level, const woe::LevelAssets& assets, Tiles& tiles, const P
             if (attribute(6) & 1) {
                 const auto block = native.secondary_material(attribute(8), woe::face_offset(faces[side]));
                 cell.secondary[side] = tiles.band(level, assets, palette, block);
+                // The native transition exposes the strip on entry from open sky.
+                constexpr int dx[]{0,-1,0,1}, dy[]{-1,0,1,0};
+                const int x = int(i % 128) + dx[side], y = int(i / 128) + dy[side];
+                if (x < 0 || y < 0 || x >= 128 || y >= 128 || native.attribute(x,y,2))
+                    cell.secondaryMask &= ~(1u << side);
             }
         }
     }
@@ -123,6 +131,7 @@ w::Id sprites(w::Level& level, const Palette& palette, const std::vector<woe::Sp
     for (const auto& sprite : bank) {
         level.addMaterial("Sprite " + std::to_string(level.materials.size()),
             vortex::expandIndexedTexture(sprite.data(), 64, 64, 1, 64, 64, 64, palette));
+        level.materials.back().billboard = true;
         level.images.back().opacity.assign(sprite.begin(), sprite.end());
     }
     return first;
@@ -132,6 +141,14 @@ void objects(w::Level& level, const woe::LevelAssets& assets, const Palette& pal
     const auto& native = assets.level;
     const auto pose = native.start_pose();
     const auto direction = assets.camera.direction(pose.heading);
+    auto& view = level.presentation;
+    view.horizontalFov = 2*std::atan(.5*woe::scene_width/woe::scene_focal_pixels);
+    view.period = 512;
+    view.columns = woe::scene_width/2;
+    view.rows = woe::scene_height/2;
+    view.phase = (4095-int(pose.heading & 4095))/4096. +
+                 std::atan2(direction.dy,direction.dx)/(2*vortex::math::pi);
+    level.presentation.start = level.entities.size();
     level.entities.push_back({"Start", {pose.x / 65536., pose.y / 65536.}, 0,
                               std::atan2(direction.dy, direction.dx)});
     const auto base = sprites(level, palette, native.sprites());
@@ -166,11 +183,25 @@ class Source final : public w::LevelSource {
 public:
     explicit Source(std::filesystem::path directory) : directory_(std::move(directory)) {}
     std::size_t count() const override { return woe::LevelData::level_count; }
+    std::string title(w::Id index) const override { return "Level " + std::to_string(index); }
+    std::filesystem::path prepare(w::Trial& trial) const override {
+        if (trial.ordinal>=count()) throw std::out_of_range("Unknown level");
+        auto assets=woe::LevelAssets::load(directory_,unsigned(trial.ordinal));
+        for (auto& e:trial.changes) if (e.kind==w::Change::surface) {
+            if (e.values[0]) throw std::invalid_argument("Use A3 for cell appearance");
+            const auto world=read(trial.ordinal);
+            const auto& name=world.materials.at(e.slot).name;
+            if (name.substr(0,5)!="Wall ") throw std::invalid_argument("Select a wall texture");
+            e.slot=std::stoul(name.substr(5));
+        }
+        woe::apply_trial(assets,trial);
+        return std::filesystem::u8path(VORTEX_GAME_EXECUTABLE);
+    }
     w::Level read(w::Id index) const override {
         if (index >= count()) throw std::out_of_range("Unknown level");
         const auto assets = woe::LevelAssets::load(directory_, static_cast<unsigned>(index));
         w::Level level;
-        level.name = "Level " + std::to_string(index);
+        level.name = title(index);
         level.properties = {{"coordinateScale", 65536}, {"ceilingKey", 0}, {"fillIndex", 255}};
         Palette palette{};
         for (unsigned i = 0; i < palette.size(); ++i) {
@@ -188,7 +219,46 @@ public:
             const auto material = tiles.panel(level, assets, palette, i);
             level.boundaries.push_back({frame.frame(), material, material, w::none, w::none, bool(pose),
                 {{"slot", slot}, {"flags", panel.raw[3]}, {"link", panel.raw[6]}, {"state", panel.raw[8]}}});
+            level.boundaries.back().obstructed = !pose || pose->travel < 32;
             level.dynamics.push_back({pose ? "Door" : "Panel", frame.center(), pose ? pose->travel / 32. : 0, i});
+            if (pose) {
+                auto& item = level.dynamics.back();
+                auto& mechanism = item.door.emplace();
+                mechanism.frame = frame.frame();
+                mechanism.top = level.presentation.wallHeight;
+                mechanism.motion = frame.fullOffset.y ? w::Motion::splitVertical : w::Motion::splitHorizontal;
+                if ((panel.raw[3]&63) == 4) {
+                    mechanism.motion = w::Motion::sequence;
+                    for (unsigned step = 0; step < 8; ++step) {
+                        const auto frameSlot = slot+step;
+                        // The source slot bank can end during a sequence.
+                        // Publish only resident art and keep the native slot and timing below.
+                        if (frameSlot >= tiles.walls.size() || tiles.walls[frameSlot] == w::none) break;
+                        item.frames.push_back(tiles.walls[frameSlot]);
+                    }
+                }
+                auto& drive = mechanism.drive;
+                drive.group = assets.level.doors.openings().at(i).leaves.front()+1;
+                drive.automatic = true;
+                // Eight nominal samples of 30 PIT ticks. Gameplay samples the
+                // original wrapping byte counter and discards the overshoot.
+                constexpr double sampleSeconds = 30. * 4659 / 1193182;
+                drive.openingRate = drive.closingRate = 1 / (8 * sampleSeconds);
+                drive.wait = sampleSeconds;
+                drive.locked = !assets.level.doors.permitted(i);
+                drive.radius = 1.5;
+                drive.initial = item.fraction;
+                if (pose->travel) drive.state = pose->closing ? w::Phase::closing :
+                    pose->passable ? w::Phase::open : w::Phase::opening;
+                item.properties = {{"mode",panel.raw[3]&15},{"head",std::int64_t(drive.group-1)},
+                                   {"previous",panel.raw[7]},{"phaseStep",4},{"phasePeak",32},
+                                   {"openCue",assets.level.door_sound(i,false)},
+                                   {"closeCue",assets.level.door_sound(i,true)}};
+                if (mechanism.motion == w::Motion::sequence) {
+                    item.properties.push_back({"firstSlot",slot});
+                    item.properties.push_back({"availableFrames",std::int64_t(item.frames.size())});
+                }
+            }
         }
         objects(level, assets, palette);
         return level;

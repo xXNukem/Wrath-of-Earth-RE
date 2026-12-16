@@ -1,5 +1,6 @@
 #pragma once
 #include "app/play_input.h"
+#include "integration/play_trial.h"
 #include "render/helmet.h"
 #include "render/level_assets.h"
 #include "render/level_renderer.h"
@@ -21,8 +22,13 @@ struct PlayLevel {
     vortex::OverlayFrame frame;
 
     PlayLevel(const std::filesystem::path& directory, unsigned number, std::optional<CameraPose> start,
-              unsigned threads, int scale, PlaySession& session, std::shared_ptr<const HudBank> bank = {})
-        : assets(LevelAssets::load(directory, number, session.scenario, std::move(bank),session.lighting)), scene(assets, threads, scale),
+              unsigned threads, int scale, PlaySession& session, std::shared_ptr<const HudBank> bank = {},
+              const vortex::world::Trial* trial=nullptr)
+        : assets([&]{
+              auto loaded=LevelAssets::load(directory,number,session.scenario,std::move(bank),session.lighting);
+              if (trial) start=apply_trial(loaded,*trial);
+              return loaded;
+          }()), scene(assets, threads, scale),
           simulation(start.value_or(assets.level.start_pose()), assets.level, assets.camera, session, assets.items,assets.actors) {
         simulation.refreshTargets = [this, &session] {
             const auto shading = session.player.infrared_active() ? Shading::infrared : Shading::original_static;

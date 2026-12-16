@@ -3,6 +3,7 @@
 #include "resources/sound.h"
 #include "world/projectiles.h"
 #include "world/doors.h"
+#include <vortex/world/trial.h>
 #include "world/level_script.h"
 
 #include <vortex/core/geometry/grid_contact.h>
@@ -40,6 +41,7 @@ public:
     std::uint16_t door_sound(std::size_t panel, bool closing) const;
     void play_door_closures(CameraPose) const;
     bool timed_actor_sound() const { return soundTicks_ >= 0x100; }
+    void apply_trial(const vortex::world::Trial&);
     LevelDoors doors;
     Projectiles projectiles;
     void bind_lighting(std::shared_ptr<const CombatLighting> lighting) { lighting_=std::move(lighting); projectileLight_.clear(); }

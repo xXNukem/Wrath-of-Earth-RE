@@ -169,6 +169,15 @@ Use the arrows and Enter or Space, or point and click. A key or click skips the 
 
 Choose **Save Game** from pause, select one of six slots, type up to 20 letters, digits or spaces and confirm with Enter. **Load Game** works from pause or the title. Escape can cancel reconstruction. Longer runs take longer to restore. The [native journal](docs/systems/menus.md) depends on the same simulation and original data. It does not import DOS saves. Settings and slots use the SDL preferences directory for WoE / WrathOfEarthRE, typically `~/Library/Application Support/WoE/WrathOfEarthRE/` on macOS.
 
+## Level tool integration
+
+The optional World source exposes driven panels as grouped doors in the
+original cell frame, including diagonals, opening direction, permissions,
+sound keys and links. Animated panels publish their available slot sequence.
+A short bank retains the initial slot and available count. The game keeps
+its sampled counter, script links, passage changes and indexed panel path.
+Rebuild the source binding against the host's Vortex SDK.
+
 ## Development approach
 
 AI tools have helped with reverse engineering and writing the technical documentation.

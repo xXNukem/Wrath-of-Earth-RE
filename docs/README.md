@@ -83,3 +83,5 @@ Git history provides chronological versioning of this knowledge base.
 
 Original executables, resources, extracted assets and raw reverse
 engineering databases are not distributed with this project.
+
+See [temporary level sessions](integration/level-sessions.md) for the optional ARCH-022 provider hook, ownership and replay checks.
