@@ -109,7 +109,7 @@ Para contrastarlo con el menú, inicia el juego con `SDL_GPU_DRIVER` borrado. En
 The native build starts with a 7.4-second source port credit, followed by the original presentation and title. It includes the campaign scripts for all twelve levels, a configurable visor, combat, digital effects, speech and [AdLib music](docs/systems/music.md). All eleven exits and the finale have controlled tests. The first public beta is [available now](https://github.com/xXNukem/Wrath-of-Earth-RE/releases/latest). A complete unassisted playthrough remains unverified. See the [validation report](docs/integration/base-final.md) before treating this build as a finished release.
 
 1. Supply your own files from the [reference DOS edition](docs/original/file-inventory.md). Place the three files under `original/` in this project before configuring CMake to enable the data-dependent tests. Development builds also search this folder after both locations above, from any working directory.
-2. Install a C++17 compiler, CMake 3.21 or newer and SDL 3.4 or newer development files with their CMake package. A matching local VortexEngine checkout can optionally be used for development. The pinned FetchContent revision includes the FM, GPU and projection improvements. The first FM build fetches the pinned ymfm sources.
+2. Install a C++17 compiler, CMake 3.21 or newer and SDL 3.4 or newer development files with their CMake package. The local ARCH-022 build requires a matching VortexEngine checkout. CMake looks for `../VortexEngine` or uses `FETCHCONTENT_SOURCE_DIR_VORTEX`. The historical pin lacks the inspection API. The first FM build fetches the pinned ymfm sources.
 3. From this project root on the development Mac, run the following commands.
 
 ```sh
@@ -119,6 +119,8 @@ cmake -S . -B build/modern/release -DCMAKE_BUILD_TYPE=Release \
 cmake --build build/modern/release --parallel
 SDL_GPU_DRIVER=metal SDL_AUDIO_DRIVER=coreaudio ./build/modern/release/WrathOfEarthRE --gpu --intro
 ```
+
+For a read-only level report, run `build/modern/release/woe_levels "$PWD/original" all`. See [the adapter and shared services](docs/integration/implementation.md#arch-022).
 
 For subsequent launches on macOS, double-click `WrathOfEarthRE.app` in the same build directory. Keep SDL3 available to the development application. It contains no game data. For CPU rendering omit `--gpu` and choose CPU in Game Options. A CPU-only build can use `-DVORTEX_ENABLE_GPU=OFF`. To omit synthesis use `-DVORTEX_ENABLE_FM=OFF`. The runtime switches `--no-effects` and `--no-music` disable the corresponding sources. Smoke tests, named poses, replay inputs and music auditions are separate diagnostic paths.
 

@@ -16,7 +16,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
-#include <vector>
+#include <utility>
 
 namespace woe {
 namespace {
@@ -28,16 +28,9 @@ FrameTexture emblem(SDL_Renderer* renderer, int size) {
     if (!stream) throw std::runtime_error(SDL_GetError());
     FrameSurface mark(SDL_LoadPNG_IO(stream,true));
     if (!mark) throw std::runtime_error(SDL_GetError());
-    // Successive half reductions keep the fine turbine blades visible even
-    // when the original 1024-square image occupies only a hundred pixels.
-    while (mark->w >= 2*size && mark->w >= 2) {
-        mark.reset(SDL_ScaleSurface(mark.get(),mark->w/2,mark->h/2,SDL_SCALEMODE_LINEAR));
-        if (!mark) throw std::runtime_error(SDL_GetError());
-    }
-    FrameTexture texture(SDL_CreateTextureFromSurface(renderer,mark.get()));
-    if (!texture || !SDL_SetTextureScaleMode(texture.get(),SDL_SCALEMODE_LINEAR) ||
-        !SDL_SetTextureBlendMode(texture.get(),SDL_BLENDMODE_ADD))
-        throw std::runtime_error(SDL_GetError());
+    auto texture = vortex::presentation::surfaceTexture(renderer, std::move(mark), size,
+                                                         SDL_SCALEMODE_LINEAR, SDL_BLENDMODE_ADD);
+    if (!texture) throw std::runtime_error(SDL_GetError());
     return texture;
 }
 
@@ -155,13 +148,9 @@ std::uint32_t planet(int i, int j) {
 }
 
 FrameTexture plate(SDL_Renderer* renderer, int width, int height, std::uint32_t (*paint)(int,int)) {
-    auto texture = vortex::presentation::createFrameTexture(renderer,width,height,SDL_PIXELFORMAT_RGBA8888,
-        SDL_TEXTUREACCESS_STATIC,SDL_SCALEMODE_LINEAR,SDL_BLENDMODE_ADD);
-    std::vector<std::uint32_t> pixels(std::size_t(width)*height);
-    for (int j = 0; j < height; ++j)
-        for (int i = 0; i < width; ++i) pixels[width*j+i] = paint(i,j);
-    if (!texture || !SDL_UpdateTexture(texture.get(),nullptr,pixels.data(),4*width))
-        throw std::runtime_error(SDL_GetError());
+    auto texture = vortex::presentation::generatedTexture(renderer, width, height, paint,
+                                                            SDL_SCALEMODE_LINEAR, SDL_BLENDMODE_ADD);
+    if (!texture) throw std::runtime_error(SDL_GetError());
     return texture;
 }
 

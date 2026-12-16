@@ -8,19 +8,25 @@
 #include <utility>
 
 namespace woe {
+std::optional<unsigned> panel_slot(const LevelAssets& assets, std::size_t index) {
+    const auto& record = assets.level.panels().at(index);
+    const auto mode = record.raw[3] & 63;
+    if (mode == 6) return {};
+    // Mode 4 (3FE3h) addresses a full texture every four travel units.
+    return record.slot() + (mode == 4 ? (assets.level.doors.state(index).value_or(0) & 31) / 4 : 0);
+}
+
 namespace {
 constexpr int use_depth = 0x18000; // One and a half cells in 16.16.
 
 
 vortex::sprites::IndexedPanelMaterial material(std::size_t index,const PanelInstance& record,
                                                 const LevelAssets& assets) {
-    const auto mode=record.raw[3]&63;
+    const auto slot = panel_slot(assets, index);
     // Fixed-color interleaved rows, initial display phase (GS:16A5A bit 4).
-    if (mode==6)
+    if (!slot)
         return {nullptr,vortex::sprites::PanelStipple{std::uint8_t(record.slot()),true,true}};
-    // Mode 4 (3FE3h) addresses a full texture every four travel units.
-    const auto slot=record.slot() + (mode==4 ? (assets.level.doors.state(index).value_or(0)&31)/4 : 0);
-    return {require_texture(assets.textures,slot).indices.data(),{},0x113,0,
+    return {require_texture(assets.textures,*slot).indices.data(),{},0x113,0,
             std::pair{int(record.raw[0]),int(record.raw[1])}};
 }
 } // namespace

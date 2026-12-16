@@ -4,6 +4,7 @@
 #include "resources/sound.h"
 #include "resources/sound_bank.h"
 
+#include <vortex/audio/block_stream.h>
 #include <vortex/audio/channel_pair.h>
 #include <vortex/audio/sdl_player.h>
 #ifdef VORTEX_HAS_FM
@@ -48,14 +49,12 @@ private:
     std::uint16_t speech_{};
     static_assert(std::atomic<std::uint16_t>::is_always_lock_free);
     std::atomic<std::uint16_t> publishedVoice_{0};
-    std::array<std::array<float, SoundBank::block>, 2> blocks_{};
-    unsigned current_{};
-    std::size_t cursor_ = SoundBank::block;
+    vortex::audio::BlockStream<SoundBank::block, 2> pcm_;
     float gain_ = 1.f;
     bool paused_{};
     void reset_pcm();
     void clear_voices();
-    void prepare_block() noexcept;
+    bool prepare_block(float*, std::size_t) noexcept;
     std::optional<unsigned> choose_channel(std::uint8_t tag) const;
     bool admit(Sound, std::size_t sample);
     bool start(unsigned channel, std::size_t sample);

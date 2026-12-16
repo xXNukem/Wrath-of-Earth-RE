@@ -11,6 +11,9 @@
 #include <vector>
 
 namespace woe {
+// Native initial or current travel frame. Stippled panels have a color instead of a slot.
+std::optional<unsigned> panel_slot(const LevelAssets&, std::size_t index);
+
 class LevelPanels {
   public:
     std::optional<std::size_t> useTarget;

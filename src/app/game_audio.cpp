@@ -93,9 +93,7 @@ void GameAudio::close() {
 
 void GameAudio::reset_pcm() {
     clear_voices();
-    blocks_ = {};
-    current_ = 0;
-    cursor_ = SoundBank::block;
+    pcm_.clear();
     paused_ = false;
 }
 
@@ -111,8 +109,7 @@ void GameAudio::volume(unsigned effects, unsigned music, bool clear) {
     const auto apply = [&] {
         if (clear) {
             clear_voices();
-            blocks_ = {};
-            cursor_ = SoundBank::block;
+            pcm_.clear(false);
         }
         gain_ = float(effects) / 10.f;
 #ifdef VORTEX_HAS_FM
@@ -215,9 +212,7 @@ void GameAudio::mix(float* samples, std::size_t count) noexcept {
     produce(samples, count);
 }
 
-void GameAudio::prepare_block() noexcept {
-    current_ ^= 1; // 6314h alternates the two DMA buffers.
-    cursor_ = 0;
+bool GameAudio::prepare_block(float* block, std::size_t size) noexcept {
     const bool finished = speech_ && !mixer_.active(0);
     publishedVoice_.store(finished ? 0 : speech_,std::memory_order_relaxed);
     if (finished) {
@@ -228,23 +223,16 @@ void GameAudio::prepare_block() noexcept {
             if (waiting_[i]) start(i, *waiting_[i]);
             waiting_[i].reset();
         }
-        return;
+        return false;
     }
-    auto& block = blocks_[current_];
-    mixer_.render(block.data(), block.size());
-    for (float& value : block) value = std::floor(value * 128.f) / 128.f;
+    mixer_.render(block, size);
+    return true;
 }
 
 void GameAudio::produce(float* samples, std::size_t count) noexcept {
-    while (count) {
-        if (cursor_ == SoundBank::block) prepare_block();
-        const auto& block = blocks_[current_];
-        const auto copied = std::min(count, block.size() - cursor_);
-        if (gain_ == 1.f) samples = std::copy_n(block.data() + cursor_, copied, samples);
-        else samples = std::transform(block.data() + cursor_, block.data() + cursor_ + copied, samples,
-                                      [this](float value) { return value * gain_; });
-        cursor_ += copied;
-        count -= copied;
-    }
+    // 6314h alternates the two DMA buffers. Quantize to signed eight-bit PCM.
+    pcm_.render(samples, count, gain_, 128, [this](float* block, std::size_t size) {
+        return prepare_block(block, size);
+    });
 }
 }

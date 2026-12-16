@@ -84,6 +84,9 @@ include(cmake/AuthorIntro.cmake)
 set(woe_menu_sources src/app/diagnostics.cpp src/app/video.cpp src/app/menu.cpp src/app/preferences.cpp
     src/app/demo.cpp src/app/save_slot.cpp src/app/play_input.cpp src/app/game_audio.cpp)
 set(woe_app_libraries woe_scene Vortex::AudioSDL Vortex::PresentationSDL Vortex::InputSDL SDL3::SDL3)
+vortex_add_level_provider(woe_source src/integration/level_source.cpp woe_scene)
+vortex_add_level_inspector(woe_levels woe_source)
+
 add_executable(WrathOfEarthRE src/app/main.cpp src/app/original_files.cpp src/app/launch.cpp
     src/app/campaign.cpp ${woe_menu_sources})
 target_link_libraries(WrathOfEarthRE PRIVATE woe_author_intro ${woe_app_libraries})
@@ -503,4 +506,14 @@ endif()
 
 if(WOE_RELEASE_DISTRIBUTION)
     include(cmake/WoeReleaseDistribution.cmake)
+endif()
+
+if(BUILD_TESTING AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.RSC" AND
+   EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.LIB" AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.EXE")
+    add_test(NAME woe_world COMMAND woe_levels "${PROJECT_SOURCE_DIR}/original" 0)
+    set_tests_properties(woe_world PROPERTIES PASS_REGULAR_EXPRESSION
+        "grid=128x128 channels=10.*boundaries=17833 portals=114 entities=1109 dynamics=297.*images=1388 texels=5648513")
+    add_test(NAME woe_catalog COMMAND woe_levels "${PROJECT_SOURCE_DIR}/original" all)
+    set_tests_properties(woe_catalog PROPERTIES FAIL_REGULAR_EXPRESSION
+        "boundaries=0 |entities=0 |images=0 |texels=0 ")
 endif()

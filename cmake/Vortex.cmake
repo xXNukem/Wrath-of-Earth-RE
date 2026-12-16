@@ -6,6 +6,13 @@ function(woe_add_vortex)
     if(NOT DEFINED VORTEX_ENABLE_FM)
         set(VORTEX_ENABLE_FM ON)
     endif()
+    if(NOT FETCHCONTENT_SOURCE_DIR_VORTEX AND EXISTS "${PROJECT_SOURCE_DIR}/../VortexEngine/include/vortex/world/level.h")
+        get_filename_component(FETCHCONTENT_SOURCE_DIR_VORTEX "${PROJECT_SOURCE_DIR}/../VortexEngine" ABSOLUTE)
+    endif()
+    # The historical pin lacks the inspection API. Avoid fetching an incompatible checkout.
+    if(NOT EXISTS "${FETCHCONTENT_SOURCE_DIR_VORTEX}/include/vortex/world/level.h")
+        message(FATAL_ERROR "ARCH-022 Vortex required. Set FETCHCONTENT_SOURCE_DIR_VORTEX to the canonical checkout.")
+    endif()
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
         GIT_TAG 96736e304489c7b478d3372a9f0dd10977bb9981
@@ -14,12 +21,12 @@ function(woe_add_vortex)
     if(VORTEX_ENABLE_FM AND NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/audio/fm.h")
         message(WARNING "This Vortex revision lacks FM. For music use -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine with IM-029B.")
     endif()
-    foreach(header core/graphics/indexed_lighting.h core/graphics/indexed_runs.h
+    foreach(header world/level.h core/graphics/indexed_lighting.h core/graphics/indexed_runs.h
             core/graphics/indexed_page.h core/graphics/overlay_frame.h core/timeline.h world/player_motion.h render/first_person/sprites/actor_poses.h
             render/first_person/sprites/indexed_actors.h render/first_person/indexed_grid.h
             gpu/indexed_grid_scene.h)
         if(NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/${header}")
-            message(FATAL_ERROR "ARCH-021 requires Vortex with ${header}. Configure -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine.")
+            message(FATAL_ERROR "ARCH-022 requires Vortex with ${header}. Configure -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine.")
         endif()
     endforeach()
 endfunction()

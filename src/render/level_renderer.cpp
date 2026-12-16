@@ -5,7 +5,6 @@
 #include "resources/hud_bank.h"
 #include "resources/texture_library.h"
 #include "world/level_script.h"
-#include <vortex/core/graphics/indexed_blit.h>
 #include "render/panels/level_panels.h"
 #include "render/sprites/level_sprites.h"
 #ifdef WOE_GPU
@@ -13,6 +12,7 @@
 #endif
 #include "render/sprites/sprite_raster.h"
 
+#include <vortex/core/graphics/indexed_patches.h>
 #include <vortex/render/first_person/render_workers.h>
 
 #include <cstddef>
@@ -36,10 +36,9 @@ struct LevelRenderer::State {
     Viewport view;
     VisitedCells visited;
     SonarCells sonarCells;
-    TextureSlots patched;
-    std::vector<TexturePatch> mapped;
+    vortex::IndexedPatches<IndexedTexture, TexturePatch> patches;
     GridResources originalMaterials{assets.level,assets.textures};
-    GridResources editedMaterials{assets.level,patched};
+    GridResources editedMaterials{assets.level, patches.edited()};
     std::vector<ColumnRay> rays;
     std::optional<WallTarget> wallTarget;
     SpriteScratch sprite_scratch;
@@ -76,37 +75,21 @@ struct LevelRenderer::State {
           workers(threads), view(std::move(viewport)) {}
 
     const GridResources& materials() {
-        const auto& edits=assets.level.texture_patches();
-        if (mapped==edits) return mapped.empty() ? originalMaterials : editedMaterials;
-        auto next=assets.textures;
-        auto mapping=edits;
-        for (const auto& patch:edits) {
+        const auto translate = [](const TexturePatch& patch) {
             // 7732h copies the 16 strips backwards in both LIB pages.
-            const auto& source=require_texture(assets.textures,patch.source);
-            auto& destination=next.at(patch.destination).value();
-            if (!vortex::blitIndexed(source.indices.data(),64,64,64,
-                    {int(patch.digit/4)*16,int(patch.digit%4)*16,16,16},
-                    destination.indices.data(),64,64,64,{int(patch.y),48-int(patch.x),16,16}))
-                throw std::runtime_error("Invalid scenario texture window");
-        }
+            return vortex::IndexedPatch{patch.source, patch.destination,
+                {int(patch.digit / 4) * 16, int(patch.digit % 4) * 16, 16, 16},
+                {int(patch.y), 48 - int(patch.x), 16, 16}};
+        };
 #ifdef WOE_GPU
-        if (gpu) {
-            const auto& previous=mapped.empty() ? assets.textures : patched;
-            std::optional<std::size_t> changed;
-            for (std::size_t i=0;i<next.size();++i) {
-                if (!next[i] || next[i]->indices==previous[i].value().indices) continue;
-                if (changed) {
-                    changed.reset();
-                    break;
-                }
-                changed=i;
-            }
-            replace_materials(*gpu,next,assets.sky,assets.shade_tables,changed);
-        }
+        const auto publish = [&](const TextureSlots& next, std::optional<std::size_t> changed) {
+            if (gpu) replace_materials(*gpu, next, assets.sky, assets.shade_tables, changed);
+        };
+#else
+        const auto publish = [](const TextureSlots&, std::optional<std::size_t>) {};
 #endif
-        patched=std::move(next);
-        mapped=std::move(mapping);
-        return editedMaterials;
+        return patches.update(assets.textures, 64, 64, assets.level.texture_patches(), translate, publish)
+                   ? editedMaterials : originalMaterials;
     }
 
     first_person::IndexedGridView prepare_scene(CameraPose pose,Shading shading,const SpriteBatch* sprites,
@@ -184,8 +167,7 @@ void LevelRenderer::prepare_level(const LevelContents& next) {
 #ifdef WOE_GPU
     if (s.gpu) replace_materials(*s.gpu,next.textures,next.sky,s.assets.shade_tables);
 #endif
-    s.patched={};
-    s.mapped.clear();
+    s.patches.clear();
     s.sprite_scratch={};
     s.panels={};
     s.wallTarget.reset();
