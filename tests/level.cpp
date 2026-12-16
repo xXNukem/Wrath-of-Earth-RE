@@ -205,8 +205,10 @@ int main() try {
     event_retry(decoded);
     script_rollback(decoded);
     auto level = load_fixture(decoded, 8192);
-    woe::RscArchive archive("im003-synthetic.rsc");
-    expect_rejection<std::out_of_range>([&] { woe::Level::load(archive,12,8192); }, "Loaded level 12");
+    expect_rejection<std::out_of_range>([] {
+        woe::RscArchive archive("im003-synthetic.rsc");
+        woe::Level::load(archive,12,8192);
+    }, "Loaded level 12");
     check(level.decoded() == decoded && level.resource().back() == 0xcc);
     check(!level.occupied(0, 0));
     for (int signX : {-1, 1}) for (int signY : {-1, 1}) {

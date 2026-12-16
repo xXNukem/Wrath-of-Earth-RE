@@ -62,6 +62,14 @@ void run() {
         require(archive.read("Z", 2, 100) == Bytes({12}), "Clamp at resource end");
         require(archive.read("Z", 3).empty() && archive.read("Z", 0, 0).empty(), "Empty read");
         expect_rejection<std::out_of_range>([&] { archive.read("Z", UINT64_MAX); }, "Read past the end of Z");
+    }
+    {
+        // Keep the truncated payload outside the CRT directory read-ahead.
+        auto distant = data;
+        distant[37] = 1;
+        distant.resize(65536+263);
+        write_fixture(distant);
+        woe::RscArchive archive(fixture);
         std::filesystem::resize_file(fixture, 258);
         expect_rejection<std::runtime_error>([&] { archive.read("A"); }, "Read a resource after truncation");
         require(archive.read("Z", 0, 2) == Bytes({10, 11}), "Recover after short read");

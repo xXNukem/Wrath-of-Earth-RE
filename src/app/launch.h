@@ -12,6 +12,7 @@ namespace woe {
 struct LaunchOptions {
     bool direct = false, explicitScale = false;
     bool singleFrame = false, forceIntro = false;
+    bool profileVideo = false;
     bool diagnoseGpu = false;
     bool gpu = false;
     bool worldOnly = false;

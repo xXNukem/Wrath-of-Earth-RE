@@ -58,7 +58,7 @@ ARCH-019B selected the working Vortex source with `-DFETCHCONTENT_SOURCE_DIR_VOR
 
 See [installation and file search](../../README.md#install-from-a-package) and [distribution and video issues](issues.md). Use CMake 3.21 or later, a C++17 compiler and an SDL 3.4 or newer development package discoverable by CMake. Set `CMAKE_PREFIX_PATH` to the SDL3 installation prefix if needed.
 
-The [FetchContent declaration](../../cmake/Vortex.cmake) pins Vortex at `96736e304489c7b478d3372a9f0dd10977bb9981`, including FM synthesis and partial atlas replacement. For a local override set `FETCHCONTENT_SOURCE_DIR_VORTEX` to the sibling checkout root and check the resolved path in the build's `CMakeCache.txt`. Configuration stops if required headers are missing.
+The [FetchContent declaration](../../cmake/Vortex.cmake) pins Vortex at `ff82b85eeefd87801625bf3c86aae8f30bf57dd7`, including FM synthesis and partial atlas replacement. For a local override set `FETCHCONTENT_SOURCE_DIR_VORTEX` to the sibling checkout root and check the resolved path in the build's `CMakeCache.txt`. Configuration stops if required headers are missing.
 
 Run these commands from the WoE root with a single-configuration generator on macOS or Linux.
 

@@ -13,7 +13,8 @@
 
 struct MetalFrames {
     std::unique_ptr<SDL_GPUDevice, decltype(&SDL_DestroyGPUDevice)> device{
-        SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_MSL, false, "metal"), SDL_DestroyGPUDevice};
+        SDL_CreateGPUDevice(SDL_GPU_SHADERFORMAT_MSL | SDL_GPU_SHADERFORMAT_DXIL | SDL_GPU_SHADERFORMAT_SPIRV,
+                            false, nullptr), SDL_DestroyGPUDevice};
     using Target = vortex::gpu::SceneRenderer;
     Target world{device.get(), SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};
     Target screen{device.get(), SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM};

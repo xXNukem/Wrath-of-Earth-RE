@@ -33,6 +33,11 @@ En una copia de prueba, omitir WOE.LIB, usar un RSC vacío o seleccionar un cont
 
 ## WOE-FIX-003
 
+Seguimiento abierto [WOE-FIX-003B](windows-performance.md). Las mediciones de
+Windows, los cambios coordinados con Vortex y el protocolo actual del benchmark
+se documentan aparte. Las instrucciones y cifras siguientes corresponden a la
+versión anterior del benchmark.
+
 **Abierta para validación nativa en Windows.** Se confirmó la falta del backend Vulkan en la DLL de la beta y se reprodujo una caída a CPU durante la selección automática bajo Wine. Sigue sin determinarse qué ocurrió en el equipo que comunicó la lentitud.
 
 ### Distribución Windows x64 del 14 de diciembre de 2026

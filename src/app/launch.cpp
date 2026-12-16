@@ -20,6 +20,7 @@ LaunchOptions parse_arguments(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
         if (arg == "--smoke-test") options.singleFrame = true;
+        else if (arg == "--profile-video") options.profileVideo = true;
         else if (arg == "--intro") options.forceIntro = true;
         else if (arg == "--no-music") options.music = false;
         else if (arg == "--no-effects") options.effects = false;
@@ -74,7 +75,7 @@ LaunchOptions parse_arguments(int argc, char** argv) {
                 "009-medipack|009-artifact] [--pose initial|rad-out|subducator|alien-key|drift-008|"
                 "mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] "
                 "[--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] "
-                "[--intro] [--no-music] [--no-effects] "
+                "[--profile-video] [--intro] [--no-music] [--no-effects] "
 #ifdef _WIN32
                 "[--diagnose-gpu] "
 #endif

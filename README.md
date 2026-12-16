@@ -124,6 +124,19 @@ For a read-only level report, run `build/modern/release/woe_levels "$PWD/origina
 
 For subsequent launches on macOS, double-click `WrathOfEarthRE.app` in the same build directory. Keep SDL3 available to the development application. It contains no game data. For CPU rendering omit `--gpu` and choose CPU in Game Options. A CPU-only build can use `-DVORTEX_ENABLE_GPU=OFF`. To omit synthesis use `-DVORTEX_ENABLE_FM=OFF`. The runtime switches `--no-effects` and `--no-music` disable the corresponding sources. Smoke tests, named poses, replay inputs and music auditions are separate diagnostic paths.
 
+### Video diagnostics
+
+Press F12 during normal gameplay to toggle timing and device information. The
+pose tour retains its F12 shortcut. Use `--profile-video` to append per-frame
+measurements to `performance.csv` in the preference directory. The log grows
+until you exit. Development builds support `WOE_PREF_PATH` for isolated tests.
+
+For this local performance revision configure CMake with
+`-DFETCHCONTENT_SOURCE_DIR_VORTEX=F:/Proyectos/VortexEngine` pointing to the
+companion Vortex changes, including `StepClock::tickFraction()`. The published
+dependency pin predates these changes. See the [Windows measurements and
+reproduction instructions](docs/integration/windows-performance.md).
+
 ## Language and subtitles
 
 Choose **Game Options → Language → Español** at the title or during play. A Spanish system language selects Spanish on first launch. A saved preference takes priority over the system language. The original English recordings remain unchanged.

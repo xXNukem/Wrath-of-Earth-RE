@@ -96,6 +96,8 @@ public:
     std::uint16_t stride_phase() const { return player_.stride_phase(); }
     std::uint64_t item_animation_ticks() const { return itemAnimationTicks_; }
     std::uint64_t elapsed_ticks() const { return elapsedTicks_; }
+    // Display only. Authoritative queries and replay always use pose().
+    CameraPose visual_pose() const;
     CameraPose pose() const { return player_.pose(); }
 private:
     SaveSlot* journal_{};
@@ -148,6 +150,7 @@ private:
     vortex::SampleInterval sightInterval_;
     std::uint64_t lastSightTick_{};
     MotionClock clock_;
+    std::optional<CameraPose> previousView_;
     bool update(std::uint16_t ticks);
     void update_actors_and_scripts(std::uint16_t ticks);
     bool update_environment(std::uint16_t ticks);
@@ -160,5 +163,6 @@ enum class InputResult { ready, quit, capture_failed, next_pose, menu, pause };
 // Invalidate the input context before resuming from a menu or pause.
 InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation,
                               bool poseTour = false, float scaleX = 1, float scaleY = 1,
-                              const Bindings* bindings = nullptr, float sensitivity = 1);
+                              const Bindings* bindings = nullptr, float sensitivity = 1,
+                              bool* showProfile = nullptr);
 }

@@ -123,7 +123,7 @@ presentation::DisplayInfo Video::display_info() const {
     return info;
 }
 
-void Video::report(bool attached) const {
+Video::Driver Video::driver() const {
     const char* api = SDL_GetRendererName(renderer());
     const char* deviceName = "unknown";
     const char* shader = "none";
@@ -139,6 +139,11 @@ void Video::report(bool attached) const {
         }
     }
 #endif
+    return {api ? api : "unknown",deviceName,shader};
+}
+
+void Video::report(bool attached) const {
+    const auto [api,deviceName,shader]=driver();
     int w = 0, h = 0;
     SDL_GetWindowSize(window(), &w, &h);
     SDL_FRect rect{};

@@ -15,6 +15,7 @@
 #include <vortex/core/graphics/indexed_patches.h>
 #include <vortex/render/first_person/render_workers.h>
 
+#include <chrono>
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -25,6 +26,19 @@
 #include <vector>
 
 namespace woe {
+namespace {
+struct SceneTimer {
+    using Clock = std::chrono::steady_clock;
+    SceneTiming* out;
+    Clock::time_point last = out ? Clock::now() : Clock::time_point{};
+    void mark(double SceneTiming::*field) {
+        if (!out) return;
+        const auto now = Clock::now();
+        out->*field = std::chrono::duration<double,std::milli>(now-last).count();
+        last = now;
+    }
+};
+}
 namespace first_person = vortex::first_person;
 struct LevelRenderer::State {
     const LevelAssets& assets;
@@ -41,8 +55,10 @@ struct LevelRenderer::State {
     GridResources editedMaterials{assets.level, patches.edited()};
     std::vector<ColumnRay> rays;
     std::optional<WallTarget> wallTarget;
-    SpriteScratch sprite_scratch;
-    first_person::IndexedGridFrame grid;
+    // Display and DOS queries alternate every frame. Keep their column
+    // allocations independent so the narrow trace cannot shrink the wide one.
+    SpriteScratch sprite_scratch, querySprites;
+    first_person::IndexedGridFrame grid, queryGrid;
     std::vector<WallHit> geometry;
 #ifdef WOE_GPU
     std::unique_ptr<vortex::gpu::IndexedGridScene> gpu;
@@ -100,7 +116,10 @@ struct LevelRenderer::State {
             .withDepthScale(scene_focal_pixels,target.focal);
         const auto trace=projection(pose,target,hits,lighting);
         auto scene=grid_view(resources,assets.planes,assets.sky,pose,target,shading);
-        grid.prepare(workers,scene,trace,GridResources::walls(shading),
+        const bool query=view.tables && !target.tables;
+        auto& scratch=query ? querySprites : sprite_scratch;
+        auto& frame=query ? queryGrid : grid;
+        frame.prepare(workers,scene,trace,GridResources::walls(shading),
             [&](vortex::sprites::GridObjectView objects)->const SpriteColumns& {
                 // IndexedGridFrame seeds the object camera from the wall profile.
                 // Sprite rejection remains the original DOS policy at every FOV.
@@ -109,21 +128,25 @@ struct LevelRenderer::State {
                 const auto batch = sprites ? *sprites : level_sprites.visible(
                     visited, assets.level, assets.items, ticks, shading == Shading::infrared);
                 if (!sprites && families==LevelObjects::all)
-                    return panels.prepare(assets,visited,batch,pose,objects,sprite_scratch);
+                    return panels.prepare(assets,visited,batch,pose,objects,scratch);
                 panels={};
-                return sprite_scratch.prepare(objects,actor_batch(batch.bank,batch.objects,pose));
+                return scratch.prepare(objects,actor_batch(batch.bank,batch.objects,pose));
             });
         return scene;
     }
 
     void render(CameraPose pose,Shading shading,const SpriteBatch* sprites,LevelObjects families,
                 std::uint64_t ticks,std::vector<WallHit>& hits,std::vector<std::uint32_t>& pixels,
-                std::vector<std::uint8_t>* mask=nullptr) {
+                std::vector<std::uint8_t>* mask=nullptr,SceneTiming* timing=nullptr,std::optional<CameraPose> queries={}) {
+        SceneTimer timer{timing};
         const auto scene=prepare_scene(pose,shading,sprites,families,ticks,hits,view);
+        timer.mark(&SceneTiming::prepareMs);
         if (!grid.render(workers,scene,pixels,mask))
             throw std::logic_error("Invalid indexed scene columns");
+        timer.mark(&SceneTiming::renderMs);
         if (view.tables && !sprites && families==LevelObjects::all)
-            prepare_scene(pose,shading,nullptr,families,ticks,geometry,Viewport{});
+            prepare_scene(queries.value_or(pose),shading,nullptr,families,ticks,geometry,Viewport{});
+        timer.mark(&SceneTiming::targetsMs);
     }
 };
 
@@ -137,7 +160,7 @@ const SonarCells& LevelRenderer::sonar_visibility(CameraPose pose) {
     // A7=01h for traversed space and 80h for directly hit walls. The DOS
     // sonar always samples the original columns, independent of display scale.
     const auto trace=s.projection(pose,Viewport{},s.geometry);
-    s.grid.walls.trace(s.workers,trace,pose.x,pose.y);
+    s.queryGrid.walls.trace(s.workers,trace,pose.x,pose.y);
     trace.publish(s.sonarCells);
     return s.sonarCells;
 }
@@ -154,6 +177,8 @@ UseTargets LevelRenderer::use_targets(bool visibleOnly) const {
 
 LevelRenderer::~LevelRenderer() = default;
 
+unsigned LevelRenderer::threads() const { return state_->workers.threadCount(); }
+
 void LevelRenderer::configure(Viewport view) {
     const auto& assets=state_->assets;
     state_->view=assets.camera.calibrate(std::move(view),assets.planes);
@@ -169,6 +194,7 @@ void LevelRenderer::prepare_level(const LevelContents& next) {
 #endif
     s.patches.clear();
     s.sprite_scratch={};
+    s.querySprites={};
     s.panels={};
     s.wallTarget.reset();
     s.sonarCells.reset();
@@ -188,8 +214,8 @@ void LevelRenderer::prepare_targets(CameraPose pose, Shading shading, std::uint6
                           state_->view.tables ? Viewport{} : state_->view);
 }
 
-void LevelRenderer::render_into(std::vector<std::uint32_t>& pixels,CameraPose view,Shading shading,std::uint64_t ticks) {
-    state_->render(view,shading,nullptr,LevelObjects::all,ticks,state_->geometry,pixels);
+void LevelRenderer::render_into(std::vector<std::uint32_t>& pixels,CameraPose view,Shading shading,std::uint64_t ticks,SceneTiming* timing,std::optional<CameraPose> queries) {
+    state_->render(view,shading,nullptr,LevelObjects::all,ticks,state_->geometry,pixels,nullptr,timing,queries);
 }
 
 WallFrame render_level_zero(const std::filesystem::path& directory, unsigned threads,
@@ -207,14 +233,18 @@ void LevelRenderer::initialize_gpu(SDL_GPUDevice* device) {
     s.gpu=std::move(scene);
 }
 
-void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,std::uint64_t ticks) {
+void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> view, Shading shading, const SpriteBatch* sprites,std::uint64_t ticks,SceneTiming* timing,std::optional<CameraPose> queries) {
+    SceneTimer timer{timing};
     auto& s=*state_;
     if (!s.gpu) throw std::logic_error("GPU scene is uninitialized");
     auto pose=view.value_or(s.initial_pose);
     const auto scene=s.prepare_scene(pose,shading,sprites,LevelObjects::all,ticks,s.geometry,s.view);
+    timer.mark(&SceneTiming::prepareMs);
     if (!s.gpu->render(target,s.grid,s.workers,scene)) throw std::runtime_error(SDL_GetError());
+    timer.mark(&SceneTiming::renderMs);
     // Interaction, targeting and save playback keep the DOS cone even at wide FOV.
-    if (s.view.tables && !sprites) prepare_targets(pose,shading,ticks);
+    if (s.view.tables && !sprites) prepare_targets(queries.value_or(pose),shading,ticks);
+    timer.mark(&SceneTiming::targetsMs);
 }
 #endif
 }

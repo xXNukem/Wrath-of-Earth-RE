@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <utility>
@@ -73,6 +74,7 @@ void PlaySimulation::clear_controls() {
         hud_->focus_lost();
         hud_->show_cursor(!camera_active());
     }
+    previousView_.reset();
     turn_.reset();
     player_.stop();
 }
@@ -165,7 +167,27 @@ void PlaySimulation::advance(std::uint64_t now) {
     },[&](std::uint16_t ticks){return update(ticks);});
 }
 
+CameraPose PlaySimulation::visual_pose() const {
+    auto current=pose();
+    if (modal() || game_result() || level_.requested_level()) return current;
+    // Keep the instantaneous device delta on both ends of the interval.
+    // Sampling a copy leaves the input stream and journal untouched.
+    auto pending=turn_;
+    const int yaw=camera_active() ? pending.take() : 0;
+    if (previousView_) {
+        const double phase=std::min(1.,(clock_.pending()+clock_.tickFraction())/4.);
+        const auto from=*previousView_;
+        current.x=std::uint32_t(std::llround(from.x+(double(current.x)-from.x)*phase));
+        current.y=std::uint32_t(std::llround(from.y+(double(current.y)-from.y)*phase));
+        const int delta=((current.heading-from.heading+6144)&4095)-2048;
+        current.heading=std::uint16_t((from.heading+std::lround(delta*phase))&4095);
+    }
+    current.heading=std::uint16_t((current.heading+yaw)&4095);
+    return current;
+}
+
 bool PlaySimulation::update(std::uint16_t ticks) {
+    previousView_.reset();
     if (modal()) {
         hud_->advance(ticks);
         if (hud_->result && !result_) finish(*hud_->result);
@@ -207,6 +229,10 @@ bool PlaySimulation::update(std::uint16_t ticks) {
     if (keys_.any({SDL_SCANCODE_LCTRL,SDL_SCANCODE_RCTRL})) fire();
     sample_infrared();
     const bool alternate = player_.right_hand_moves();
+    if (!repositioned) {
+        previousView_=pose();
+        if (camera_active()) previousView_->heading=(previousView_->heading+mouseTurn)&4095;
+    }
     player_.update(repositioned ? MotionInput{} : motion(mouseTurn),ticks,level_,camera_,
                    [this](CameraPose p){ return level_.update_cell(p); });
     if (alternate != player_.right_hand_moves() && level_.onSound) {
@@ -275,6 +301,7 @@ bool PlaySimulation::update_environment(std::uint16_t ticks) {
 bool PlaySimulation::apply_reposition() {
     const auto destination=level_.take_reposition();
     if (!destination) return false;
+    previousView_.reset();
     player_.reposition(*destination);
     targets_={};
     sight_={};
@@ -796,6 +823,7 @@ void PlaySimulation::enter_level(std::uint64_t now) {
         interacting_ = pinned_ = false;
         clear_controls();
     }
+    previousView_.reset();
     clock_.rebase(now);
     targets_={};
     player_.arrive(level_.start_pose());
@@ -857,7 +885,7 @@ InputResult dispatch_control(PlaySimulation& simulation, int physical, bool down
 
 InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& simulation,
                               bool poseTour, float scaleX, float scaleY, const Bindings* bindings,
-                              float sensitivity) {
+                              float sensitivity, bool* showProfile) {
     using vortex::input::PumpStatus;
     InputResult result = InputResult::ready;
     simulation.controls(bindings && bindings->is_modern(), simulation.cursor_active(), simulation.pinned());
@@ -880,6 +908,10 @@ InputResult update_play_input(vortex::input::SDLInput& input, PlaySimulation& si
     }
     controls.key = [&](SDL_Scancode key, bool down) {
         if (result != InputResult::ready) return false;
+        if (showProfile && !poseTour && key == SDL_SCANCODE_F12) {
+            if (down) *showProfile = !*showProfile;
+            return true;
+        }
         if (poseTour && down && key == SDL_SCANCODE_F12 && !simulation.modal() && !simulation.game_result()) {
             result = InputResult::next_pose;
         } else {

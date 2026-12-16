@@ -59,6 +59,16 @@ void queued_input(PlaySimulation& simulation) {
     require(simulation.pose().x>start.x && simulation.pose().heading==4092 && simulation.elapsed_ticks()==4,
           "Queued player motion, repeat policy or pointer scale");
     require(update_play_input(input,simulation)==InputResult::quit,"Escape after tour was consumed");
+    // Finish the interrupted poll cycle before queuing the next frame.
+    require(update_play_input(input,simulation)==InputResult::ready,"Drain tour");
+    bool panel=false;
+    for (bool expected : {true,false}) {
+        push(SDL_SCANCODE_F12,true,19);
+        push(SDL_SCANCODE_F12,true,19,true);
+        push(SDL_SCANCODE_F12,false,19);
+        require(update_play_input(input,simulation,false,1,1,nullptr,1,&panel)==InputResult::ready &&
+                panel==expected,"F12 profile toggle");
+    }
 }
 CameraPose replay(Level& level,const CameraProjection& projection,unsigned frameMS,PlaySession& session,const ItemCatalog& items,const ActorCatalog& actors) {
     PlaySimulation sim({64u<<16,64u<<16,0},level,projection,session,items,actors);
@@ -90,6 +100,47 @@ int main(int argc,char** argv) try {
     const auto items=ItemCatalog::load(archive,dir/"WOE.EXE");
     const auto actors=ActorCatalog::load(dir/"WOE.EXE");
     PlaySession session(dir), other(dir);
+    {
+        PlaySession live(dir);
+        auto map=Level::load(archive,0,lib.size());
+        PlaySimulation motion({64u<<16,64u<<16,4090},map,camera,live,items,actors);
+        motion.reset(0);
+        motion.key(SDL_SCANCODE_LEFT,true);
+        auto prior=motion.pose();
+        auto visual=prior;
+        unsigned repeats=0, visualRepeats=0;
+        for (unsigned frame=1;frame<=144;++frame) {
+            motion.advance(frame*1000000000ull/144);
+            const auto pose=motion.pose();
+            repeats+=same(prior,pose);
+            const auto sample=motion.visual_pose();
+            visualRepeats+=same(visual,sample);
+            require(same(pose,motion.pose()) && ((sample.heading-visual.heading+4096)&4095)<32,
+                    "Visual sample mutated simulation or took the long arc");
+            visual=sample;
+            prior=pose;
+        }
+        std::cout << "144 Hz: ticks=" << motion.elapsed_ticks() << " repeated=" << repeats << " interpolated=" << visualRepeats << '\n';
+        require(visualRepeats<=3,"Repeated visual rotation after initial step");
+        motion.reset(1000000000ull);
+        motion.controls(true,false);
+        const auto still=motion.pose();
+        motion.mouse(9);
+        require(motion.visual_pose().heading==((still.heading-9)&4095) && same(motion.pose(),still),
+                "Immediate mouse preview");
+        require(repeats==80 && motion.elapsed_ticks()==256,"Original fixed-step cadence");
+        motion.advance(1016*ms);
+        require(motion.visual_pose().heading==motion.pose().heading,"Applied mouse delta twice");
+        motion.relocate({64u<<16,64u<<16,0},0);
+        const auto origin=motion.pose();
+        require(same(origin,motion.visual_pose()),"Reposition retained interpolation history");
+        motion.key(SDL_SCANCODE_W,true);
+        motion.advance(24*ms);
+        const auto middle=motion.visual_pose();
+        require(middle.x>origin.x && middle.x<motion.pose().x,"Movement did not interpolate");
+        motion.reset(25*ms);
+        require(same(motion.pose(),motion.visual_pose()),"Focus reset retained old movement");
+    }
     // Both runs advance actors and scripts. Start each from a freshly loaded level.
     auto otherLevel = Level::load(archive, 0, lib.size());
     const auto fast = replay(level, camera, 7, session, items, actors);
