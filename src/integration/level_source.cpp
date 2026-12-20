@@ -13,6 +13,7 @@
 #include <vortex/render/first_person/raycast/grid_traversal.h>
 #include <vortex/world/provider.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -30,6 +31,22 @@ namespace w = vortex::world;
 using Palette = std::array<vortex::Rgb, 256>;
 using Bindings = std::array<w::Id, 256>;
 
+// Both the document and native trials use this material order. A trial
+// only needs the binding table, never the expanded images or the grid.
+template<class Publish>
+Bindings textureBindings(const woe::LevelAssets& assets, Publish publish) {
+    Bindings walls;
+    walls.fill(w::none);
+    w::Id next = 1; // panorama
+    for (std::size_t slot = 0; slot < assets.textures.size(); ++slot) {
+        if (!assets.textures[slot]) continue;
+        next += 2; // floor and ceiling
+        walls.at(slot) = next;
+        publish(slot, next++);
+    }
+    return walls;
+}
+
 struct Tiles {
     Bindings planes{}, ceilings{}, walls{}, stipple{};
     std::array<Bindings, 4> bands{};
@@ -44,10 +61,8 @@ struct Tiles {
         planes.fill(w::none);
         ceilings.fill(w::none);
         stipple.fill(w::none);
-        walls.fill(w::none);
         for (auto& row : bands) row.fill(w::none);
-        for (std::size_t i = 0; i < assets.textures.size(); ++i) {
-            if (!assets.textures[i]) continue;
+        walls = textureBindings(assets, [&](std::size_t i, w::Id expected) {
             const auto* pixels = assets.textures[i]->indices.data();
             const auto label = std::to_string(i);
             planes.at(i) = level.addMaterial("Tile " + label,
@@ -56,10 +71,11 @@ struct Tiles {
             ceilings.at(i) = level.addMaterial("Ceiling " + label, level.images.back().rgb);
             level.images.back().opacity.assign(pixels, pixels + 64 * 64);
             std::vector<std::uint8_t> mask;
-            walls.at(i) = level.addMaterial("Wall " + label,
+            const auto wall = level.addMaterial("Wall " + label,
                 vortex::expandIndexedTexture(pixels, 64, 64, 64, 1, 64, 64, palette, &mask));
+            if (wall != expected) throw std::logic_error("Wall binding order changed");
             level.images.back().opacity = std::move(mask);
-        }
+        });
     }
 
     w::Id panel(w::Level& level, const woe::LevelAssets& assets, const Palette& palette, std::size_t i) {
@@ -184,17 +200,27 @@ public:
     explicit Source(std::filesystem::path directory) : directory_(std::move(directory)) {}
     std::size_t count() const override { return woe::LevelData::level_count; }
     std::string title(w::Id index) const override { return "Level " + std::to_string(index); }
+    w::LightProfile lighting() const override {
+        return {"A0 driver shade selectors, A5 infrared. Trial uses fixed palette rows.",1,1,false,0};
+    }
     std::filesystem::path prepare(w::Trial& trial) const override {
         if (trial.ordinal>=count()) throw std::out_of_range("Unknown level");
         auto assets=woe::LevelAssets::load(directory_,unsigned(trial.ordinal));
-        for (auto& e:trial.changes) if (e.kind==w::Change::surface) {
+        const auto walls=textureBindings(assets, [](std::size_t, w::Id) {});
+        auto edits=trial.changes;
+        for (auto& e:edits) if (e.kind==w::Change::surface) {
             if (e.values[0]) throw std::invalid_argument("Use A3 for cell appearance");
-            const auto world=read(trial.ordinal);
-            const auto& name=world.materials.at(e.slot).name;
-            if (name.substr(0,5)!="Wall ") throw std::invalid_argument("Select a wall texture");
-            e.slot=std::stoul(name.substr(5));
+            const auto slot=std::find(walls.begin(),walls.end(),e.slot);
+            if (e.slot==w::none || slot==walls.end()) throw std::invalid_argument("Select a wall texture");
+            e.slot=static_cast<std::size_t>(slot-walls.begin());
         }
-        woe::apply_trial(assets,trial);
+        trial.changes.swap(edits);
+        try {
+            woe::apply_trial(assets,trial);
+        } catch (...) {
+            trial.changes.swap(edits);
+            throw;
+        }
         return std::filesystem::u8path(VORTEX_GAME_EXECUTABLE);
     }
     w::Level read(w::Id index) const override {

@@ -532,3 +532,6 @@ if(BUILD_TESTING AND EXISTS "${PROJECT_SOURCE_DIR}/original/WOE.RSC" AND
     set_tests_properties(woe_catalog PROPERTIES FAIL_REGULAR_EXPRESSION
         "boundaries=0 |entities=0 |images=0 |texels=0 ")
 endif()
+
+vortex_record_product(WrathOfEarthRE Vortex::CPU Vortex::GPU
+    Vortex::Audio Vortex::PresentationSDL Vortex::AudioSDL Vortex::InputSDL)

@@ -7,6 +7,7 @@ namespace woe {
 void Level::apply_trial(const vortex::world::Trial& trial) {
     using C=vortex::world::Change;
     if (number()!=trial.ordinal || script_) throw std::invalid_argument("Trial must precede level activation");
+    exposure_=trial.exposure;
     auto panels=doors.panels();
     std::map<std::size_t,unsigned> phases;
     for (const auto& change:trial.changes) {

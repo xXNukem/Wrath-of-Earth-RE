@@ -190,6 +190,9 @@ std::uint8_t Level::ambient_light(unsigned x,unsigned y) const {
 }
 
 std::uint8_t Level::scene_light(unsigned x,unsigned y) const {
+    // The alternate trial uses the sixteen fixed palette selectors.
+    if (!exposure_.pixels().empty())
+        return std::uint8_t(16+(255-exposure_.sampleWorld(x+.5,y+.5))*15/255);
     if (!lighting_) return ambient_light(x,y);
     if (!projectileLight_.current(projectiles.revision())) prepare_lighting();
     return lighting_->selector(projectileLight_.sample(x,y,[&]{return attribute(x,y,0);}));

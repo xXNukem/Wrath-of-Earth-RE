@@ -125,6 +125,7 @@ private:
     std::uint8_t actorCycleTicks_{};
     unsigned scriptTicks_{};
     vortex::Countdown useWait_;
+    vortex::IndexedLightField exposure_;
     std::shared_ptr<const CombatLighting> lighting_;
     mutable vortex::IndexedLightField projectileLight_;
     std::vector<int> occupants_;

@@ -9,13 +9,13 @@ function(woe_add_vortex)
     if(NOT FETCHCONTENT_SOURCE_DIR_VORTEX AND EXISTS "${PROJECT_SOURCE_DIR}/../VortexEngine/include/vortex/world/level.h")
         get_filename_component(FETCHCONTENT_SOURCE_DIR_VORTEX "${PROJECT_SOURCE_DIR}/../VortexEngine" ABSOLUTE)
     endif()
-    # The historical pin lacks the inspection API. Avoid fetching an incompatible checkout.
+    # The local revision may be unpublished. Require an explicit or sibling checkout.
     if(NOT EXISTS "${FETCHCONTENT_SOURCE_DIR_VORTEX}/include/vortex/world/level.h")
         message(FATAL_ERROR "ARCH-022 Vortex required. Set FETCHCONTENT_SOURCE_DIR_VORTEX to the canonical checkout.")
     endif()
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG 0b132b4e2a8f59046b71139a8c2f87bba4828381
+        GIT_TAG 18a547ec5e1daf4bf317df7328903c8f5c5f7731
     )
     FetchContent_MakeAvailable(vortex)
     if(VORTEX_ENABLE_FM AND NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/audio/fm.h")

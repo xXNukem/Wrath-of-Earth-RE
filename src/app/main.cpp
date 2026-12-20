@@ -214,6 +214,8 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 }
                 const bool gpuSelected = prefs.gpu;
                 video.start(next->level,prefs,options.reference_video());
+                if (trial && options.gpu && !video.gpu())
+                    throw VideoError("Requested GPU scene is unavailable");
                 if (!options.direct && gpuSelected && !video.gpu()) warnFallback();
                 if (attract) demo.emplace(archive);
                 if (loading) simulation.attach_audio(sounds,music);
@@ -375,7 +377,12 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 return video.verify_gpu_frame() ? 0 : 2;
             }
 #endif
-            if (trial && !announced) { trial->presented(); announced=true; }
+            if (trial && !announced) {
+                if (trial->capture) SDL_Log("Trial pose x=%u y=%u heading=%u",
+                    unsigned(pose.x),unsigned(pose.y),unsigned(pose.heading));
+                trial->presented();
+                announced=true;
+            }
             options.capture = nullptr;
             game->published(level.frame.retainedBase(),drewUseHand);
             if (menu && !demo) game->journal.append({SessionEvent::Kind::frame,0,int(level.frame.retainedBase()),int(drewUseHand)});
@@ -397,12 +404,15 @@ int main(int argc, char** argv) {
     int result = 1;
     Preferences prefs;
     std::optional<Diagnostics> diagnostics;
-    if (argc==3 && std::string(argv[1])=="--vortex-play") {
+    const bool gpuTrial=argc==4 && std::string(argv[3])=="--gpu";
+    if ((argc==3 || gpuTrial) && std::string(argv[1])=="--vortex-play") {
         try {
             vortex::world::TrialSession trial(fs::u8path(argv[2]));
             LaunchOptions options;
             options.direct=true;
             options.startLevel=unsigned(trial.input.ordinal);
+            prefs.gpu=options.gpu=gpuTrial;
+            prefs.automatic=false;
             const auto image=(trial.directory/"frame.bmp").u8string();
             if (trial.capture) { options.singleFrame=true; options.capture=image.c_str(); }
             if (!SDL_Init(SDL_INIT_VIDEO)) throw std::runtime_error(SDL_GetError());
