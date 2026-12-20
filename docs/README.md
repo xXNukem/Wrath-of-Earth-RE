@@ -85,3 +85,5 @@ Original executables, resources, extracted assets and raw reverse
 engineering databases are not distributed with this project.
 
 See [temporary level sessions](integration/level-sessions.md) for the optional ARCH-022 provider hook, ownership and replay checks.
+
+See [Image selection and portable sequences](integration/image-cycles.md) for panel state, ground items, decorative cycles and door import.

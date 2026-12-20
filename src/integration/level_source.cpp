@@ -8,6 +8,7 @@
 #include "resources/sprites.h"
 #include "world/doors.h"
 
+#include <vortex/core/animation.h>
 #include <vortex/core/graphics/texture.h>
 #include <vortex/core/math/constants.h>
 #include <vortex/render/first_person/raycast/grid_traversal.h>
@@ -20,6 +21,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -171,16 +173,41 @@ void objects(w::Level& level, const woe::LevelAssets& assets, const Palette& pal
     const auto common = sprites(level, palette, assets.commonBank->sprites);
     const auto& instances = native.instances();
     const auto position = [](const auto& obj) { return vortex::Point{obj.x() / 65536., obj.y() / 65536.}; };
+    // Describe only deterministic cycles whose initial material has an
+    // unambiguous meaning. Keep the original material and entity indices.
+    // Preview uses the nominal IRQ interval. Gameplay consumes sampled ticks.
+    std::set<w::Id> blocked;
+    const auto publish=[&](w::Id first,unsigned count,unsigned phase) {
+        const auto id=first+phase;
+        if (count<=1 || phase>=count || first>=level.materials.size() ||
+            count>level.materials.size()-first) {
+            blocked.insert(id);
+            return;
+        }
+        namespace a=vortex::animation;
+        constexpr double rate=1193182./(4659.*woe::Level::animation_interval);
+        const auto delay=a::interval(rate);
+        std::vector<a::Frame> frames;
+        frames.reserve(count);
+        for (unsigned step=0;step<count;++step)
+            frames.push_back({a::Id(first+a::tickFrame(step,count,1,phase)),delay});
+        const auto found=level.animations.find(id);
+        if (found==level.animations.end()) level.animations.emplace(id,a::Clip(std::move(frames)));
+        else if (found->second.frames()!=frames) blocked.insert(id);
+    };
     for (const auto& obj : instances.cells) {
         const auto image = base + obj.image();
         level.entities.push_back({"Placement", position(obj), 0, 0, w::none, image < common ? image : w::none,
             {{"base", obj.base()}, {"phase", obj.group()}, {"frames", obj.frame_count()}}});
+        if (obj.animated() && !obj.random_frame()) publish(base+obj.base(),obj.frame_count(),obj.group());
+        else blocked.insert(image);
         if (obj.animated())
             level.dynamics.push_back({"Animation", position(obj), 0, w::none, level.entities.size() - 1});
     }
     for (const auto& actor : instances.entities) {
         const auto frames = actor.current_frames();
         const auto image = base + frames.first + actor.group();
+        blocked.insert(image);
         const double heading = (actor.orientation() + 2) * vortex::math::pi / 4;
         level.entities.push_back({"Actor", position(actor), 0, heading, w::none, image < common ? image : w::none,
             {{"base", actor.base()}, {"phase", actor.group()}, {"orientation", actor.orientation()},
@@ -190,9 +217,11 @@ void objects(w::Level& level, const woe::LevelAssets& assets, const Palette& pal
     for (const auto& obj : instances.ground) {
         const auto& item = assets.items.items.at(obj.id());
         const auto image = common + item.spriteBase + item.initialPhase;
+        publish(common+item.spriteBase,item.frameCount,item.initialPhase);
         level.entities.push_back({"Item", position(obj), 0, 0, w::none,
             image < level.materials.size() ? image : w::none, {{"item", obj.id()}}});
     }
+    for (auto id:blocked) level.animations.erase(id);
 }
 
 class Source final : public w::LevelSource {

@@ -64,6 +64,9 @@ void profile_panel(woe::Video& video) {
     require(rect.x==after.x && rect.y==after.y && rect.w==after.w && rect.h==after.h,"Panel changed viewport");
     const auto frame=vortex::presentation::readFrame(renderer,SDL_PIXELFORMAT_RGBA32,nullptr);
     check(bool(frame));
+    // Readback leaves a drawable acquired. Finish the diagnostic frame before
+    // the resize tests change its extent, even on a CPU scene with Metal output.
+    check(SDL_RenderPresent(renderer));
     // At the initial 640x480 output each line has its own nine-pixel band.
     if (frame->w==640 && frame->h==480) {
         for (int line=0;line<6;++line) {

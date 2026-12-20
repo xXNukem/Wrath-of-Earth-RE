@@ -2,7 +2,7 @@
 #include "resources/item_catalog.h"
 #include "world/level.h"
 
-#include <vortex/core/frame_sequence.h>
+#include <vortex/core/animation.h>
 #include <vortex/core/geometry/neighborhood.h>
 
 #include <cstdint>
@@ -42,8 +42,7 @@ SpriteBatch LevelSprites::visible(const VisitedCells& visited, const Level& leve
         const auto x=object.raw[1], y=object.raw[2];
         if (!seen(x,y)) continue;
         const auto& item=items.items.at(object.id());
-        const vortex::FrameSequence cycle{item.frameCount,vortex::Playback::loop};
-        const auto phase=std::uint8_t(cycle.sample(steps+item.initialPhase).frame);
+        const auto phase=std::uint8_t(vortex::animation::tickFrame(steps,item.frameCount,1,item.initialPhase));
         visible_.push_back({object.x(),object.y(),std::uint16_t(commonBase_+item.spriteBase),
                             phase,{},{},false,{}});
     }

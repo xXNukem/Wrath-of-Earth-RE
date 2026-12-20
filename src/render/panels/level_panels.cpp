@@ -1,5 +1,6 @@
 #include "render/panels/level_panels.h"
 
+#include <vortex/core/animation.h>
 #include <algorithm>
 #include <cstddef>
 #include <cstdlib>
@@ -13,7 +14,7 @@ std::optional<unsigned> panel_slot(const LevelAssets& assets, std::size_t index)
     const auto mode = record.raw[3] & 63;
     if (mode == 6) return {};
     // Mode 4 (3FE3h) addresses a full texture every four travel units.
-    return record.slot() + (mode == 4 ? (assets.level.doors.state(index).value_or(0) & 31) / 4 : 0);
+    return record.slot() + (mode == 4 ? vortex::animation::tickFrame(assets.level.doors.state(index).value_or(0) & 31,8,4) : 0);
 }
 
 namespace {
