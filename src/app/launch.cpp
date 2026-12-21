@@ -1,6 +1,7 @@
 #include "app/launch.h"
 #include "app/test_poses.h"
 
+#include <filesystem>
 #include <stdexcept>
 #include <string_view>
 
@@ -32,6 +33,18 @@ LaunchOptions parse_arguments(int argc, char** argv) {
             options.audition = unsigned(track.front() - '0');
         }
 #endif
+        else if (arg == "--lighting" && i + 1 < argc) {
+            const std::string_view mode(argv[++i]);
+            if (mode != "original" && mode != "vortex")
+                throw std::invalid_argument("Expected --lighting original or vortex");
+            options.dynamicLighting = mode == "vortex";
+        }
+        else if (arg == "--lighting-profile" && i + 1 < argc) {
+            if (!options.lightingProfile.empty() || !argv[i + 1][0] ||
+                std::string_view(argv[i + 1]).substr(0, 2) == "--")
+                throw std::invalid_argument("Expected one lighting profile path");
+            options.lightingProfile = std::filesystem::u8path(argv[++i]);
+        }
         else if (arg == "--gpu") options.gpu = true;
 #ifdef _WIN32
         else if (arg == "--diagnose-gpu") {
@@ -63,6 +76,7 @@ LaunchOptions parse_arguments(int argc, char** argv) {
         } else if (arg == "--pose" && i + 1 < argc) {
             const std::string_view name(argv[++i]);
             options.direct = true;
+            options.lightingProbe = name == "vdl-probe";
             options.poses = woe::test_poses(name);
             options.startLevel = pose_level(name);
             if (options.poses.empty() && name != "initial") throw std::invalid_argument("Unknown test pose");
@@ -72,10 +86,11 @@ LaunchOptions parse_arguments(int argc, char** argv) {
             throw std::invalid_argument(
                 "Usage: WrathOfEarthRE [--replay 000-mentor|000-actor-door|000-cards|002-explosions|"
                 "003-exit|003-alt|00B-final|005-impact|005-defeat|005-module|005-weapons|005-salvo|"
-                "009-medipack|009-artifact] [--pose initial|rad-out|subducator|alien-key|drift-008|"
+                "009-medipack|009-artifact] [--pose initial|blackout|vdl-author|rad-out|subducator|alien-key|drift-008|"
                 "mine-entrance|79.5,3.5|25.5,19.5|door-vertical|door-lateral|switch|field|controls] "
                 "[--scale 1..5] [--serial] [--world-only] [--automap] [--unshaded] [--gpu] "
-                "[--profile-video] [--intro] [--no-music] [--no-effects] "
+                "[--lighting original|vortex] [--lighting-profile file.vlight] [--profile-video] "
+                "[--intro] [--no-music] [--no-effects] "
 #ifdef _WIN32
                 "[--diagnose-gpu] "
 #endif
@@ -85,7 +100,7 @@ LaunchOptions parse_arguments(int argc, char** argv) {
                 "[--smoke-test [--briefing-page 1|2]] [--capture file.bmp]");
         }
     }
-    if (options.diagnoseGpu && argc != (options.gpu ? 3 : 2))
+    if (options.diagnoseGpu && argc != (options.gpu ? 3 : 2) + (options.dynamicLighting ? 2 : 0))
         throw std::invalid_argument("Usage: WrathOfEarthRE --diagnose-gpu [--gpu]");
     if (options.audition && (!options.music || options.singleFrame))
         throw std::invalid_argument("Music audition requires real-time music playback");

@@ -59,6 +59,9 @@ WeaponPieces first_person_weapon(const HudResources& hud,const HudReadouts& stat
         const int x=frame ? anchor(220) : std::min(width/2+31,portrait-int(bank[28].width));
         pieces[2]={&bank[28],x,wrist(state.rightHandMoves?movingY:135),false,body};
     }
+    if (!infrared)
+        for (auto i : {0, 2, 3})
+            pieces[i].gain = state.weaponGain;
     return pieces;
 }
 }

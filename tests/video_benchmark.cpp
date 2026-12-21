@@ -40,6 +40,7 @@ woe::CameraPose sample(woe::CameraPose start, const std::string& motion, int fra
 void measure(const std::filesystem::path& directory, const Run& run) {
     const bool gpu = run.backend == "gpu";
     woe::VideoSettings settings;
+    settings.dynamicLighting = SDL_GetHintBoolean("WOE_BENCH_VDL", false);
     settings.aspect = 3;
     settings.fov = 100;
     settings.helmetFrame = false;
@@ -68,7 +69,7 @@ void measure(const std::filesystem::path& directory, const Run& run) {
         check(SDL_FlushRenderer(video.renderer()));
         if (device) check(SDL_WaitForGPUIdle(device));
     };
-    double events=0, sync=0, prepare=0, render=0, targets=0, overlay=0, present=0;
+    double lighting=0, events=0, sync=0, prepare=0, render=0, targets=0, overlay=0, present=0;
     struct Peak {
         int index{};
         double ms{}, events{}, flush{}, overlay{}, present{};
@@ -113,6 +114,7 @@ void measure(const std::filesystem::path& directory, const Run& run) {
             peak={i,samples.back(),(t1-t0)*1e-6,(t2-t1)*1e-6,(t4-t3)*1e-6,(end-t4)*1e-6,time};
         events += (t1-t0)*1e-6;
         sync += (t2-t1)*1e-6;
+        lighting += time.lightingMs;
         prepare += time.prepareMs;
         render += time.renderMs;
         targets += time.targetsMs;
@@ -155,6 +157,7 @@ void measure(const std::filesystem::path& directory, const Run& run) {
               << ',' << render/n << ',' << targets/n << ',' << overlay/n << ',' << present/n
               << ',' << (end-tail)*1e-6 << ','
               << (gpuStart>=0 && gpuEnd>gpuStart ? (gpuEnd-gpuStart)/n : -1) << ',' << digest.value << std::endl;
+    std::cerr << "VDL=" << settings.dynamicLighting << " lightingMs=" << lighting/n << '\n';
 }
 }
 

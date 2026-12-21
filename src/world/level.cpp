@@ -132,6 +132,7 @@ void Level::advance_mines(CameraPose player) {
                 ++it;
                 continue;
             }
+            projectiles.mine_flash(mine.x(), mine.y());
             instances_.entities[occupant].raw[0x15] = 0;
         } else if (mine.id() == 0x20 && occupant >= 0) {
             auto& actor = instances_.entities[occupant];

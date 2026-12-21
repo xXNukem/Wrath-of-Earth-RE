@@ -1,8 +1,11 @@
 #include "render/level_assets.h"
+#include "render/lighting/profile.h"
+#include "render/lighting/scene.h"
+#include "render/sprites/level_sprites.h"
 #include "integration/play_trial.h"
 #include "geometry/viewport.h"
 #include "render/panels/level_panels.h"
-#include "render/walls/primary_walls.h"
+#include "render/world_faces.h"
 #include "resources/hud_bank.h"
 #include "resources/level_data.h"
 #include "resources/sprites.h"
@@ -37,14 +40,10 @@ using Bindings = std::array<w::Id, 256>;
 // only needs the binding table, never the expanded images or the grid.
 template<class Publish>
 Bindings textureBindings(const woe::LevelAssets& assets, Publish publish) {
-    Bindings walls;
-    walls.fill(w::none);
-    w::Id next = 1; // panorama
-    for (std::size_t slot = 0; slot < assets.textures.size(); ++slot) {
-        if (!assets.textures[slot]) continue;
-        next += 2; // floor and ceiling
-        walls.at(slot) = next;
-        publish(slot, next++);
+    auto walls = woe::vdl::wall_bindings(assets);
+    for (std::size_t slot = 0; slot < walls.size(); ++slot) {
+        if (walls[slot]) publish(slot, walls[slot]);
+        else walls[slot] = w::none;
     }
     return walls;
 }
@@ -72,11 +71,17 @@ struct Tiles {
             // Ceiling and shaded wall zeroes reveal the panorama or geometry behind.
             ceilings.at(i) = level.addMaterial("Ceiling " + label, level.images.back().rgb);
             level.images.back().opacity.assign(pixels, pixels + 64 * 64);
+            const auto& emission = assets.textures[i]->emission;
+            level.images.back().emission = emission;
             std::vector<std::uint8_t> mask;
             const auto wall = level.addMaterial("Wall " + label,
                 vortex::expandIndexedTexture(pixels, 64, 64, 64, 1, 64, 64, palette, &mask));
             if (wall != expected) throw std::logic_error("Wall binding order changed");
             level.images.back().opacity = std::move(mask);
+            if (!emission.empty()) {
+                const vortex::IndexedTextureSource source{emission.data(), emission.size(), 64, 64, 64, 1};
+                source.expand(palette, 64, 64, &level.images.back().emission);
+            }
         });
     }
 
@@ -114,30 +119,25 @@ void grid(w::Level& level, const woe::LevelAssets& assets, Tiles& tiles, const P
     for (unsigned i = 0; i < 10; ++i)
         grid.channels.push_back({"A" + std::to_string(i), std::vector<std::uint8_t>(grid.cells.size())});
     const auto& native = assets.level;
-    constexpr unsigned faces[]{vortex::gridMinY, vortex::gridMinX, vortex::gridMaxY, vortex::gridMaxX};
     for (unsigned i = 0; i < grid.cells.size(); ++i) {
         auto& cell = grid.cells[i];
         for (unsigned j = 0; j < grid.channels.size(); ++j)
             grid.channels[j].samples[i] = native.attribute(i % 128, i / 128, j);
         const auto attribute = [&](unsigned j) { return grid.channels[j].samples[i]; };
         const auto kind = attribute(4);
-        const auto shape = woe::cell_shape(kind);
-        if (shape) cell.shape = *shape == vortex::first_person::GridCellShape::full
-                                   ? vortex::CellShape::full : vortex::CellShape::inset;
+        cell.shape = woe::footprint(kind);
         cell.space.floor = tiles.planes[attribute(1)];
         cell.space.ceiling = tiles.ceilings[attribute(2)];
         for (unsigned side = 0; side < 4; ++side) {
-            if (shape) {
-                const auto slot = woe::primary_wall_slot(native, kind, attribute(3), faces[side]);
+            if (cell.shape != vortex::CellShape::empty) {
+                const auto slot = woe::primary_wall_slot(native, kind, attribute(3), woe::grid_faces[side]);
                 if (slot >= 0 && unsigned(slot) < tiles.walls.size()) cell.walls[side] = tiles.walls[slot];
             }
             if (attribute(6) & 1) {
-                const auto block = native.secondary_material(attribute(8), woe::face_offset(faces[side]));
+                const auto block = native.secondary_material(attribute(8), woe::face_offset(woe::grid_faces[side]));
                 cell.secondary[side] = tiles.band(level, assets, palette, block);
                 // The native transition exposes the strip on entry from open sky.
-                constexpr int dx[]{0,-1,0,1}, dy[]{-1,0,1,0};
-                const int x = int(i % 128) + dx[side], y = int(i / 128) + dy[side];
-                if (x < 0 || y < 0 || x >= 128 || y >= 128 || native.attribute(x,y,2))
+                if (!woe::exposed_band(native, i%128, i/128, side))
                     cell.secondaryMask &= ~(1u << side);
             }
         }
@@ -315,7 +315,14 @@ public:
                 }
             }
         }
+        const auto firstSprite = level.images.size();
         objects(level, assets, palette);
+        const woe::LevelSprites sprites(assets.level, assets.commonBank->sprites);
+        woe::vdl::Scene scene(assets, sprites.bank());
+        level.lighting = scene.publish();
+        const auto& masks = scene.sprite_masks();
+        for (std::size_t i = 0; i < masks.size(); ++i)
+            level.images.at(firstSprite + i).emission = masks[i];
         return level;
     }
 

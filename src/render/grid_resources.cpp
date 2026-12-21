@@ -20,7 +20,8 @@ vortex::IndexedLighting GridResources::lighting(const ShadeTables& tables, Shadi
 
 vortex::IndexedMaterial GridResources::image(const void* context,unsigned slot) {
     const auto& textures=static_cast<const GridResources*>(context)->textures;
-    return {require_texture(textures,slot).indices.data(),64,64,nullptr};
+    const auto& image = require_texture(textures, slot);
+    return {image.indices.data(), 64, 64, nullptr, nullptr, -1, false, image.mask()};
 }
 
 vortex::first_person::GridWallStyle GridResources::walls(Shading shading) {

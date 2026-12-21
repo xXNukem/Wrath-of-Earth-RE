@@ -46,6 +46,10 @@ public:
     Projectiles projectiles;
     void bind_lighting(std::shared_ptr<const CombatLighting> lighting) { lighting_=std::move(lighting); projectileLight_.clear(); }
     void prepare_lighting() const;
+    std::uint64_t ambient_revision() const { return ambientRevision_; }
+    std::uint64_t geometry_revision() const { return geometryRevision_; }
+    std::uint64_t material_revision() const { return materialRevision_; }
+    bool trial_exposure() const { return !exposure_.pixels().empty(); }
     std::uint8_t scene_light(unsigned x,unsigned y) const;
     std::uint8_t ambient_light(unsigned x,unsigned y) const;
     // Delivered synchronously in DOS order. Handlers may update victims; pool and level replacement follow dispatch.
@@ -125,6 +129,7 @@ private:
     std::uint8_t actorCycleTicks_{};
     unsigned scriptTicks_{};
     vortex::Countdown useWait_;
+    std::uint64_t geometryRevision_{}, materialRevision_{}, ambientRevision_{};
     vortex::IndexedLightField exposure_;
     std::shared_ptr<const CombatLighting> lighting_;
     mutable vortex::IndexedLightField projectileLight_;

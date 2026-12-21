@@ -14,6 +14,7 @@
 #include "app/video_profile.h"
 #include "geometry/viewport.h"
 #include "localization/catalog.h"
+#include "render/lighting/scene.h"
 #include "resources/music.h"
 #include "resources/rsc_archive.h"
 #include "resources/sound.h"
@@ -68,6 +69,7 @@ bool update_hud(woe::Helmet& helmet, woe::PlayLevel& level, woe::HudReadouts& st
     auto& hud = level.hud ? level.hud->state : still;
     hud.contact = level.scene.hud_contact();
     hud.shades = &level.assets.shade_tables;
+    hud.weaponGain = level.scene.weapon_gain();
     hud.rightHandMoves = simulation.movement().right_hand_moves();
     hud.sceneRowOffset = simulation.scene_row_offset();
 
@@ -202,6 +204,14 @@ int run(woe::LaunchOptions options, woe::Preferences& prefs, const std::filesyst
                 const int viewScale=video.view().tables ? 1 : video.view().scale;
                 auto next = std::make_unique<Campaign>(original,difficulty,attract ? 2 : options.startLevel,
                     start,options.threads,viewScale,helmet ? &*helmet : nullptr,trial?&trial->input:nullptr);
+                next->level.assets.lightingProfile = options.lightingProfile;
+                next->level.set_dynamic_lighting(prefs.dynamicLighting);
+                if (options.lightingProbe && prefs.dynamicLighting) {
+                    vdl::Diagnostics probe;
+                    probe.ambient = probe.sky = probe.fixtures = probe.combat = false;
+                    probe.testSource = true;
+                    next->level.scene.inspect_lighting(probe);
+                }
                 auto& simulation = next->level.simulation;
                 if (!loading) simulation.attach_audio(sounds,music);
                 if (helmet && (!options.singleFrame || options.briefingPage))
@@ -445,6 +455,10 @@ int main(int argc, char** argv) {
             if (options.explicitScale) prefs.scale = options.scale;
         }
 
+        if (options.dynamicLighting) {
+            prefs.savedLighting = prefs.dynamicLighting;
+            prefs.dynamicLighting = *options.dynamicLighting;
+        }
         const auto* base = SDL_GetBasePath();
         if (!base) fail("SDL_GetBasePath");
         fs::path development;

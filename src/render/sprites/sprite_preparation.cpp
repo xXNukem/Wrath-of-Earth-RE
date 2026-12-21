@@ -18,7 +18,7 @@ vortex::sprites::IndexedActorBatch actor_batch(const vortex::sprites::Bank& bank
     return {bank,sprites.size(),{pose.heading,4096,8,256},[&sprites](std::size_t i) {
         const auto& s=sprites[i];
         return vortex::sprites::IndexedActor{{s.x,s.y,s.base,s.group,s.orientation},s.light,s.live_table,
-            s.alternate ? std::optional<std::uint8_t>{255} : std::nullopt};
+            s.alternate ? std::optional<std::uint8_t>{255} : std::nullopt, s.live_table.has_value()};
     }};
 }
 }

@@ -2,6 +2,10 @@
 
 ## Current milestone
 
+[WOE-VDL-003](lighting/continuous.md) replaces the stepped base only in the opt-in RGB path. The shared field now reconstructs ambient joints. Indexed receivers follow subcell anchors. The editor and game share [partial lighting profiles](lighting/profiles.md). Matched open edges and synthetic subdivision tests establish a limited continuity result. Occluder-adjacent seams and Windows presentation remain separate validation questions. No new interpretation of DOS executable fields is implied.
+
+[WOE-VDL-002](lighting/overview.md) extends the optional VDL-001 indexed RGB path with calibrated ambient and sky, openings, local diffuse transfer, emissive texels, held-object response and [combat lighting](lighting/combat.md). Original remains the default. CPU and Metal passed the [local validation](lighting/validation.md). The [camera survey](lighting/level-review.md) covers the initial level geometry. Native Windows verification, exhaustive scripted states and the [dense-scene cost target](lighting/performance.md) remain open.
+
 [WOE-FIX-001–004](integration/issues.md) covers adjacent DOS files, startup diagnostics, physical output aspect and live video settings. [WOE-FIX-003](integration/issues.md#woe-fix-003) confirmed that the Windows beta DLL lacked Vulkan and reproduced a failed automatic selection under Wine. Native Direct3D 12, Vulkan and Auto tests and performance measurements remain open.
 
 [WOE-MODERN-001G](integration/modern-001.md#woe-modern-001g) restores 616 cyclic placements and 50 random placements. The [DOS cell pass](original/woe-rsc.md#cell-animation) consumes the shared random table even off screen. Timed probes match all records in 000 and 002 and two views of 000. The later [demo trajectory](systems/menus.md) still diverges. Historical replays retain the old random consumption.

@@ -18,6 +18,10 @@ struct SDL_GPUDevice;
 struct SDL_GPUTexture;
 
 namespace woe {
+namespace vdl {
+class Scene;
+struct Diagnostics;
+}
 struct LevelAssets;
 struct LevelContents;
 struct SpriteBatch;
@@ -26,8 +30,9 @@ enum class LevelObjects { all, sprites_only };
 struct SightCandidate;
 // Durations on the calling thread, including waits. On GPU renderMs
 // includes plane preparation and command submission, not device execution.
+// lightingMs is the optional scene lighting update within prepareMs.
 struct SceneTiming {
-    double prepareMs{}, renderMs{}, targetsMs{};
+    double prepareMs{}, renderMs{}, targetsMs{}, lightingMs{};
 };
 
 class LevelRenderer {
@@ -38,6 +43,10 @@ public:
     ~LevelRenderer();
     unsigned threads() const;
     void configure(Viewport);
+    void set_dynamic_lighting(bool enabled);
+    const vdl::Scene* lighting_scene() const;
+    void inspect_lighting(const vdl::Diagnostics&);
+    std::uint32_t weapon_gain() const;
     void prepare_level(const LevelContents& next);
     std::optional<HudContact> hud_contact() const;
     const SonarCells& sonar_visibility(CameraPose);

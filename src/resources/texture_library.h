@@ -11,6 +11,8 @@ namespace woe {
 
 struct IndexedTexture {
     std::array<std::uint8_t, 64 * 64> indices;
+    std::vector<std::uint8_t> emission{};
+    const std::uint8_t* mask() const { return emission.empty() ? nullptr : emission.data(); }
     std::uint8_t wall(unsigned column, unsigned row) const;
     std::uint8_t plane(std::uint16_t si, std::uint16_t di) const;
 };

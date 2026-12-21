@@ -218,6 +218,7 @@ bool PlaySimulation::update(std::uint16_t ticks) {
     const bool repositioned=apply_reposition();
     if (level_.requested_level()) return false;
     elapsedTicks_ += ticks;
+    level_.projectiles.advance_clock(ticks);
     submit(level_.take_hud_commands());
     if (result_) return false;
     if (hud_) {

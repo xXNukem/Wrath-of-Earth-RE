@@ -2,7 +2,7 @@
 
 En el menú principal o en pausa, abre **Opciones → Idioma**. Si la interfaz está en inglés, entra en **Game Options → Language**. Selecciona **Español** o **English** y confirma. Cambiar a español activa los subtítulos y cambiar a inglés los desactiva. Puedes cambiar esa opción por separado. Sal de Opciones para guardar la elección. Los textos propios de la escena siguen visibles aunque desactives la banda de subtítulos.
 
-El arranque normal consulta la primera lengua de SDL. El código `es` selecciona español en cualquier región. Las [preferencias WOE4](../systems/menus.md#preferencias-nativas) tienen prioridad. Los diagnósticos directos siguen en inglés para reproducir los resultados de DOS. La partida conserva su nombre y su diario de eventos al cambiar de idioma.
+El arranque normal consulta la primera lengua de SDL. El código `es` selecciona español en cualquier región. Las [preferencias WOE5](../systems/menus.md#preferencias-nativas) tienen prioridad. Los diagnósticos directos siguen en inglés para reproducir los resultados de DOS. La partida conserva su nombre y su diario de eventos al cambiar de idioma.
 
 ## Inventario comprobado
 

@@ -30,6 +30,8 @@ void preferences(const Path& file) {
     Preferences p;
     require(p.bindings.valid() && p.bindings.action(SDL_SCANCODE_F10)==SDL_SCANCODE_BACKSPACE &&
             p.bindings.action(SDL_SCANCODE_F11)==SDL_SCANCODE_F10,"DOS pause and native music keys");
+    require(!p.dynamicLighting,"Lighting must be opt-in");
+    p.dynamicLighting=true;
     p.scale = 5;
     p.gpu = p.fullscreen = true;
     p.female = true;
@@ -54,6 +56,22 @@ void preferences(const Path& file) {
     require(q.active().instrument(SDL_SCANCODE_W,HudMode::inventory) == SDL_SCANCODE_LEFT &&
             q.active().instrument(SDL_SCANCODE_W,HudMode::automap) == SDL_SCANCODE_LEFT &&
             q.active().action(SDL_SCANCODE_Z) == SDL_SCANCODE_W, "Lost instrument assignments");
+    q.savedLighting=true;
+    q.dynamicLighting=false;
+    q.store(file);
+    require(q.load(file) && q.dynamicLighting,"CLI preview leaked into preferences");
+    std::ifstream input(file);
+    std::vector<std::string> lines;
+    for (std::string line;std::getline(input,line);) lines.push_back(line);
+    input.close();
+    lines.front()[3]='4';
+    lines.pop_back();
+    {
+        std::ofstream old(file);
+        for (const auto& line:lines) old << line << '\n';
+    }
+    require(q.load(file) && !q.dynamicLighting && q.active().code(0)==SDL_SCANCODE_Z &&
+            q.active().instrument(SDL_SCANCODE_W,HudMode::automap)==SDL_SCANCODE_LEFT,"WOE4 migration");
     q.modern=false;
     require(q.active().code(0)==Bindings::mouse(1),"Overwritten classic bindings");
     {
@@ -144,7 +162,10 @@ void play(Campaign& game, std::uint64_t& now, unsigned frames) {
         const bool retained = sim.modal() && i != 0;
         if (!retained) {
             const auto shading = game.session.player.infrared_active() ? Shading::infrared : Shading::original_static;
-            l.scene.prepare_targets(sim.pose(),shading,sim.item_animation_ticks());
+            if (l.scene.lighting_scene())
+                l.scene.render(sim.pose(),shading,nullptr,LevelObjects::all,sim.item_animation_ticks());
+            else
+                l.scene.prepare_targets(sim.pose(),shading,sim.item_animation_ticks());
         }
         if (l.hud->page.screen < 0 && !l.hud->campaign.active()) {
             sim.update_sight(l.scene.sight_candidates());
@@ -187,6 +208,8 @@ void compare(const Campaign& a, const Campaign& b) {
 void restore(const Path& root, Helmet& helmet, const Path& file) {
     Campaign a(root,2,0,{},1,1,&helmet);
     a.begin_hud(helmet,HudMode::search,true);
+    a.level.set_dynamic_lighting(true);
+    a.level.scene.render();
     auto& sim = a.level.simulation;
     std::uint64_t now = 1000000000;
     sim.record(a.journal,now);
@@ -222,6 +245,7 @@ void restore(const Path& root, Helmet& helmet, const Path& file) {
         a.journal.write(file);
         Campaign b(root,2,0,{},1,1,&helmet);
         b.begin_hud(helmet,HudMode::search,true);
+        b.level.set_dynamic_lighting(true);
         require(b.restore(SaveSlot::read(file)),"Restore cancelled");
         compare(a,b);
         require(b.level.simulation.sonar.radius() == 2 && b.level.hud->state.mapMarks[0] &&
@@ -272,8 +296,10 @@ void control_revisions(const Path& root, Helmet& helmet, const Path& file) {
     start.journal.write(file);
     Campaign loaded(root,1,0,{},1,1,&helmet);
     loaded.begin_hud(helmet,HudMode::search,false);
+    loaded.level.set_dynamic_lighting(true);
     require(loaded.restore(SaveSlot::read(file)) && loaded.session.weapons.reload_ticks() == 120,
             "001E journal lost its original shot");
+    require(!loaded.level.assets.level.projectiles.flashes().empty(), "No flash during save replay");
     require(loaded.level.assets.level.instances().cells.at(2).group() == 0 &&
             loaded.session.random.position() == start.session.random.position(), "Historical cell draws");
     auto& sim = loaded.level.simulation;
@@ -311,7 +337,9 @@ void moving_door(const Path& root, Helmet& helmet, const Path& file) {
     original.journal.write(file);
     Campaign loaded(root,1,0,near,1,1,&helmet);
     loaded.begin_hud(helmet,HudMode::search,false);
+    loaded.level.set_dynamic_lighting(true);
     require(loaded.restore(SaveSlot::read(file)),"Door load");
+    loaded.level.scene.render(near);
     compare(original,loaded);
     auto later = now;
     play(original,now,48);

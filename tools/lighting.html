@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Wrath of Earth RE · Vortex Dynamic Lighting</title>
+<style>
+*{box-sizing:border-box}
+body{margin:auto;padding:2vw;max-width:1180px;background:#0e1219;color:#dee7ef;font:16px/1.5 system-ui,sans-serif}
+h1{font-size:clamp(20px,4vw,36px);margin:0;letter-spacing:-.03em}
+small,summary{color:#7fe3dd;letter-spacing:.1em}
+nav,section{display:flex;flex-wrap:wrap;gap:.6em;align-items:center;margin:14px 0}
+select,button{background:#1b2533;color:inherit;max-width:100%;border:1px solid #475569;border-radius:4px;padding:.6em;cursor:pointer;font:inherit}
+button:hover,select:hover{border-color:#7fe3dd}
+#stage{position:relative;background:black;border:1px solid #37455b;line-height:0}
+img{image-rendering:pixelated;width:100%}
+#lit,#marker{position:absolute;inset:0}
+#marker{border-left:2px solid #c0fffd;pointer-events:none}
+input{accent-color:#7fe3dd;flex:1;min-width:80px}
+p{margin:.5em 0;color:#a6b8ce}a{color:#92ccc6}
+#maps{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#where{font-variant-numeric:tabular-nums}
+</style>
+<small>WRATH OF EARTH RE &nbsp; / &nbsp; REVISIÓN LOCAL</small>
+<h1>Vortex Dynamic Lighting</h1>
+<nav><select id="level" aria-label="Nivel"></select><span id="stats"></span></nav>
+<section><button id="prev" aria-label="Anterior">←</button><select id="shot" aria-label="Cámara"></select>
+<button id="next" aria-label="Siguiente">→</button><span id="where"></span></section>
+<div id="stage"><img id="base" alt="Original"><img id="lit" alt="Vortex"><div id="marker"></div></div>
+<section><button id="original">Original</button><input id="split" type="range" min="0" max="100" value="50" aria-label="Divisor">
+<button id="vortex">Vortex</button><button id="toggle">Alternar</button><a id="pair">Ver en paralelo</a></section>
+<p id="diff"></p><p id="lights"></p>
+<details open><summary>Mapas y recursos</summary>
+<p>Ambiente DOS · Fuentes · Cobertura de centros válidos en turquesa y pendientes en rojo</p>
+<div id="maps"></div><nav id="links"></nav></details>
+<p>Dos imágenes de la misma cámara a 256 × 164, con la simulación detenida. Las flechas cambian de escena y el espacio alterna el modo.</p>
+<script>
+const data=__REPORT__, el=id=>document.getElementById(id);
+const level=el('level'), shot=el('shot'), slider=el('split');
+const entries=()=>data[level.selectedIndex];
+function show(){
+  const item=entries(), f=item.frames[shot.selectedIndex], path=item.dir;
+  el('base').src=path+'/original/'+f.i+'.png';
+  el('lit').src=path+'/vortex/'+f.i+'.png';
+  el('pair').href=path+'/comparisons/'+f.i+'.png';
+  el('where').textContent='X '+f.x+' · Y '+f.y+' · rumbo '+f.h+'/4096';
+  el('diff').textContent=f.changed+' de 41 984 píxeles cambiados · diferencia media absoluta por canal '+f.delta+'/255';
+  el('lights').textContent='A menos de 3,5 celdas · '+(f.near.join(' · ')||'Sin emisores próximos');
+}
+function load(){
+  const item=entries();
+  shot.replaceChildren(...item.frames.map(f=>new Option('#'+f.i+' · '+f.tag+' · Δ '+f.delta)));
+  el('stats').textContent=item.frames.length+' cámaras · '+item.active+' fuentes activas · '+item.coverage+' %';
+  el('maps').replaceChildren(...['ambient','emitters','coverage'].map(k=>{
+    const i=new Image();i.src=item.dir+'/maps/'+k+'.png';i.alt=k;return i;
+  }));
+  el('links').replaceChildren(...['audit.json','emitters/emissive.png','emitters/wall.png','emitters/floor.png',
+     'emitters/ceiling.png','emitters/panel.png','emitters/sprites.png','emitters/common.png'].map(k=>{
+    const a=document.createElement('a');a.href=item.dir+'/'+k;a.textContent=k.split('/').pop();return a;
+  }));
+  show();
+}
+function split(n){
+  slider.value=n;
+  el('lit').style.clipPath='inset(0 0 0 '+n+'%)';
+  el('marker').style.left=n+'%';
+  el('marker').hidden=n==0 || n==100;
+}
+function step(n){shot.selectedIndex=(shot.selectedIndex+n+shot.length)%shot.length;show()}
+level.replaceChildren(...data.map(x=>new Option(x.dir.slice(-2)+' · '+x.title)));
+level.onchange=load;shot.onchange=show;slider.oninput=()=>split(slider.value);
+el('prev').onclick=()=>step(-1);el('next').onclick=()=>step(1);
+el('original').onclick=()=>split(100);el('vortex').onclick=()=>split(0);
+el('toggle').onclick=()=>split(slider.value==0 ? 100 : 0);
+document.onkeydown=e=>{
+  if(['SELECT','INPUT','BUTTON'].includes(e.target.tagName))return;
+  if(e.key==='ArrowRight')step(1);
+  if(e.key==='ArrowLeft')step(-1);
+  if(e.key===' '){e.preventDefault();el('toggle').click()}
+};
+load();split(50);
+</script>
+</html>

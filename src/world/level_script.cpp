@@ -95,7 +95,12 @@ public:
         evaluate(event,environmentSample);
         if (shots_) level_.projectiles=std::move(*shots_);
         if (patches_) script_.patches_=std::move(*patches_);
-        if (lightChanged_) level_.projectileLight_.clear();
+        if (patches_) ++level_.geometryRevision_;
+        if (materialChanged_) ++level_.materialRevision_;
+        if (lightChanged_) {
+            ++level_.ambientRevision_;
+            level_.projectileLight_.clear();
+        }
         if (slots_) items_->inventory.get() = *slots_;
         for (const auto& [index, occupant] : occupancyWrites_) level_.occupants_[index] = occupant;
         undo_.clear();
@@ -118,7 +123,11 @@ private:
     std::optional<Inventory> slots_; // Publish slot edits only when the whole event succeeds.
     std::optional<Projectiles> shots_;
     std::optional<std::vector<TexturePatch>> patches_;
-    bool lightChanged_{};
+    bool lightChanged_{}, materialChanged_{};
+    void material(std::uint8_t& dest, unsigned value) {
+        if (dest != std::uint8_t(value)) materialChanged_ = true;
+        write(dest, value);
+    }
     bool matchedTarget_{}, pickupAvailable_{};
     ScriptEffects effects_;
     std::size_t pc_{};
@@ -320,9 +329,10 @@ private:
         const auto [top, bottom] = std::minmax(y1, y2);
         for (auto y = top; y <= bottom; ++y) {
             for (auto x = left; x <= right; ++x) {
-                if (op==0x2f) write(script_.appearance_[cell(x,y)],value);
+                if (op==0x2f) material(script_.appearance_[cell(x,y)],value);
                 else if (op==0x10) set_light(x,y,value);
-                else if (op==0x0e) write(level_.attribute_byte(x,y,1),value);
+                else if (op == 0x0e)
+                    material(level_.attribute_byte(x, y, 1), value);
                 else {
                     auto& terrain=level_.attribute_byte(x,y,5);
                     write(terrain,(terrain&15)|(value<<4));
@@ -379,8 +389,8 @@ private:
             write(record[2], y);
         } else {
             auto& record = list.cells.at(index).raw;
-            write(record[0], x);
-            write(record[1], y);
+            material(record[0], x);
+            material(record[1], y);
         }
     }
 
@@ -394,7 +404,7 @@ private:
             case 0x02: case 0x18: relocate_player(op == 0x02); break;
             case 0x03: case 0x30: {
                 const auto x = expr(0), y = expr(0), appearance = expr(0);
-                write(script_.appearance_[cell(x,y)], appearance);
+                material(script_.appearance_[cell(x,y)], appearance);
                 break;
             }
             case 0x04: return;
@@ -434,7 +444,7 @@ private:
                 break;
             case 0x0b: {
                 const auto x=expr(0),y=expr(0),value=expr(0);
-                write(level_.attribute_byte(x,y,1),value);
+                material(level_.attribute_byte(x, y, 1), value);
                 break;
             }
             case 0x0c: case 0x13: {
@@ -488,8 +498,8 @@ private:
             case 0x31: {
                 const auto index=expr(0),base=expr(0);
                 auto& record=level_.script_instances().cells.at(index).raw;
-                write(record[4],base);
-                write(record[5],base>>8);
+                material(record[4],base);
+                material(record[5],base>>8);
                 break;
             }
             case 0x34: {
@@ -508,8 +518,8 @@ private:
             }
             case 0x35: {
                 const auto appearance=expr(0),side=expr(0)&3,value=expr(0);
-                write(level_.face_material_byte(appearance,side,0),value);
-                write(level_.face_material_byte(appearance,side,1),value>>8);
+                material(level_.face_material_byte(appearance,side,0),value);
+                material(level_.face_material_byte(appearance,side,1),value>>8);
                 break;
             }
             case 0x36: {

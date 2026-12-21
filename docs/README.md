@@ -18,6 +18,8 @@ decisions must be distinguished from original behaviour.
 
 | Document | Subject |
 |---|---|
+| [WOE-VDL-003](lighting/continuous.md) | [Lighting profiles](lighting/profiles.md), continuous indexed exposure, tests and editor exchange |
+| [WOE-VDL-002](lighting/overview.md) | [Reuse matrix](lighting/reuse.md), [combat and receivers](lighting/combat.md), [Indexed RGB integration](lighting/architecture.md), [fixtures](lighting/emitter-catalog.md), [campaign](lighting/level-review.md), [performance](lighting/performance.md) and [validation](lighting/validation.md) |
 | [WOE-FIX-001–004](integration/issues.md) | Distribution, diagnostics, aspect, GPU and live video settings |
 | [WOE-MODERN-001G](integration/modern-001.md#woe-modern-001g) | [Cell animation](original/woe-rsc.md#cell-animation), level inventory, timed DOS comparisons and historical replay |
 | [WOE-MODERN-001F](integration/modern-001.md#woe-modern-001f) | Instrument permissions, DOS trigger probes, transitions and replay rules |

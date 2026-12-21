@@ -137,6 +137,18 @@ companion Vortex changes, including `StepClock::tickFraction()`. The published
 dependency pin predates these changes. See the [Windows measurements and
 reproduction instructions](docs/integration/windows-performance.md).
 
+## Vortex Dynamic Lighting
+
+Fire into a dark passage in Thermadax. The flash catches your gloves and the walls, then the light follows the shot. Cool light spills through openings and working lamps pick out the machinery. **Vortex Dynamic Lighting** adds local RGB light to all twelve levels while keeping the original pixels, visor and infrared view. Choose **Game Options → Video Options → Lighting → Vortex** during play. **Original** is the default.
+
+Dispara en un pasillo oscuro de Thermadax. El fogonazo revela los guantes y las paredes, y la luz acompaña al proyectil. La claridad del exterior entra por las aberturas y los fluorescentes dibujan la maquinaria. **Vortex Dynamic Lighting** añade luz RGB a los doce niveles y conserva el pixel art, el casco y la visión infrarroja. Actívala durante la partida en **Opciones → Opciones de vídeo → Iluminación → Vortex**. **Original** sigue siendo la opción predeterminada.
+
+For a one-session comparison, use `--lighting vortex` or `--lighting original`. Estos parámetros permiten comparar ambos modos sin guardar el cambio. See the [technical notes and local inspection tools](docs/lighting/overview.md).
+
+Light follows the surface across tile boundaries while texture pixels stay sharp. Load optional lighting edits with `--lighting vortex --lighting-profile path/to/scene.vlight`. The editor is only needed for authoring.
+
+La luz recorre las superficies entre baldosas y conserva los píxeles de las texturas. Puedes [editar las luces y exportar un perfil](docs/lighting/profiles.md) en Vortex Editor. Para jugar basta con el port y tus archivos originales.
+
 ## Language and subtitles
 
 Choose **Game Options → Language → Español** at the title or during play. A Spanish system language selects Spanish on first launch. A saved preference takes priority over the system language. The original English recordings remain unchanged.

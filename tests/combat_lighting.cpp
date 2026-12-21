@@ -125,6 +125,7 @@ void devices(const std::filesystem::path& dir) {
     auto& level=play.assets.level;
     auto& sim=play.simulation;
     woe_test::attach_hud(play, session, helmet.resources());
+    play.set_dynamic_lighting(true);
     prepare_replay(CampaignReplay::explosives,session,sim,level,0);
     sim.key(SDL_SCANCODE_F4,true);
     auto& ground=level.ground_objects();
@@ -138,6 +139,9 @@ void devices(const std::filesystem::path& dir) {
         require((level.actor(21).state()==4)==(id>=0x21),"Mine kills on reading 20h");
     }
     level.sample_animations(sim.pose());
+    require(level.projectiles.flashes().size() == 1, "Expected one mine pulse");
+    level.projectiles.advance_clock(130);
+    require(level.projectiles.flashes().empty(), "Mine pulse retained");
     require(ground.size()==before && level.actor(21).vitality()==255,"Mine retires without projectile damage");
     sim.key(SDL_SCANCODE_2,true);
     sim.key(SDL_SCANCODE_U,true);

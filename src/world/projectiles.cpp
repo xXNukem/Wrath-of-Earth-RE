@@ -10,9 +10,15 @@
 namespace woe {
 Projectiles::Launch Projectiles::describe(std::uint32_t x,std::uint32_t y,const ProjectileDefinition& def,
         vortex::IncrementalLine line,std::optional<unsigned> owner,std::optional<unsigned> target) {
-    return {{x,y,def.lifetime,line,def.impactBase,def.impactCount,14,(def.projectileType&128)!=0},
-            {{},unsigned(def.projectileType&127),target,owner,
-             owner && *owner!=launcherOwner && def.correctsCourse,def.power,def.impactSound}};
+    return {{x, y, def.lifetime, line, def.impactBase, def.impactCount, 14, (def.projectileType & 128) != 0},
+            {{},
+             unsigned(def.projectileType & 127),
+             target,
+             owner,
+             owner && *owner != launcherOwner && def.correctsCourse,
+             def.power,
+             def.impactSound,
+             ++serial_}};
 }
 
 bool Projectiles::fire_scripted(CameraPose source,const ProjectileDefinition& definition) {
@@ -21,19 +27,24 @@ bool Projectiles::fire_scripted(CameraPose source,const ProjectileDefinition& de
     const auto quadrant=source.heading>>10;
     if ((source.heading&1023) || quadrant>=4)
         throw std::runtime_error("Unsupported script projectile heading");
-    return launch(describe(source.x,source.y,definition,
-                           vortex::IncrementalLine(dx[quadrant],dy[quadrant]),launcherOwner,{}));
+    if (!launch(describe(source.x, source.y, definition, vortex::IncrementalLine(dx[quadrant], dy[quadrant]),
+                         launcherOwner, {})))
+        return false;
+    muzzle(records().back(), dx[quadrant], dy[quadrant]);
+    return true;
 }
 
 bool Projectiles::fire_actor(unsigned owner,const EntitySpriteInstance& actor,const ProjectileDefinition& def,CameraPose player) {
-    const auto dx=std::int64_t(player.x)-actor.x(), dy=std::int64_t(player.y)-actor.y();
+    auto dx = std::int64_t(player.x) - actor.x(), dy = std::int64_t(player.y) - actor.y();
     vortex::IncrementalLine line(dx,dy);
     // EFBAh halves the quadrant code for axial launches. DD48h dispatches 8..11 as +X,+Y,-X,-Y.
     if (!dx || !dy) {
-        if (dy<0) line=vortex::IncrementalLine(0,-1);
-        else if (dx<0) line=vortex::IncrementalLine(0,1);
-        else line=vortex::IncrementalLine(1,0);
+        dy = dy < 0 ? -1 : dx < 0 ? 1 : 0;
+        dx = dy ? 0 : 1;
+        line = vortex::IncrementalLine(dx, dy);
     }
-    return launch(describe(actor.x(),actor.y(),def,line,owner,{}));
+    if (!launch(describe(actor.x(), actor.y(), def, line, owner, {}))) return false;
+    muzzle(records().back(), dx, dy);
+    return true;
 }
 }

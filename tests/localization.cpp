@@ -51,6 +51,9 @@ void preferences(const Path& file) {
     legacy[3]='2';
     std::ofstream(file)<<legacy;
     require(q.load(file) && q.language==Language::spanish && q.subtitles,"WOE2 locale migration");
+    legacy[3]='3';
+    std::ofstream(file)<<legacy<<"es 1";
+    require(q.load(file) && !q.dynamicLighting && q.subtitles,"WOE3 lighting migration");
     for (auto invalid:{"fr 1","es 2","en","en 1 extra"}) {
         auto extended=legacy;
         extended[3]='3';

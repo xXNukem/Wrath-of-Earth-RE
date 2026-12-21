@@ -41,8 +41,13 @@ struct PlayLevel {
     // Keep borrowed Level, camera and sonar addresses stable for the whole game.
     PlayLevel(const PlayLevel&)=delete;
     PlayLevel& operator=(const PlayLevel&)=delete;
+    void set_dynamic_lighting(bool enabled) {
+        scene.set_dynamic_lighting(enabled);
+        assets.level.projectiles.capture_flashes(enabled);
+    }
     void change_level(unsigned number, Helmet* helmet, std::optional<std::uint64_t> now = {}) {
         auto next=assets.prepare_level(number);
+        next.level.projectiles.capture_flashes(assets.level.projectiles.capturing());
         scene.prepare_level(next);
         assets.install(std::move(next));
         frame={};

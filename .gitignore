@@ -17,3 +17,16 @@ CMakeFiles/
 Testing/
 cmake_install.cmake
 CTestTestfile.cmake
+
+# Share only the campaign lighting inspection tools from local workspaces.
+!/tools/
+/tools/*
+!/tools/lighting.cpp
+!/tools/lighting.py
+!/tools/lighting.html
+!/tools/lighting_compare.py
+!/tools/lighting_compare.html
+!/tools/lighting_surface.py
+!/tools/lighting_editor.py
+!/tools/lighting_gallery.py
+!/tools/lighting_gallery.html

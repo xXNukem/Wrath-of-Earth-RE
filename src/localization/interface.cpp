@@ -34,6 +34,7 @@ std::string ui(Language language, std::string_view source) {
         {"MUSIC ","Música "}, {"SOUND FX ","Efectos "}, {"INTRO ON","Introducción: sí"},
         {"INTRO OFF","Introducción: no"}, {"LANGUAGE","Idioma"}, {"EXIT","Volver"},
         {"SUBTITLES: ON","Subtítulos: sí"}, {"SUBTITLES: OFF","Subtítulos: no"},
+        {"LIGHTING: ORIGINAL","Iluminación: original"}, {"LIGHTING: VORTEX","Iluminación: Vortex"},
         {"ORIGINAL","Original"}, {"AUTO","Auto"},
         {"CONTROL SCHEME: MODERN","Control: moderno"}, {"CONTROL SCHEME: CLASSIC","Control: clásico"},
         {"ASSIGN CONTROLS","Asignar controles"}, {"MOUSE ","Sensib. ratón "},

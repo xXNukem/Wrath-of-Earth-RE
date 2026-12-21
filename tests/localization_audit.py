@@ -19,6 +19,7 @@ for key, value in table:
     translations[key] = value
 
 menu = (src / 'app/menu.cpp').read_text(encoding='utf-8')
+menu += (src / 'app/video_settings.cpp').read_text(encoding='utf-8')
 main = (src / 'app/main.cpp').read_text(encoding='utf-8')
 labels = set(re.findall(r'tr\("([^"]+)"\)', menu))
 labels.update(re.findall(r'menu->message\("([^"]+)"\)', main))

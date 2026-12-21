@@ -310,6 +310,7 @@ Video::Video(const LaunchOptions& options, VideoSettings& settings) {
 
 void Video::attach(PlayLevel& level) const {
     level.scene.configure(view());
+    level.set_dynamic_lighting(applied_.dynamicLighting);
 #ifdef WOE_GPU
     auto* device = gpu_ ? vortex::gpu::presenterDevice(renderer()) : nullptr;
     if (gpu_ && !device) throw VideoError("Missing SDL_GPU device");
@@ -400,6 +401,10 @@ void Video::apply(VideoSettings& settings, vortex::input::SDLInput& input, Helme
             if (resize || toggle || settings.aspect != applied_.aspect || settings.scale != applied_.scale ||
                 settings.fov != applied_.fov || settings.helmetFrame != applied_.helmetFrame)
                 update_view(settings, helmet, level);
+        }
+        if (level && applied_.dynamicLighting != settings.dynamicLighting) {
+            level->set_dynamic_lighting(settings.dynamicLighting);
+            level->frame = {};
         }
         applied_ = settings;
     } catch (const std::exception& e) {

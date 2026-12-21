@@ -306,25 +306,12 @@ void Menu::persist() {
 
 void Menu::video(PlayLevel* level) {
     auto& p=settings_;
-    constexpr const char* ratios[]={"4:3","16:9","21:9","AUTO"};
     int selected=0;
     for (;;) {
         const auto monitor = video_.display_info();
         const auto modes=p.modes(monitor.drawable,monitor.maximum);
-        const auto resolution=[&]() -> std::string {
-            if (p.scale==1) return tr("ORIGINAL");
-            const auto& view = video_.view();
-            const auto w=view.tables ? view.width() : 320*p.scale;
-            return (p.scale ? "" : tr("MAX "))+std::to_string(w)+"X"+std::to_string(view.canvasRows*view.scale);
-        };
-        selected=choose({tr("ASPECT  ")+tr(ratios[p.aspect]),tr("SIZE  ")+resolution(),
-            p.automatic ? tr("RENDERER  AUTO") + (video_.gpu() ? " GPU" : " CPU") :
-                          video_.gpu() ? tr("RENDERER  VORTEX GPU") : tr("RENDERER  VORTEX CPU"),
-            p.vsync ? tr("VSYNC  ON") : tr("VSYNC  OFF"),
-            p.fov ? tr("FOV  ")+std::to_string(p.fov) : tr("FOV  ORIGINAL"),
-            p.helmetFrame ? tr("HELMET FRAME: ON") : tr("HELMET FRAME: OFF"),
-            p.fullscreen ? tr("FULLSCREEN") : tr("WINDOW"),tr("EXIT")},selected,MenuPage::list,false,false,true);
-        if (selected<0 || selected==7) return;
+        selected=choose(video_labels(p,video_.view(),video_.gpu(),p.language),selected,MenuPage::list,false,false,true);
+        if (selected<0 || selected==8) return;
         const auto cycle=[&](int value,int count){ return (value+count+direction_)%count; };
         switch (selected) {
         case 0: {
@@ -356,9 +343,11 @@ void Menu::video(PlayLevel* level) {
         }
         case 5: p.helmetFrame=!p.helmetFrame; break;
         case 6: p.fullscreen=!p.fullscreen; break;
+        case 7: p.dynamicLighting=!p.dynamicLighting; break;
         }
         try {
             video_.apply(p, input_, helmet_, level);
+            if (selected==7) p.savedLighting.reset();
         } catch (const std::exception& e) {
             notify_error(tr("DISPLAY ERROR") + "\n" + e.what(), video_.window());
             continue;

@@ -47,7 +47,7 @@ if(MSVC)
 endif()
 target_link_libraries(woe_resources PUBLIC Vortex::Core Vortex::Audio)
 
-add_library(woe_world STATIC src/world/trial.cpp src/world/projectiles.cpp src/world/actor_motion.cpp src/world/actor_decision.cpp src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
+add_library(woe_world STATIC src/world/trial.cpp src/world/combat_lights.cpp src/world/projectiles.cpp src/world/actor_motion.cpp src/world/actor_decision.cpp src/world/level.cpp src/world/doors.cpp src/world/level_script.cpp)
 target_link_libraries(woe_world PUBLIC woe_resources Vortex::Core)
 
 add_library(woe_camera STATIC src/geometry/camera.cpp src/geometry/viewport.cpp)
@@ -57,6 +57,10 @@ add_library(woe_player STATIC src/player/projectiles.cpp src/player/sonar.cpp sr
 target_link_libraries(woe_player PUBLIC woe_camera PRIVATE Vortex::Core)
 
 add_library(woe_scene STATIC
+    src/render/lighting/catalog.cpp
+    src/render/lighting/environment.cpp
+    src/render/lighting/scene.cpp
+    src/render/lighting/profile.cpp
     src/app/video_settings.cpp
     src/render/panels/level_panels.cpp
     src/render/sprites/level_sprites.cpp
@@ -126,10 +130,14 @@ elseif(WIN32 AND TARGET SDL3::SDL3-shared)
 endif()
 
 if(BUILD_TESTING)
+    add_executable(woe_lighting EXCLUDE_FROM_ALL tools/lighting.cpp)
+    target_link_libraries(woe_lighting PRIVATE woe_scene)
     add_executable(original_files_test tests/original_files.cpp src/app/original_files.cpp)
     target_link_libraries(original_files_test PRIVATE woe_resources SDL3::SDL3)
     add_test(NAME original_files COMMAND original_files_test)
     if(TARGET Vortex::GPU)
+        add_executable(lighting_benchmark EXCLUDE_FROM_ALL tests/lighting_benchmark.cpp src/app/play_input.cpp)
+        target_link_libraries(lighting_benchmark PRIVATE woe_scene Vortex::InputSDL SDL3::SDL3)
         add_executable(video_benchmark EXCLUDE_FROM_ALL tests/video_benchmark.cpp
             src/app/video.cpp src/app/play_input.cpp)
         if(WIN32)
@@ -285,6 +293,22 @@ if(BUILD_TESTING)
                     "${PROJECT_BINARY_DIR}/video-metal" native)
                 set_tests_properties(video_runtime_metal PROPERTIES
                     ENVIRONMENT "SDL_GPU_DRIVER=metal" RUN_SERIAL TRUE TIMEOUT 45)
+            endif()
+            add_executable(lighting_sequence_test tests/lighting_sequence.cpp src/app/play_input.cpp)
+            target_link_libraries(lighting_sequence_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME lighting_sequence COMMAND lighting_sequence_test "${PROJECT_SOURCE_DIR}/original" cpu)
+            if(TARGET Vortex::GPU AND (APPLE OR WIN32))
+                add_test(NAME lighting_sequence_gpu COMMAND lighting_sequence_test "${PROJECT_SOURCE_DIR}/original" gpu)
+            endif()
+            add_executable(lighting_profile_test tests/lighting_profile.cpp src/app/launch.cpp)
+            vortex_bind_level_providers(lighting_profile_test woe_source)
+            target_link_libraries(lighting_profile_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME lighting_profile COMMAND lighting_profile_test "${PROJECT_SOURCE_DIR}/original")
+            add_executable(dynamic_lighting_test tests/dynamic_lighting.cpp src/app/launch.cpp)
+            target_link_libraries(dynamic_lighting_test PRIVATE woe_scene Vortex::InputSDL)
+            add_test(NAME dynamic_lighting COMMAND dynamic_lighting_test "${PROJECT_SOURCE_DIR}/original")
+            if(TARGET Vortex::GPU AND (APPLE OR WIN32))
+                add_test(NAME dynamic_lighting_gpu COMMAND dynamic_lighting_test "${PROJECT_SOURCE_DIR}/original" --gpu)
             endif()
             add_executable(modern_video_test tests/modern_video.cpp src/app/play_input.cpp)
             target_link_libraries(modern_video_test PRIVATE woe_scene Vortex::InputSDL)

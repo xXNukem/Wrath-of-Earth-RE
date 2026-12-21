@@ -65,5 +65,6 @@ void Level::apply_trial(const vortex::world::Trial& trial) {
         } else throw std::invalid_argument("Use native cell attributes or a fixed panel material");
     }
     doors=LevelDoors(panels);
+    ++geometryRevision_;
 }
 }

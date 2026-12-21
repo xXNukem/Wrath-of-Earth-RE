@@ -27,8 +27,13 @@ vortex::sprites::IndexedPanelMaterial material(std::size_t index,const PanelInst
     // Fixed-color interleaved rows, initial display phase (GS:16A5A bit 4).
     if (!slot)
         return {nullptr,vortex::sprites::PanelStipple{std::uint8_t(record.slot()),true,true}};
-    return {require_texture(assets.textures,*slot).indices.data(),{},0x113,0,
-            std::pair{int(record.raw[0]),int(record.raw[1])}};
+    return {require_texture(assets.textures, *slot).indices.data(),
+            {},
+            0x113,
+            0,
+            std::pair{int(record.raw[0]), int(record.raw[1])},
+            {},
+            assets.textures[*slot]->mask()};
 }
 } // namespace
 

@@ -5,6 +5,7 @@
 #include "app/video_settings.h"
 
 #include <filesystem>
+#include <optional>
 
 namespace woe {
 struct Preferences : VideoSettings {
@@ -13,6 +14,8 @@ struct Preferences : VideoSettings {
     bool modern{};
     Language language = Language::english;
     bool subtitles{};
+    // Preserve the saved value while a command-line preview is active.
+    std::optional<bool> savedLighting;
     void select(Language value) {
         if (language == value) return;
         language = value;

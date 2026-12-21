@@ -42,19 +42,22 @@ bool Projectiles::fire(WeaponState& weapons,PlayerState& player,GameRandom& rand
     if (!count) return false;
     const bool radar=current && player.condition(SuitSystem::radar)>0x4000;
     const auto direction=camera.shot_direction(pose.heading,radar ? sight.column : 128);
-    return launchBatch(count,[&](unsigned index) {
+    const auto accepted = launchBatch(count, [&](unsigned index) {
         std::optional<unsigned> target;
         if (guided) target=sight.locked(index).entity;
         return describe(pose.x,pose.y,weapon,vortex::IncrementalLine(direction.dx,direction.dy),{},target);
-    })!=0;
+    });
+    if (accepted) muzzle(records().back(), direction.dx, direction.dy);
+    return accepted != 0;
 }
 
 void Projectiles::burst(CameraPose source,const CameraProjection& camera,const ProjectileDefinition& definition) {
     // 1930h allocates newest-first in descending angular order.
-    launchBatch(32,[&](unsigned index) {
+    const auto accepted = launchBatch(32, [&](unsigned index) {
         const auto ray=camera.direction(0xf80-0x80*index);
         return describe(source.x,source.y,definition,vortex::IncrementalLine(ray.dx,ray.dy),launcherOwner,{});
     });
+    if (accepted) muzzle(records().back(), 0, 0, true);
 }
 
 namespace {
@@ -94,6 +97,7 @@ struct FlightRules {
         const auto contact=victim.value_or(Victim{AttackHitKind::terrain,{}});
         const AttackHit hit{contact.kind,shot.owner,contact.actor,shot.type,std::uint32_t(p.x),std::uint32_t(p.y)};
         const bool killedActor=level.projectile_hit(hit,shot,player,hitPlayer);
+        level.projectiles.impact_flash(shot, killedActor);
         return !killedActor && hit.kind!=AttackHitKind::player;
     }
 };

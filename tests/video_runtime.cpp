@@ -97,7 +97,7 @@ void draw(woe::Video& video, woe::PlayLevel& level, woe::Helmet& helmet) {
 }
 
 void send_menu_keys(woe::Menu& menu, woe::PlayLevel& level, woe::Video& video,
-                    const std::vector<SDL_Scancode>& keys) {
+                    const std::vector<SDL_Scancode>& keys, bool clickLighting=false) {
     if (SDL_GetKeyboardFocus() != video.window()) {
         check(SDL_RaiseWindow(video.window()) && SDL_SyncWindow(video.window()));
         SDL_PumpEvents();
@@ -111,6 +111,18 @@ void send_menu_keys(woe::Menu& menu, woe::PlayLevel& level, woe::Video& video,
         event.key.scancode = key;
         check(SDL_PushEvent(&event));
     }
+    if (clickLighting) {
+        int w,h;
+        check(SDL_GetWindowSize(video.window(),&w,&h));
+        const auto bounds=woe::menu_bounds(woe::MenuPage::list,9);
+        SDL_Event click{};
+        click.type=SDL_EVENT_MOUSE_BUTTON_DOWN;
+        click.button.windowID=SDL_GetWindowID(video.window());
+        click.button.button=SDL_BUTTON_LEFT;
+        click.button.x=float(w)/2;
+        click.button.y=float((bounds.y+7*22+11)*h)/240;
+        check(SDL_PushEvent(&click));
+    }
     SDL_Event quit{};
     quit.type = SDL_EVENT_QUIT;
     check(SDL_PushEvent(&quit));
@@ -122,9 +134,12 @@ void exercise_menu(woe::Menu& menu, woe::PlayLevel& level, woe::Video& video, co
     // quit directly in the submenu. Closing Game Options must not be required.
     send_menu_keys(menu, level, video, {SDL_SCANCODE_DOWN, SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN,
         SDL_SCANCODE_RETURN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN,
-        SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT});
+        SDL_SCANCODE_RIGHT, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT,
+        SDL_SCANCODE_DOWN, SDL_SCANCODE_DOWN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_LEFT, SDL_SCANCODE_UP},true);
+    level.scene.render();
+    require(level.scene.lighting_scene()!=nullptr,"Lighting menu did not affect the live level");
     woe::Preferences saved;
-    require(saved.load(prefs / "settings.cfg") && saved.fov == 65 && !saved.helmetFrame &&
+    require(saved.load(prefs / "settings.cfg") && saved.fov == 65 && !saved.helmetFrame && saved.dynamicLighting &&
             video.view().tables && !video.view().helmetFrame, "Deferred video change or lost menu row");
 }
 
@@ -168,6 +183,7 @@ void exercise(const fs::path& data, const fs::path& prefs, bool native) {
         require(!video.verify_gpu_frame(), "CPU scene passed the GPU check");
     }
 #endif
+    settings.dynamicLighting = true;
     settings.fov = 0;
     settings.helmetFrame = true;
     settings.aspect = 3;

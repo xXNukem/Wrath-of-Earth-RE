@@ -1,8 +1,11 @@
 #pragma once
 
 #include "geometry/viewport.h"
+#include "localization/catalog.h"
+
 #include <vortex/core/graphics/display_layout.h>
 
+#include <string>
 #include <vector>
 
 namespace woe {
@@ -13,6 +16,7 @@ struct VideoSettings {
     int aspect=0; // 4:3, 16:9, 21:9, surface.
     int fov=0; // Zero keeps the original tabulated lens.
     bool fullscreen{}, gpu{}, automatic{}, vsync=true, helmetFrame=true;
+    bool dynamicLighting{};
 
     bool valid() const;
     bool operator==(const VideoSettings&) const;
@@ -21,4 +25,5 @@ struct VideoSettings {
     std::vector<int> modes(vortex::DisplayExtent surface,vortex::DisplayExtent maximum) const;
     Viewport projection(vortex::DisplayExtent surface,vortex::DisplayExtent maximum) const;
 };
+std::vector<std::string> video_labels(const VideoSettings&,const Viewport&,bool gpu,Language);
 }

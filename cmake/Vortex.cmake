@@ -21,7 +21,7 @@ function(woe_add_vortex)
     if(VORTEX_ENABLE_FM AND NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/audio/fm.h")
         message(WARNING "This Vortex revision lacks FM. For music use -DFETCHCONTENT_SOURCE_DIR_VORTEX=/path/to/VortexEngine with IM-029B.")
     endif()
-    foreach(header world/level.h core/graphics/indexed_lighting.h core/graphics/indexed_runs.h
+    foreach(header world/level.h core/graphics/indexed_lighting.h core/graphics/indexed_radiance.h core/graphics/indexed_runs.h
             core/graphics/indexed_page.h core/graphics/overlay_frame.h core/timeline.h world/player_motion.h render/first_person/sprites/actor_poses.h
             render/first_person/sprites/indexed_actors.h render/first_person/indexed_grid.h
             gpu/indexed_grid_scene.h)

@@ -1,5 +1,6 @@
 #pragma once
 #include "world/camera_pose.h"
+#include <vortex/core/graphics/light.h>
 #include <vortex/effects/directed_projectiles.h>
 #include <cstdint>
 #include <optional>
@@ -48,6 +49,7 @@ struct Projectile : vortex::effects::DirectedProjectile {
     bool guidesToPlayer{};
     std::int8_t power{};
     std::uint16_t impactSound{};
+    std::uint64_t generation{};
     unsigned impact_frame() const { return impactFrame(); }
 };
 
@@ -66,8 +68,23 @@ public:
     bool fire(WeaponState&,PlayerState&,GameRandom&,const CameraProjection&,CameraPose,const WeaponSight&);
     bool fire_actor(unsigned owner,const EntitySpriteInstance&,const ProjectileDefinition&,CameraPose player);
     void advance(Level&,unsigned ticks,CameraPose player,const PlayerHitHandler& hitPlayer = {});
+    void capture_flashes(bool enabled) { capture_ = enabled; }
+    bool capturing() const { return capture_; }
+    void advance_clock(unsigned ticks) {
+        ticks_ += ticks;
+        if (!pulses_.lights().empty()) pulses_.retire(seconds());
+    }
+    double seconds() const { return ticks_ * (4659. / 1193182); }
+    const auto& flashes() const { return pulses_.lights(); }
+    void mine_flash(std::uint32_t x, std::uint32_t y);
+    void impact_flash(const Projectile&, bool destruction);
+
 private:
-    static Launch describe(std::uint32_t x,std::uint32_t y,const ProjectileDefinition&,vortex::IncrementalLine,
-                           std::optional<unsigned> owner,std::optional<unsigned> target);
+    bool capture_{};
+    std::uint64_t ticks_{}, serial_{};
+    vortex::lighting::Pulses pulses_;
+    void muzzle(const Projectile&, double dx, double dy, bool burst = false);
+    Launch describe(std::uint32_t x, std::uint32_t y, const ProjectileDefinition&, vortex::IncrementalLine,
+                    std::optional<unsigned> owner, std::optional<unsigned> target);
 };
 }

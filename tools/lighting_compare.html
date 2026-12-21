@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Wrath of Earth RE · Laboratorio de luz</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:2vw;max-width:1450px;background:#0c1116;color:#e3e7ec;font:15px system-ui}
+h1{font-size:21px;letter-spacing:1px;color:#b1d5df}h2{font-size:16px;color:#fdc985}
+select,button{padding:.5em;background:#1a2934;color:inherit;border:1px solid #446070;border-radius:4px;max-width:100%}
+button:focus,button:hover{border-color:#fdbd6d}nav,section{display:flex;gap:.7em;flex-wrap:wrap;margin:.6em 0;align-items:center}
+main{display:grid;grid-template-columns: minmax(0,3fr) minmax(250px,1fr);gap:1.5em}
+figure{margin:0;position:relative}img{width:100%;image-rendering:pixelated;display:block}
+#rhs{position:absolute;inset:0}input{flex:1;accent-color:#ffc379;width:100%}#facts{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.5}
+small{color:#aac0cb}aside img{max-width:360px}figure:active #rhs{visibility:hidden}
+@media(max-width:850px){main{display:block}}
+</style>
+<h1>WRATH OF EARTH RE &nbsp; / &nbsp; VORTEX DYNAMIC LIGHTING</h1>
+<!-- surface-study -->
+<nav><select id="level" aria-label="Nivel o secuencia"></select><select id="filter" aria-label="Categoría"></select>
+<button id="prev">←</button><select id="scene" aria-label="Cámara o instante"></select><button id="next">→</button></nav>
+<main><article>
+<section><select id="left" aria-label="Izquierda"></select><input id="cut" type="range" min="0" max="100" value="50" aria-label="División"><select id="right" aria-label="Derecha"></select></section>
+<figure><img id="lhs" alt="Referencia"><img id="rhs" alt="Comparativa"></figure>
+<section><button data-source="original">Original</button><button data-source="previous">VDL-001</button><button data-source="vortex">VDL-002</button><button data-source="difference">Δ ×4</button><button id="split">Dividir</button><button id="play">Reproducir</button></section>
+<small>Arrastra el deslizador o mantén pulsada la imagen para ver la referencia. Las flechas cambian de cámara o instante. Las capas de diagnóstico están en las cámaras marcadas con ★.</small>
+</article><aside><h2 id="heading"></h2><div id="facts"></div><section><select id="map" aria-label="Mapa"></select></section><img id="atlas" alt="Mapa"></aside></main>
+<script src="report.js"></script>
+<script>
+const el=id=>document.getElementById(id)
+const select=(id,items,preferred)=>{let s=el(id);s.replaceChildren(...items.map(([v,label])=>new Option(label,v)));if(items.some(([v])=>v===preferred))s.value=preferred}
+const base=[['original','Original'],['previous','VDL-001'],['vortex','VDL-002'],['difference','Δ ×4']]
+select('level',levels.map((l,i)=>[i,l.title]))
+select('left',base)
+select('map',Object.entries({coverage:'Cobertura',exposure:'Cielo',zones:'Zonas',components:'Componentes',portals:'Aperturas',ambient:'Ambiente',sources:'Fuentes y radios',radiance:'Radiancia'}))
+let level,frame
+function load(){
+ level=levels[el('level').value]
+ const tags=[...new Set(level.frames.map(f=>f.tag))]
+ select('filter',[['','Todas'],...(level.info?[['*','★ Capas'],['+','Mayor diferencia'],['-','Menor diferencia']]:[]),...tags.map(t=>[t,t])])
+ el('map').hidden=el('atlas').hidden=!level.info
+ list()
+}
+function list(){
+ const tag=el('filter').value
+ let subset=level.frames.filter(f=>!tag||tag==='+'||tag==='-'||(tag==='*'?f.layers:f.tag===tag))
+ if(tag==='+'||tag==='-')subset.sort((a,b)=>(a.rgb-b.rgb)*(tag==='+'?-1:1))
+ select('scene',subset.map(f=>[f.i,(f.layers?'★ ':'')+f.i+' · '+f.tag+' · '+f.pose]))
+ show()
+}
+function show(){
+ frame=level.frames[el('scene').value]
+ const views=base.slice()
+ if(level.info && views[2][1]==='VDL-003')views.push(['revision','Δ VDL ×4'])
+ select('right',views.concat(frame.weapon?[['neutral','VDL-002 sin luz en arma'],['combat','Sólo combate ×4 · mundo']]:Object.keys(frame.layers||{}).map(k=>[k,k])),el('right').value||'vortex')
+ if(!el('right').value||el('right').value==='original'&&el('left').value==='original')el('right').value='vortex'
+ draw()
+}
+function draw(){
+ const dir=level.dir+'/',id=frame.i+'.png',mode=el('right').value,layer=frame.layers?.[mode],m=layer||frame
+ el('lhs').src=dir+el('left').value+'/'+id
+ el('rhs').src=dir+(layer?'layers/'+layer.i+'.png':mode+'/'+id)
+ if(mode==='combat')el('lhs').src=el('rhs').src
+ el('rhs').style.height='100%'
+ el('rhs').style.clipPath='inset(0 0 0 '+el('cut').value+'%)'
+ if(level.info)el('atlas').src=dir+'maps/'+el('map').value+'.png'
+ el('heading').textContent=frame.pose+' · '+m.grade
+ el('facts').textContent=['Mundo frente a Original · '+(layer?mode:'VDL-002'),m.pct+' % modificado   ΔRGB '+m.rgb,'ΔRGB anterior '+frame.previous,
+ 'Y '+m.y+'   ΔY '+m.dy+'   σ '+m.sigma,'σ de ΔY absoluta '+m.spatial,'Negros '+m.black+'   Saturados '+m.clip,
+ 'Histograma Y · '+m.histogram.join(' / '),frame.environment?'Selector '+frame.environment[0]+'   Cielo '+frame.environment[1]:'ΔRGB temporal '+frame.temporal,
+ frame.combat?'Combate VDL · '+frame.combat.pct+' % del mundo   ΔRGB '+frame.combat.rgb:'',frame.weapon?'Arma y manos · '+frame.weapon.pct+' % del cuadro   ΔRGB '+frame.weapon.rgb+'   HUD exterior '+frame.hudOutside:'',...frame.near,layer?.cache||''].join('\n')
+}
+function step(n){const s=el('scene');s.selectedIndex=(s.selectedIndex+s.length+n)%s.length;show()}
+for(const [id,fn] of Object.entries({level:load,filter:list,scene:show,left:draw,right:draw,map:draw}))el(id).onchange=fn
+el('cut').oninput=draw
+el('split').onclick=()=>{el('cut').value=50;el('right').value='vortex';draw()}
+for(const b of document.querySelectorAll('[data-source]'))b.onclick=()=>{el('right').value=b.dataset.source;el('cut').value=0;draw()}
+let timer
+el('play').onclick=()=>{
+ if(timer){clearInterval(timer);timer=null;el('play').textContent='Reproducir'}
+ else{timer=setInterval(()=>step(1),160);el('play').textContent='Detener'}
+}
+el('prev').onclick=()=>step(-1)
+el('next').onclick=()=>step(1)
+document.onkeydown=e=>{if(e.target.matches('input,select'))return;if(e.key==='ArrowRight')step(1);if(e.key==='ArrowLeft')step(-1)}
+load()
+</script></html>

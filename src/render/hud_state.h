@@ -73,6 +73,7 @@ struct HudReadouts {
     // A replay can supply a captured DOS A6 plane. Gameplay reads the live level.
     std::function<std::uint8_t(unsigned,unsigned)> exploredCell;
     std::uint64_t explorationRevision{};
+    std::uint32_t weaponGain{};
     bool alternateMarker{};
     int sceneRowOffset=-1; // (GS:16A5A + 20h) paragraphs / 16; resting value at 4802h.
     std::optional<HudPoint> mapOrigin;

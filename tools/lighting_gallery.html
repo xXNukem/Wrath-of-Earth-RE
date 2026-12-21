@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VDL-003 · Continuidad</title>
+<style>
+*{box-sizing:border-box}body{max-width:1480px;background:#0d141a;color:#e3edf3;font:15px/1.5 system-ui;margin:auto;padding:2vw}
+header,nav,footer{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin:12px 0}
+a,output{color:#8edcdc}h1{font-size:22px;margin:0 auto 0 0}main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,395px),1fr));gap:16px}
+select,button{background:#172531;border:1px solid #495f70;border-radius:4px;padding:.6em;color:inherit;max-width:100%}
+button{cursor:pointer}button:hover,select:focus{border-color:#f6cb90}button[aria-pressed=true]{background:#f6cb90;color:#121a20}
+aside{margin-top:20px;display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}
+img,canvas{display:block;width:100%;image-rendering:pixelated}figure{margin:0;min-width:0}figcaption{color:#ffcf91;margin:0 0 7px}
+p{color:#bacbd6}input[type=range]{accent-color:#ffcf91;flex:1}code{color:#fbdbb5}canvas{cursor:crosshair}
+</style>
+<header><h1>VDL-003 &nbsp; / &nbsp; Continuidad espacial</h1><a href="gallery.html">Todas las cámaras y capas →</a></header>
+<nav id="tabs"></nav><nav id="controls"></nav>
+<p id="note"></p><main></main><footer></footer><aside></aside>
+<script src="study.js"></script>
+<script>
+const $=q=>document.querySelector(q), controls=$('#controls'), stage=$('main'), details=$('aside')
+function create(tag,owner,text){const n=document.createElement(tag);owner.append(n);if(text)n.textContent=text;return n}
+function menu(list,fn,label){
+ const n=create('select',controls)
+ for(const [k,v] of Object.entries(list))n.add(new Option(v,k))
+ n.ariaLabel=label;n.onchange=fn;return n
+}
+function button(parent,label,fn){const b=create('button',parent,label);b.onclick=fn;return b}
+function cell(label,url,owner=stage){
+ const box=create('figure',owner);create('figcaption',box,label)
+ const link=create('a',box);link.href=url;const img=create('img',link);img.alt=label;img.src=url
+}
+let timer,epoch=0
+function clear(){stage.replaceChildren();details.replaceChildren();$('footer').replaceChildren();clearInterval(timer)}
+function note(s){$('#note').textContent=s}
+function levels(fn){return menu(data.map((v,i)=>i.toString(16).padStart(3,'0').toUpperCase()+' · '+v.title),fn,'Nivel')}
+function camera(){
+ const level=levels(reset), pose=menu([],load,'Cámara'), mode=menu([],draw,'Capa de Perspective')
+ const backend=menu({metal:'Metal',cpu:'CPU'},draw,'Backend del editor')
+ function reset(){
+  pose.replaceChildren(...data[level.value].cameras.map((c,i)=>new Option(c.tag+' · '+c.pose,i)))
+  load()
+ }
+ function load(){
+  const c=data[level.value].cameras[pose.value]
+  mode.replaceChildren(...c.views.map(v=>new Option(v,v)));draw()
+ }
+ function draw(){
+  clear()
+  const l=data[level.value],c=l.cameras[pose.value],p=l.name+'/',i=c.i
+  note('Pose '+c.pose+' · centro de celda · 256 × 164. Perspective modula albedo RGB. El juego aplica la tabla de distancia y la curva indexada. La luz parte del mismo proveedor. El brillo final y algunas superficies difieren.')
+  for(const [key,title] of Object.entries({original:'Original',previous:'VDL-002',vortex:'VDL-003'}))cell(title,p+key+'/'+i+'.png')
+  const ed='../editor-'+backend.value+'/'+p+i+'-'
+  cell('Editor · '+mode.value,ed+mode.value+'.png')
+  cell('Cambio VDL-002 → VDL-003 ×4',p+'revision/'+i+'.png',details)
+  cell('Editor · ganancia sin textura',ed+'gain.png',details)
+  cell('Emisores y radios',p+'maps/sources.png',details)
+ }
+ reset()
+}
+function joints(){
+ const level=levels(draw)
+ function draw(){
+  clear()
+  const v=data[level.value].stats.viewpoints
+  if(!v?.poses){note('Vuelve a ejecutar lighting_surface.py con --tools para obtener tomas adicionales.');return}
+  note('Junta de control en '+v.target.join(', ')+'. Cámaras cercanas orientadas a la mayor discontinuidad previa en espacio abierto. La textura o una pared intermedia pueden ocultar el borde.')
+  v.poses.forEach((p,i)=>{
+   for(const [k,name] of Object.entries({original:'Original',previous:'VDL-002',vortex:'VDL-003'}))cell(p.join(' ')+' · '+name,'joints/'+level.value+'/'+k+'-'+i+'.png')
+  })
+ }
+ draw()
+}
+function grid(){
+ const level=levels(draw), layer=menu({'field':'RGB del suelo','ambient-sky':'Ambiente y cielo','geometry':'Geometría DOS','edges-before':'Saltos VDL-002','edges':'Saltos VDL-003'},draw,'Mapa')
+ function check(s){const n=create('label',controls),box=create('input',n);box.type='checkbox';box.onchange=draw;n.append(s);return box}
+ const cells=check(' Celdas'), lamps=check(' Fuentes'), zoom=menu({1:'Vista global',4:'Área ×4',12:'Área ×12'},draw,'Escala')
+ let x=320,y=320
+ function draw(){
+  clear();const stamp=++epoch,l=data[level.value],root='../diagnostics/'+l.name+'/',a=l.stats
+  note('Suelo y techo despejados · '+a.after.clear.n+' juntas · salto >1 en '+a.before.clear.above_one+' → '+a.after.clear.above_one+'. Todas las superficies · '+a.before.all.above_one+' → '+a.after.all.above_one+'. Rojo indica salto y verde gradiente local en los mapas de saltos del suelo.')
+  const panel=create('div',stage),cv=create('canvas',panel),g=cv.getContext('2d')
+  cv.width=cv.height=640;g.imageSmoothingEnabled=false
+  const side=create('div',stage)
+  cell('Centro del borde con mayor salto previo en espacio abierto',root+'curve.png',side)
+  create('p',side,'Cada baldosa del mapa RGB representa 5 × 5 posiciones locales del suelo, incluidos ambos extremos. Señala una para consultar el valor exacto. Pulsa para centrar la ampliación.')
+  const output=create('output',side)
+  const span=640/+zoom.value, clamp=v=>Math.max(0,Math.min(640-span,v-span/2)),ox=Math.floor(clamp(x)),oy=Math.floor(clamp(y))
+  const picture=new Image()
+  picture.onload=()=>{
+   if(stamp!==epoch)return
+   g.drawImage(picture,ox,oy,span,span,0,0,640,640)
+   const z=+zoom.value
+   if(cells.checked){
+    g.strokeStyle='#dedbdc60';g.beginPath()
+    for(let i=0;i<640;i+=5){const a=(i-ox)*z+.5,b=(i-oy)*z+.5;g.moveTo(a,0);g.lineTo(a,640);g.moveTo(0,b);g.lineTo(640,b)}
+    g.stroke()
+   }
+   if(lamps.checked)for(const [id,type,u,v,h,r] of l.lights){
+    const a=(u*5-ox)*z,b=(v*5-oy)*z
+    g.fillStyle='#ffae5d';g.fillRect(a-1,b-1,3,3)
+    g.strokeStyle='#ffc06088';g.beginPath();g.arc(a,b,r*5*z,0,2*Math.PI);g.stroke()
+   }
+  }
+  picture.src=root+layer.value+'.png'
+  const script=create('script',panel)
+  script.onload=()=>{
+   const table=window.probes
+   function point(e){
+    const r=cv.getBoundingClientRect()
+    return [ox+Math.floor((e.clientX-r.left)*span/r.width),oy+Math.floor((e.clientY-r.top)*span/r.height)]
+   }
+   cv.onclick=e=>{[x,y]=point(e);if(zoom.value==='1')zoom.value=4;draw()}
+   cv.onmousemove=e=>{
+    const [i,j]=point(e),a=Math.floor(i/5),b=Math.floor(j/5),u=i%5,v=j%5,p=table[b*128+a],s=(v*5+u)*6
+    const light=l.lights.find(f=>Math.abs(f[2]-i/5)<.5&&Math.abs(f[3]-j/5)<.5)
+    output.textContent='XY '+(a+u/4)+', '+(b+v/4)+(p?' · Suelo #'+p[0]+' · RGB final del campo '+[0,2,4].map(t=>parseInt(p[1].slice(s+t,s+t+2),16)).join(' / '):' · Sin receptor')+(light?' · '+light[1]+' #'+light[0]+' Z '+light[4]+' R '+light[5]:'')
+   }
+  }
+  script.src=root+'probes.js'
+ }
+ draw()
+}
+function animate(){
+ const action=menu(tracks,draw,'Secuencia'), slider=create('input',controls),out=create('output',controls)
+ slider.type='range';slider.min=0;slider.max=39;slider.value=0;slider.oninput=draw
+ function draw(){
+  stage.replaceChildren()
+  out.textContent=(+slider.value+1)+' / 40'
+  for(const [i,name] of ['Original','VDL-002','VDL-003','Diferencia entre VDL ×4'].entries())cell(name,'tracks/'+action.value+'-'+slider.value+'-'+i+'.png')
+ }
+ button(controls,'Reproducir / Pausa',()=>{if(timer){clearInterval(timer);timer=null}else timer=setInterval(()=>{slider.value=(+slider.value+1)%40;draw()},130)})
+ note('Ensayo programado del renderer. El tiempo de reproducción se ralentiza para inspección. Las capturas de la ventana están en la pestaña Presentación.')
+ draw()
+}
+function demos(){
+ const view=menu({lighting:'Estación',energy:'Energía sin textura','door-half':'Puerta','intake':'Rejilla',room:'Ejemplo room',Nadir6:'Nadir6',Medulla9:'Medulla9'},draw,'Escena')
+ function draw(){
+  clear();note('Escenas de referencia independientes del juego. LightingShowcase usa Perspective. Room ejercita la ruta indexada del SDK instalado.')
+  if(view.value==='room')for(const api of ['cpu','metal'])cell('room · '+api,'../tech/room-'+api+'-4.png')
+  else if(['Nadir6','Medulla9'].includes(view.value))for(const api of ['software','gpu'])cell(view.value+' · '+api,'../tech/'+view.value+'-'+api+'.png')
+  else for(const [dir,tag] of [['ref/showcase','Anterior'],['showcase','Actual']])for(const api of ['cpu','gpu'])cell(tag+' · '+api,'../'+dir+'/'+view.value+'-scene-'+api+'.png')
+ }
+ draw()
+}
+function author(){
+ note('Nivel 000 · hoguera #281831458996238. Luz azul editada y segunda fuente verde. Las dos se limitan al perfil local de prueba.')
+ for(const [k,label] of Object.entries({a:'Base',b:'Cambio de color y radio',c:'Añadir luz',d:'Undo',e:'Redo',f:'Reabrir documento',g:'Releer perfil'}))cell('Editor · '+label,'../round-gpu/'+k+'.png')
+ for(const mode of ['original','vortex'])for(const x of ['base','profile','reset'])cell('Juego · '+mode+' · '+x,'../e2e/gpu-'+mode+'-'+x+'.png',details)
+}
+function windowShots(){
+ note('Captura de ventana de macOS. El instante de la pulsación Ctrl y la lectura del sistema no tienen sincronía entre procesos. Para comparar un mismo estado, usa las secuencias programadas.')
+ for(const [dir,label] of [['ref/window','VDL-002'],['window','VDL-003']])for(const api of ['cpu','gpu'])cell(label+' · '+api,'../'+dir+'/dark-'+api+'-vortex-shot.png')
+ for(const api of ['cpu','gpu'])cell('Original · '+api,'../window/dark-'+api+'-original-shot.png',details)
+}
+for(const [label,fn] of Object.entries({'Cámaras':camera,'Otras vistas':joints,'Sondas y juntas':grid,'Movimiento':animate,'Editor':author,'Presentación':windowShots,'Demos':demos})){
+ const b=button($('#tabs'),label,()=>{++epoch;clear();timer=null;controls.replaceChildren();for(const n of $('#tabs').children)n.setAttribute('aria-pressed',n===b);fn()})
+}
+$('#tabs').firstChild.click()
+</script></html>

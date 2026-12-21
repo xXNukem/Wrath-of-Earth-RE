@@ -25,6 +25,7 @@ struct LevelContents {
 // Shared level and rendering resources. Simulation updates runtime door state between frames.
 struct LevelAssets {
 private:
+    std::filesystem::path directory_;
     RscArchive archive_;
     TextureLibrary library_;
     std::shared_ptr<ScenarioState> session_;
@@ -35,10 +36,13 @@ public:
     static LevelAssets load(const std::filesystem::path& directory, unsigned number = 0, std::shared_ptr<ScenarioState> session = {},
                             std::shared_ptr<const HudBank> commonBank = {}, std::shared_ptr<CombatLighting> lighting = {});
     RscArchive& archive() { return archive_; }
+    const std::filesystem::path& directory() const { return directory_; }
     bool set_flash(const Rgb& dac);
     bool apply_palette(const CombatLighting&,const Rgb& flash);
     LevelContents prepare_level(unsigned number);
     void install(LevelContents&& next) noexcept;
+    // Optional launch override, read only by a Vortex lighting scene.
+    std::filesystem::path lightingProfile;
     ActorCatalog actors;
     Level level;
     ItemCatalog items;

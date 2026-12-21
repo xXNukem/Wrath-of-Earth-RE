@@ -1,4 +1,5 @@
 #include "render/level_renderer.h"
+#include "render/lighting/scene.h"
 #include "render/walls/primary_walls.h"
 #include "render/planes/horizontal_planes.h"
 #include "render/level_assets.h"
@@ -44,6 +45,9 @@ struct LevelRenderer::State {
     const LevelAssets& assets;
     LevelSprites level_sprites;
     LevelPanels panels;
+    bool dynamicLighting{};
+    std::uint32_t weaponGain{};
+    std::unique_ptr<vdl::Scene> lightScene;
     CameraPose initial_pose;
     first_person::RenderWorkers workers;
 
@@ -108,12 +112,28 @@ struct LevelRenderer::State {
                    ? editedMaterials : originalMaterials;
     }
 
+    enum class Pass { query, draw };
     first_person::IndexedGridView prepare_scene(CameraPose pose,Shading shading,const SpriteBatch* sprites,
                                                LevelObjects families,std::uint64_t ticks,std::vector<WallHit>& hits,
-                                               const Viewport& target) {
+                                               const Viewport& target, Pass pass=Pass::query,
+                                               SceneTiming* timing=nullptr) {
         const auto& resources=materials();
-        const auto lighting=resources.lighting(assets.shade_tables,shading)
+        auto lighting=resources.lighting(assets.shade_tables,shading)
             .withDepthScale(scene_focal_pixels,target.focal);
+        if (timing) timing->lightingMs=0;
+        if (pass == Pass::draw) weaponGain = 0;
+        if (pass==Pass::draw && dynamicLighting && shading==Shading::original_static &&
+            !assets.level.trial_exposure()) {
+            const auto start=timing ? SceneTimer::Clock::now() : SceneTimer::Clock::time_point{};
+            if (!lightScene) lightScene=std::make_unique<vdl::Scene>(assets,level_sprites.bank());
+            // DOS row 2 contributes distance only. Spatial ambience and the
+            // projectile stencil would otherwise impose a second, stepped base.
+            lighting = lighting.withCells(nullptr, [](const void*, int, int) { return std::uint8_t{2}; })
+                           .withRadiance(lightScene->update(resources.textures,pose,workers));
+            weaponGain = lightScene->weapon_gain();
+            if (timing) timing->lightingMs=std::chrono::duration<double,std::milli>(
+                SceneTimer::Clock::now()-start).count();
+        }
         const auto trace=projection(pose,target,hits,lighting);
         auto scene=grid_view(resources,assets.planes,assets.sky,pose,target,shading);
         const bool query=view.tables && !target.tables;
@@ -139,7 +159,7 @@ struct LevelRenderer::State {
                 std::uint64_t ticks,std::vector<WallHit>& hits,std::vector<std::uint32_t>& pixels,
                 std::vector<std::uint8_t>* mask=nullptr,SceneTiming* timing=nullptr,std::optional<CameraPose> queries={}) {
         SceneTimer timer{timing};
-        const auto scene=prepare_scene(pose,shading,sprites,families,ticks,hits,view);
+        const auto scene=prepare_scene(pose,shading,sprites,families,ticks,hits,view,Pass::draw,timing);
         timer.mark(&SceneTiming::prepareMs);
         if (!grid.render(workers,scene,pixels,mask))
             throw std::logic_error("Invalid indexed scene columns");
@@ -179,6 +199,23 @@ LevelRenderer::~LevelRenderer() = default;
 
 unsigned LevelRenderer::threads() const { return state_->workers.threadCount(); }
 
+void LevelRenderer::set_dynamic_lighting(bool enabled) {
+    state_->dynamicLighting=enabled;
+    if (!enabled) state_->weaponGain = 0;
+}
+
+const vdl::Scene* LevelRenderer::lighting_scene() const { return state_->lightScene.get(); }
+
+std::uint32_t LevelRenderer::weapon_gain() const {
+    return state_->weaponGain;
+}
+
+void LevelRenderer::inspect_lighting(const vdl::Diagnostics& options) {
+    auto& s = *state_;
+    if (!s.lightScene) s.lightScene = std::make_unique<vdl::Scene>(s.assets, s.level_sprites.bank());
+    s.lightScene->inspect(options);
+}
+
 void LevelRenderer::configure(Viewport view) {
     const auto& assets=state_->assets;
     state_->view=assets.camera.calibrate(std::move(view),assets.planes);
@@ -192,6 +229,8 @@ void LevelRenderer::prepare_level(const LevelContents& next) {
 #ifdef WOE_GPU
     if (s.gpu) replace_materials(*s.gpu,next.textures,next.sky,s.assets.shade_tables);
 #endif
+    s.lightScene.reset();
+    s.weaponGain = 0;
     s.patches.clear();
     s.sprite_scratch={};
     s.querySprites={};
@@ -238,7 +277,7 @@ void LevelRenderer::render_gpu(SDL_GPUTexture* target,std::optional<CameraPose> 
     auto& s=*state_;
     if (!s.gpu) throw std::logic_error("GPU scene is uninitialized");
     auto pose=view.value_or(s.initial_pose);
-    const auto scene=s.prepare_scene(pose,shading,sprites,LevelObjects::all,ticks,s.geometry,s.view);
+    const auto scene=s.prepare_scene(pose,shading,sprites,LevelObjects::all,ticks,s.geometry,s.view,State::Pass::draw,timing);
     timer.mark(&SceneTiming::prepareMs);
     if (!s.gpu->render(target,s.grid,s.workers,scene)) throw std::runtime_error(SDL_GetError());
     timer.mark(&SceneTiming::renderMs);

@@ -5,6 +5,7 @@
 #include "render/hud_state.h"
 #include "world/camera_pose.h"
 
+#include <filesystem>
 #include <optional>
 #include <vector>
 
@@ -14,7 +15,10 @@ struct LaunchOptions {
     bool singleFrame = false, forceIntro = false;
     bool profileVideo = false;
     bool diagnoseGpu = false;
+    bool lightingProbe = false;
     bool gpu = false;
+    std::optional<bool> dynamicLighting;
+    std::filesystem::path lightingProfile;
     bool worldOnly = false;
     bool effects = true;
     bool music = true;
