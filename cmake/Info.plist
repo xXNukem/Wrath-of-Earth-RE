@@ -7,5 +7,7 @@
     <key>CFBundleName</key><string>Wrath of Earth RE</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>NSHighResolutionCapable</key><true/>
+    <key>CFBundleVersion</key><string>@PROJECT_VERSION@</string>
+    <key>CFBundleShortVersionString</key><string>@PROJECT_VERSION@</string>
 </dict>
 </plist>

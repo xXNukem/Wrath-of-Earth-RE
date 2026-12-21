@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(WrathOfEarthRE VERSION 0.1.0 LANGUAGES CXX)
+project(WrathOfEarthRE VERSION 0.5.0 LANGUAGES CXX)
 option(WOE_RELEASE_DISTRIBUTION "Prepare public distribution packages" OFF)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -114,11 +114,13 @@ if(NOT WOE_RELEASE_DISTRIBUTION AND NOT (WIN32 AND CMAKE_CROSSCOMPILING))
 endif()
 if(APPLE AND NOT WOE_RELEASE_DISTRIBUTION)
     # Keep the development CLI target and a sibling bundle for Finder.
+    configure_file("${PROJECT_SOURCE_DIR}/cmake/Info.plist"
+                   "${CMAKE_CURRENT_BINARY_DIR}/WoeInfo.plist" @ONLY)
     set(woe_bundle "$<TARGET_FILE_DIR:WrathOfEarthRE>/WrathOfEarthRE.app/Contents")
     add_custom_command(TARGET WrathOfEarthRE POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E make_directory "${woe_bundle}/MacOS" "${woe_bundle}/Resources"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
-            "${CMAKE_CURRENT_SOURCE_DIR}/cmake/Info.plist" "${woe_bundle}/Info.plist"
+            "${CMAKE_CURRENT_BINARY_DIR}/WoeInfo.plist" "${woe_bundle}/Info.plist"
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "$<TARGET_FILE:WrathOfEarthRE>" "${woe_bundle}/MacOS/WrathOfEarthRE"
         VERBATIM)

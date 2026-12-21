@@ -1,0 +1,158 @@
+name: Wrath of Earth RE 0.5.0
+on:
+  push:
+    tags: ['v0.5.0']
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          repository: microsoft/vcpkg
+          ref: fe091f932f6acbd44973fea03b0e0169208067fe
+          persist-credentials: false
+          path: vcpkg
+      - name: Install SDL3 and DXC
+        shell: pwsh
+        run: |
+          git clone --no-checkout https://github.com/xXNukem/Vortex-Engine.git build/package/_deps/vortex-src
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          git -C build/package/_deps/vortex-src checkout --detach a84b1a3226d55921e0c0d722ff9718138e2528cb
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          .\vcpkg\vcpkg.exe install "sdl3[vulkan]:x64-windows" directx-dxc:x64-windows
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Configure
+        shell: pwsh
+        run: >-
+          cmake -S . -B build/package -G "Visual Studio 17 2022" -A x64
+          -DCMAKE_TOOLCHAIN_FILE="${{ github.workspace }}/vcpkg/scripts/buildsystems/vcpkg.cmake"
+          -DFETCHCONTENT_SOURCE_DIR_VORTEX="${{ github.workspace }}/build/package/_deps/vortex-src"
+          -DBUILD_TESTING=OFF -DWOE_RELEASE_DISTRIBUTION=ON
+          -DVORTEX_ENABLE_GPU=ON -DVORTEX_ENABLE_FM=ON -DVORTEX_BUILD_GPU_DEMO=OFF
+          -DVORTEX_DXC="${{ github.workspace }}/vcpkg/installed/x64-windows/tools/directx-dxc/dxc.exe"
+      - name: Build and package
+        shell: pwsh
+        run: |
+          cmake --build build/package --config Release --target WrathOfEarthRE --parallel 4
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cmake --install build/package --config Release --component WoeRelease --prefix "$PWD/dist"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if ((git rev-parse HEAD) -ne '${{ github.sha }}') { throw 'Wrong port revision' }
+          if ((git -C build/package/_deps/vortex-src rev-parse HEAD) -ne 'a84b1a3226d55921e0c0d722ff9718138e2528cb') { throw 'Wrong Vortex revision' }
+          python packaging/verify_release.py dist build/package windows "$PWD/vcpkg/installed/x64-windows"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = [System.Diagnostics.FileVersionInfo]::GetVersionInfo("$PWD/dist/WrathOfEarthRE.exe")
+          if ($version.ProductVersion -ne '0.5.0' -or $version.FileVersion -ne '0.5.0') { throw 'Incorrect Windows version' }
+          python -c "from pathlib import Path; assert b'0.5.0 ' in Path('dist/WrathOfEarthRE.exe').read_bytes()"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path 'dist/*' -DestinationPath WrathOfEarthRE-0.5.0-Windows-x64.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: WrathOfEarthRE-0.5.0-Windows-x64
+          path: WrathOfEarthRE-0.5.0-Windows-x64.zip
+          if-no-files-found: error
+
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - name: Package Apple Silicon
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = arm64
+          brew list --versions sdl3 >/dev/null || brew install sdl3
+          SDL="$(brew --prefix sdl3)"
+          B="$PWD/build/package"
+          E="$B/_deps/vortex-src"
+          git clone --no-checkout https://github.com/xXNukem/Vortex-Engine.git "$E"
+          git -C "$E" checkout --detach a84b1a3226d55921e0c0d722ff9718138e2528cb
+          cmake -S . -B "$B" -DCMAKE_BUILD_TYPE=Release -DCMAKE_OSX_ARCHITECTURES=arm64 \
+            -DCMAKE_PREFIX_PATH="$SDL" -DFETCHCONTENT_SOURCE_DIR_VORTEX="$E" \
+            -DWOE_RELEASE_DISTRIBUTION=ON -DBUILD_TESTING=OFF \
+            -DVORTEX_ENABLE_FM=ON -DVORTEX_ENABLE_GPU=ON -DVORTEX_BUILD_GPU_DEMO=OFF
+          cmake --build "$B" --target WrathOfEarthRE --parallel 3
+          cmake --install "$B" --config Release --component WoeRelease --prefix "$PWD/dist"
+          python3 packaging/verify_release.py dist "$B" macos "$SDL"
+          APP=dist/WrathOfEarthRE.app
+          for key in CFBundleShortVersionString CFBundleVersion; do
+            test "$(plutil -extract "$key" raw "$APP/Contents/Info.plist")" = 0.5.0
+          done
+          BIN="$APP/Contents/MacOS/WrathOfEarthRE"
+          lipo "$BIN" -verify_arch arm64
+          LC_ALL=C grep -aq '0\.5\.0 ' "$BIN"
+          codesign --verify --deep --strict "$APP"
+          ditto -c -k --norsrc dist WrathOfEarthRE-0.5.0-macOS-arm64.zip
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: mac-arm64
+          path: WrathOfEarthRE-0.5.0-macOS-arm64.zip
+          if-no-files-found: error
+  publish:
+    needs: [mac, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Check packages and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GH_REPO" = xXNukem/Wrath-of-Earth-RE
+          gh run download "$GITHUB_RUN_ID" --name mac-arm64 --dir files
+          gh run download "$GITHUB_RUN_ID" --name WrathOfEarthRE-0.5.0-Windows-x64 --dir files
+          cd files
+          python3 - <<'PY'
+          import zipfile, pathlib
+          for platform in ['Windows-x64','macOS-arm64']:
+              with zipfile.ZipFile('WrathOfEarthRE-0.5.0-'+platform+'.zip') as z:
+                  assert z.testzip() is None
+                  for name in z.namelist():
+                      parts=pathlib.PurePosixPath(name.lower().replace(chr(92),'/')).parts
+                      assert not set(parts).intersection({'original','woe.exe','woe.rsc','woe.lib','woe.cfg','snd.bin','..'}),name
+          PY
+          sha256sum *.zip > SHA256SUMS.txt
+          cat > notes.md <<'END'
+          ## Vortex Dynamic Lighting
+          Enable **Vortex** in Video Options → Lighting for continuous RGB lighting across all twelve levels. Light from windows, lamps, gunfire and projectiles falls across walls, floors, sprites and your weapon. Original DOS lighting remains the default. Optional Vortex Editor profiles are supported through `--lighting-profile`.
+
+          ## Instalación / Installation
+          Extrae el ZIP y coloca tus archivos originales **WOE.EXE, WOE.RSC y WOE.LIB** junto a la aplicación o en una subcarpeta `original`. Activa **Vortex** en Opciones de vídeo → Iluminación. Puedes volver a Original durante la partida.
+
+          Extract the archive and supply those three files from your DOS installation beside the app or in `original/`. Game data is not included.
+
+          **macOS** Apple Silicon, ad hoc signed, not notarized. **Windows** x64, SDL GPU with Direct3D 12 and Vulkan. Native Windows gameplay validation is pending.
+
+          [Vortex Engine source revision](https://github.com/xXNukem/Vortex-Engine/tree/a84b1a3226d55921e0c0d722ff9718138e2528cb)
+          END
+          tag=v0.5.0
+          test "$(gh api "repos/$GH_REPO/commits/$tag" --jq .sha)" = "$GITHUB_SHA"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            test "$(gh release view "$tag" --json isDraft --jq .isDraft)" = true
+            test "$(gh release view "$tag" --json name --jq .name)" = 'Wrath of Earth RE 0.5.0 — Vortex Dynamic Lighting'
+            gh release upload "$tag" *.zip SHA256SUMS.txt --clobber
+          else
+            gh release create "$tag" --verify-tag --draft --title 'Wrath of Earth RE 0.5.0 — Vortex Dynamic Lighting' --notes-file notes.md *.zip SHA256SUMS.txt
+          fi
+          gh release download "$tag" --dir check
+          cmp SHA256SUMS.txt check/SHA256SUMS.txt
+          (cd check && sha256sum --check SHA256SUMS.txt)
+          gh release edit "$tag" --draft=false --prerelease=false --latest
+          gh release view "$tag" --json url,assets

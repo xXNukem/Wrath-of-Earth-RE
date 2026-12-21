@@ -11,12 +11,15 @@ if(APPLE)
         MACOSX_BUNDLE_GUI_IDENTIFIER "com.xxnukem.wrathofearthre"
         MACOSX_BUNDLE_ICON_FILE "WrathOfEarthRE.icns"
         MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
-        MACOSX_BUNDLE_BUNDLE_VERSION "1")
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}")
     set_source_files_properties("${_woe_icons}/WrathOfEarthRE.icns"
         PROPERTIES MACOSX_PACKAGE_LOCATION Resources)
     target_sources(WrathOfEarthRE PRIVATE "${_woe_icons}/WrathOfEarthRE.icns")
 elseif(WIN32)
     enable_language(RC)
+    configure_file("${PROJECT_SOURCE_DIR}/cmake/WoeVersion.rc.in"
+        "${CMAKE_CURRENT_BINARY_DIR}/WoeVersion.rc" @ONLY)
+    target_sources(WrathOfEarthRE PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/WoeVersion.rc")
     # Use an absolute icon path in the generated resource script.
     file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/woe_release_icon.rc"
         "1 ICON \"${_woe_icons}/WrathOfEarthRE.ico\"\n")

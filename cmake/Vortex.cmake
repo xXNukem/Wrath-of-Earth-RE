@@ -15,7 +15,7 @@ function(woe_add_vortex)
     endif()
     FetchContent_Declare(vortex
         GIT_REPOSITORY https://github.com/xXNukem/Vortex-Engine.git
-        GIT_TAG 8187cc4ca2d693218f3295fef9828bfec593eb6f
+        GIT_TAG a84b1a3226d55921e0c0d722ff9718138e2528cb
     )
     FetchContent_MakeAvailable(vortex)
     if(VORTEX_ENABLE_FM AND NOT EXISTS "${vortex_SOURCE_DIR}/include/vortex/audio/fm.h")

@@ -106,10 +106,10 @@ Para contrastarlo con el menú, inicia el juego con `SDL_GPU_DRIVER` borrado. En
 
 ## Run the development build
 
-The native build starts with a 7.4-second source port credit, followed by the original presentation and title. It includes the campaign scripts for all twelve levels, a configurable visor, combat, digital effects, speech and [AdLib music](docs/systems/music.md). All eleven exits and the finale have controlled tests. The first public beta is [available now](https://github.com/xXNukem/Wrath-of-Earth-RE/releases/latest). A complete unassisted playthrough remains unverified. See the [validation report](docs/integration/base-final.md) before treating this build as a finished release.
+The native build starts with a 7.4-second source port credit, followed by the original presentation and title. It includes the campaign scripts for all twelve levels, a configurable visor, combat, digital effects, speech and [AdLib music](docs/systems/music.md). All eleven exits and the finale have controlled tests. Version 0.5.0 is [available here](https://github.com/xXNukem/Wrath-of-Earth-RE/releases/latest). A complete unassisted playthrough remains unverified. See the [validation report](docs/integration/base-final.md) before treating this build as a finished release.
 
 1. Supply your own files from the [reference DOS edition](docs/original/file-inventory.md). Place the three files under `original/` in this project before configuring CMake to enable the data-dependent tests. Development builds also search this folder after both locations above, from any working directory.
-2. Install a C++17 compiler, CMake 3.21 or newer and SDL 3.4 or newer development files with their CMake package. The local ARCH-022 build requires a matching VortexEngine checkout. CMake looks for `../VortexEngine` or uses `FETCHCONTENT_SOURCE_DIR_VORTEX`. The historical pin lacks the inspection API. The first FM build fetches the pinned ymfm sources.
+2. Install a C++17 compiler, CMake 3.21 or newer and SDL 3.4 or newer development files with their CMake package. The local ARCH-022 build requires a matching VortexEngine checkout. CMake looks for `../VortexEngine` or uses `FETCHCONTENT_SOURCE_DIR_VORTEX`. For 0.5.0 use Vortex Engine commit `a84b1a3226d55921e0c0d722ff9718138e2528cb`. The first FM build fetches the pinned ymfm sources.
 3. From this project root on the development Mac, run the following commands.
 
 ```sh
@@ -138,6 +138,8 @@ dependency pin predates these changes. See the [Windows measurements and
 reproduction instructions](docs/integration/windows-performance.md).
 
 ## Vortex Dynamic Lighting
+
+**Wrath of Earth RE 0.5.0** · [Vortex Engine revision](https://github.com/xXNukem/Vortex-Engine/tree/a84b1a3226d55921e0c0d722ff9718138e2528cb)
 
 Fire into a dark passage in Thermadax. The flash catches your gloves and the walls, then the light follows the shot. Cool light spills through openings and working lamps pick out the machinery. **Vortex Dynamic Lighting** adds local RGB light to all twelve levels while keeping the original pixels, visor and infrared view. Choose **Game Options → Video Options → Lighting → Vortex** during play. **Original** is the default.
 
